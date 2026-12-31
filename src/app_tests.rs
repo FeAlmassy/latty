@@ -1,0 +1,280 @@
+//! Testes da Lide inteira: abrem a janela (sem mostrar), apertam as mesmas
+//! teclas que você aperta e conferem o resultado.
+
+use std::{
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use gpui::{Entity, Focusable, Keystroke, TestAppContext, VisualTestContext, prelude::*, px, size};
+use gpui_component::Root;
+
+use crate::{
+    terminal::{self, Terminal},
+    workspace::{Start, Workspace},
+};
+
+fn open<'a>(
+    root: &Path,
+    start: Start,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Workspace>, &'a mut VisualTestContext) {
+    // o terminal vive em outra thread, então o teste precisa poder esperar
+    cx.executor().allow_parking();
+    cx.update(crate::init);
+    let root = root.canonicalize().unwrap();
+    let mut workspace = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let w = cx.new(|cx| Workspace::new(root, start, window, cx));
+        workspace = Some(w.clone());
+        Root::new(w, window, cx)
+    });
+    cx.run_until_parked();
+    (workspace.unwrap(), cx)
+}
+
+fn summary(w: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
+    cx.run_until_parked();
+    w.read_with(cx, |w, cx| w.summary(cx))
+}
+
+/// Espera (de verdade) até a tela do terminal satisfazer a condição.
+fn wait(
+    t: &Entity<Terminal>,
+    cx: &mut VisualTestContext,
+    what: &str,
+    ok: impl Fn(&str) -> bool,
+) -> String {
+    let start = Instant::now();
+    loop {
+        cx.run_until_parked();
+        let screen = t.read_with(cx, |t, _| t.screen());
+        if ok(&screen) {
+            return screen;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(15),
+            "esperei por {what}, mas a tela é:\n{screen}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "um\n").unwrap();
+    std::fs::write(dir.path().join("b.rs"), "fn main() {}\n").unwrap();
+    dir
+}
+
+#[gpui::test]
+fn abre_arquivos_edita_e_salva(cx: &mut TestAppContext) {
+    let dir = project();
+    let a = dir.path().join("a.txt");
+    let (w, cx) = open(dir.path(), Start::Folder, cx);
+    cx.simulate_keystrokes("enter");
+    assert!(summary(&w, cx).ends_with("[a.txt]"));
+
+    // digitar direto, sem modos, com acento
+    cx.simulate_input("olá ");
+    assert!(summary(&w, cx).ends_with("[a.txt \u{25cf}]"));
+    cx.simulate_keystrokes("cmd-s");
+    assert!(summary(&w, cx).ends_with("[a.txt]"));
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "olá um\n");
+
+    // desfazer volta ao texto antigo, então fica "não salvo" de novo
+    cx.simulate_keystrokes("cmd-z");
+    assert!(summary(&w, cx).ends_with("[a.txt \u{25cf}]"));
+    cx.simulate_keystrokes("cmd-shift-z");
+    assert!(summary(&w, cx).ends_with("[a.txt]"));
+
+    // o segundo arquivo ganha tile próprio, e reabrir o primeiro só foca
+    cx.simulate_keystrokes("cmd-left down enter");
+    assert!(summary(&w, cx).ends_with("a.txt [b.rs]"));
+    cx.simulate_keystrokes("cmd-e up enter");
+    assert!(summary(&w, cx).ends_with("[a.txt] b.rs"));
+}
+
+#[gpui::test]
+fn atalhos_da_lide_valem_dentro_do_editor(cx: &mut TestAppContext) {
+    let dir = project();
+    let (w, cx) = open(dir.path(), Start::File(dir.path().join("a.txt")), cx);
+    cx.simulate_keystrokes("cmd-shift-left");
+    assert!(summary(&w, cx).starts_with("[a.txt]"));
+    cx.simulate_keystrokes("cmd-right");
+    assert!(!summary(&w, cx).starts_with("[a.txt]"));
+    cx.simulate_keystrokes("cmd-e");
+    assert_eq!(summary(&w, cx), "[a.txt]");
+    cx.simulate_keystrokes("cmd-k escape");
+    cx.simulate_input("x");
+    assert_eq!(
+        summary(&w, cx),
+        "[a.txt \u{25cf}]",
+        "fechar a ajuda devolve o teclado"
+    );
+}
+
+#[gpui::test]
+fn fechar_sem_salvar_pergunta(cx: &mut TestAppContext) {
+    let dir = project();
+    let a = dir.path().join("a.txt");
+    let (w, cx) = open(dir.path(), Start::File(a.clone()), cx);
+    cx.simulate_input("x");
+    cx.simulate_keystrokes("cmd-w");
+    cx.simulate_prompt_answer("Cancelar");
+    assert!(summary(&w, cx).contains("a.txt"));
+    cx.simulate_keystrokes("cmd-w");
+    cx.simulate_prompt_answer("Salvar");
+    assert!(!summary(&w, cx).contains("a.txt"));
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "xum\n");
+}
+
+#[gpui::test]
+fn mudanca_por_fora(cx: &mut TestAppContext) {
+    let dir = project();
+    let a = dir.path().join("a.txt");
+    let (w, cx) = open(dir.path(), Start::File(a.clone()), cx);
+    let e = w.read_with(cx, |w, _| w.focused_editor().unwrap());
+
+    // sem edição pendente: recarrega sozinho
+    std::fs::write(&a, "do claude\n").unwrap();
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(e.read_with(cx, |e, cx| e.text(cx)), "do claude\n");
+
+    // com edição pendente: avisa, e só salva por cima se você confirmar
+    cx.simulate_input("x");
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(&a, "de novo\n").unwrap();
+    cx.executor().advance_clock(Duration::from_secs(1));
+    assert!(summary(&w, cx).contains("mudou no disco"));
+    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_prompt_answer("Cancelar");
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "de novo\n");
+    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_prompt_answer("Salvar por cima");
+    cx.run_until_parked();
+    assert!(std::fs::read_to_string(&a).unwrap().contains('x'));
+}
+
+#[gpui::test]
+fn terminal_mostra_recebe_e_fecha(cx: &mut TestAppContext) {
+    let dir = project();
+    cx.executor().allow_parking();
+    cx.update(crate::init);
+    let session =
+        terminal::spawn(Some("sh -c 'stty size; pwd; exec cat'"), dir.path().into()).unwrap();
+    let (t, cx) = cx.add_window_view(|_, cx| Terminal::new("t", session, cx));
+    let name = dir
+        .path()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    wait(&t, cx, "a pasta", |s| s.replace('\n', "").contains(&name));
+    // o tamanho acompanha a janela
+    let (cols, rows) = t.read_with(cx, |t, _| t.grid());
+    assert!(
+        (cols, rows) != (80, 24) && cols > 20 && rows > 5,
+        "{cols}x{rows}"
+    );
+
+    cx.update(|window, cx| t.read(cx).focus_handle(cx).focus(window, cx));
+    cx.simulate_input("ação ✓");
+    cx.simulate_keystrokes("enter");
+    wait(&t, cx, "o eco", |s| s.matches("ação ✓").count() == 2);
+    // o cat mostra o Tab como espaço e o Ctrl+C como ^C antes de morrer
+    cx.simulate_input("a");
+    cx.simulate_keystrokes("tab");
+    cx.simulate_input("b");
+    cx.simulate_keystrokes("ctrl-c");
+    wait(&t, cx, "o tab e o ctrl-c", |s| {
+        s.replace('\t', " ").contains("a       b^C")
+    });
+}
+
+/// Os auxílios do zsh do usuário precisam funcionar dentro da Lide.
+/// Só digita e aperta Tab, nunca Enter, para não sujar o histórico.
+#[gpui::test]
+fn auxilios_do_zsh(cx: &mut TestAppContext) {
+    if !Path::new("/opt/homebrew/share/fzf-tab/fzf-tab.zsh").exists() {
+        eprintln!("pulado: fzf-tab não instalado");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for f in ["banana-um.txt", "banana-dois.txt", "banana-tres.txt"] {
+        std::fs::write(dir.path().join(f), "").unwrap();
+    }
+    let (w, cx) = open(dir.path(), Start::Terminal, cx);
+    let t = w.read_with(cx, |w, _| w.focused_terminal().unwrap());
+    wait(&t, cx, "o prompt do starship", |s| s.contains('❯'));
+    cx.simulate_input("ls banana-");
+    wait(&t, cx, "o texto digitado", |s| s.contains("ls banana-"));
+    cx.simulate_keystrokes("tab");
+    wait(&t, cx, "o menu do Tab", |s| {
+        ["um", "dois", "tres"]
+            .iter()
+            .all(|n| s.contains(&format!("banana-{n}.txt")))
+    });
+    // Esc fecha o menu e devolve a linha como estava
+    cx.simulate_keystrokes("escape");
+    wait(&t, cx, "o menu fechar", |s| {
+        !s.contains("banana-um.txt") && s.contains("ls banana-")
+    });
+}
+
+/// Gera fotos da Lide em target/fotos, para conferir o visual sem abrir nada:
+/// `cargo test foto -- --ignored`
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; rode quando mexer no visual"]
+fn foto() {
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let out = repo.join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    let window = cx
+        .open_window(size(px(1440.0), px(900.0)), |window, cx| {
+            let start = Start::File(repo.join("src/strip.rs"));
+            let w = cx.new(|cx| Workspace::new(repo.into(), start, window, cx));
+            cx.new(|cx| Root::new(w, window, cx))
+        })
+        .unwrap();
+    let mut shot = |name: &str, keys: &str| {
+        for key in keys.split_whitespace() {
+            let key = Keystroke::parse(key.to_string().leak()).unwrap();
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_keystroke(key, cx)
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        // dá tempo para o shell responder e os tiles pararem de deslizar
+        for _ in 0..60 {
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        cx.update_window(window.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(out.join(format!("{name}.png")))
+            .unwrap();
+    };
+    shot("1-editor", "");
+    shot("2-terminal", "cmd-enter");
+    shot("3-tab", "l s space tab");
+    shot("4-menu-fechado", "escape");
+    shot("4-erro", "ctrl-u c o m a n d o e r r a d o space \" o i \"");
+    shot("5-ajuda", "cmd-shift-enter cmd-k");
+}

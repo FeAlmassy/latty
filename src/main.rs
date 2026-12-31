@@ -1,0 +1,130 @@
+//! Lide: terminal e IDE em tiles, tudo no teclado. Leia docs/ARQUITETURA.md.
+
+mod editor;
+mod explorer;
+mod keys;
+mod strip;
+mod terminal;
+mod theme;
+mod workspace;
+
+#[cfg(test)]
+mod app_tests;
+
+use std::path::PathBuf;
+
+use gpui::{
+    App, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowOptions, point,
+    prelude::*, px, size,
+};
+use gpui_component::Root;
+use workspace::{Start, Workspace};
+
+const HELP: &str = "\
+lide                abre com um terminal na pasta atual
+lide <pasta>        abre a pasta no explorador
+lide <arquivo>      abre o arquivo no editor";
+
+/// Pasta do projeto e o que mostrar, a partir do que foi digitado.
+fn parse(arg: Option<PathBuf>, cwd: PathBuf, home: PathBuf) -> (PathBuf, Start) {
+    let Some(arg) = arg else {
+        // aberto pelo Finder, a pasta atual é "/": começa na pasta do usuário
+        let root = if cwd.parent().is_none() { home } else { cwd };
+        return (root, Start::Terminal);
+    };
+    let path = cwd.join(arg);
+    let path = path.canonicalize().unwrap_or(path);
+    if path.is_dir() {
+        (path, Start::Folder)
+    } else {
+        let root = path
+            .parent()
+            .filter(|p| p.is_dir())
+            .map_or(cwd, PathBuf::from);
+        (root, Start::File(path))
+    }
+}
+
+pub fn init(cx: &mut App) {
+    gpui_component::init(cx);
+    theme::init(cx);
+    workspace::bind_keys(cx);
+}
+
+fn main() {
+    let arg = std::env::args_os().nth(1).map(PathBuf::from);
+    if arg
+        .as_deref()
+        .is_some_and(|a| a.to_string_lossy().starts_with('-'))
+    {
+        println!("{HELP}");
+        return;
+    }
+    let home = std::env::home_dir().unwrap_or_else(|| "/".into());
+    let cwd = std::env::current_dir().unwrap_or_else(|_| home.clone());
+    let (root, start) = parse(arg, cwd, home);
+
+    gpui_platform::application().run(move |cx| {
+        init(cx);
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(1440.0), px(900.0)),
+                cx,
+            ))),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Lide".into()),
+                appears_transparent: true,
+                traffic_light_position: Some(point(px(14.0), px(13.0))),
+            }),
+            window_background: WindowBackgroundAppearance::Blurred,
+            window_min_size: Some(size(px(480.0), px(320.0))),
+            app_id: Some("lide".into()),
+            ..Default::default()
+        };
+        cx.open_window(options, |window, cx| {
+            let workspace = cx.new(|cx| Workspace::new(root, start, window, cx));
+            let weak = workspace.downgrade();
+            window.on_window_should_close(cx, move |window, cx| {
+                weak.update(cx, |w, cx| w.should_close(window, cx))
+                    .unwrap_or(true)
+            });
+            cx.new(|cx| Root::new(workspace, window, cx))
+        })
+        .detach_and_log_err(cx);
+        cx.activate(true);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn argumentos() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().canonicalize().unwrap();
+        std::fs::write(d.join("a.txt"), "").unwrap();
+        let home = PathBuf::from("/home/x");
+        let p =
+            |arg: Option<&str>, cwd: &str| parse(arg.map(PathBuf::from), cwd.into(), home.clone());
+        let ds = d.to_str().unwrap();
+        assert_eq!(p(None, "/"), (home.clone(), Start::Terminal));
+        assert_eq!(p(None, ds), (d.clone(), Start::Terminal));
+        assert_eq!(p(Some("."), ds), (d.clone(), Start::Folder));
+        assert_eq!(
+            p(Some("a.txt"), ds),
+            (d.clone(), Start::File(d.join("a.txt")))
+        );
+        assert_eq!(
+            p(Some("novo.txt"), ds),
+            (d.clone(), Start::File(d.join("novo.txt")))
+        );
+    }
+}
