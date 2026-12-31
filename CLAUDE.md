@@ -4,7 +4,7 @@ Terminal + IDE + Git em tiles, para Mac e Linux, em Rust. São três repositóri
 pastas lado a lado, que compilam juntos (o `Cargo.toml` daqui é o principal):
 - `~/tpp` (FeAlmassy/tpp): janela, tiles, terminal, menu iniciar. `base/` é o que os três dividem.
 - `~/lide` (FeAlmassy/lide): editor, explorador, busca de arquivos. A Lide antiga, em Neovim,
-  está na mesma pasta (`init.lua`, `lua/`, `bin/`) e o comando `lide` ainda a usa: não apague.
+  está em `~/lide/neovim` e o comando `lide` ainda a usa: não apague.
 - `~/lagit` (FeAlmassy/lagit): o Git.
 
 Quem usa não programa: o Claude
