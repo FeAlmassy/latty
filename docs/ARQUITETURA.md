@@ -28,6 +28,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 | `base/src/theme.rs`, `theme.json` | cores, fonte, cantos; o JSON é do editor |
 | `base/src/picker.rs` | lista com campo de busca (arquivos, comandos, fontes) |
 | `base/src/fuzzy.rs` | dá nota a cada resultado da busca |
+| `base/src/trash.rs` | manda para a Lixeira |
 | `base/src/ask.rs` | pergunta de uma linha dentro de um tile |
 | `~/lide/src/editor.rs` | tile de arquivo: ler, salvar, vigiar o disco |
 | `~/lide/src/explorer.rs` | árvore de arquivos: navegar, criar, renomear, Lixeira |

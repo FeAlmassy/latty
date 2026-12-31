@@ -5,6 +5,7 @@ pub mod config;
 pub mod fuzzy;
 pub mod picker;
 pub mod theme;
+pub mod trash;
 
 use std::path::PathBuf;
 

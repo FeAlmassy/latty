@@ -25,9 +25,12 @@
 - [x] Barra de baixo maior, com informações do git
 - [x] Selecionar com o mouse já copia
 
+## Feito na v0.5.0
+- [x] lagit: descartar mudanças e juntar branches
+
 ## Próximo
 - [ ] Usar no dia a dia e corrigir o que incomodar
-- [ ] Git, parte 3: descartar mudanças, juntar branches (merge), stash; por último conflitos
+- [ ] Git, parte 4: tela para resolver conflitos, stash
 - [ ] Buscar texto no projeto inteiro
 
 ## Depois

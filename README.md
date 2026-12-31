@@ -13,7 +13,7 @@ São três partes, cada uma no seu repositório:
 
 As três pastas precisam ficar lado a lado: o tpp usa as outras duas para compilar.
 
-> Status: **v0.4.0, protótipo** (31/12/2026). Usado só no Mac até agora.
+> Status: **v0.5.0, protótipo** (31/12/2026). Usado só no Mac até agora.
 
 ## Como abrir
 
@@ -68,8 +68,8 @@ seleciona, `Alt+setas` anda por palavra, `Ctrl+A` / `Ctrl+E` vão ao começo / f
 pasta), `r` renomeia, `d` manda para a Lixeira, `-` sobe uma pasta, `Shift+C` entra na
 pasta, `.` mostra ocultos.
 
-**Git:** `1` mudanças, `2` branches, `3` histórico (ou `← →`). Nas branches, `Enter` troca, `n` cria
-e `d` apaga. No histórico, laranja = ainda não enviado. Nas mudanças, `espaço` marca o arquivo para o commit, `a` marca tudo, `c` faz o commit, `p` envia,
+**Git:** `1` mudanças, `2` branches, `3` histórico (ou `← →`). Nas branches, `Enter` troca, `n` cria,
+`m` junta a escolhida na atual e `d` apaga. No histórico, laranja = ainda não enviado. Nas mudanças, `espaço` marca o arquivo para o commit, `a` marca tudo, `d` descarta (a versão atual vai para a Lixeira), `c` faz o commit, `p` envia,
 `b` baixa, `Enter` abre o arquivo na linha que mudou, `Shift+↑↓` rola as mudanças.
 Verde = marcado, vermelho = ainda não.
 

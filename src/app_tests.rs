@@ -358,6 +358,52 @@ fn git_marca_e_faz_commit(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn git_descarta_e_junta(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let git = |args: &[&str]| lagit::git::run(root, args).unwrap();
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Teste"]);
+    git(&["config", "user.email", "teste@exemplo.com"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "/dev/null"]);
+    let a = root.join("a.txt");
+    std::fs::write(&a, "um\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "inicio"]);
+    git(&["switch", "-qc", "ideia"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "da ideia"]);
+    git(&["switch", "-q", "main"]);
+    // apagado, para o teste não encher a Lixeira de verdade
+    std::fs::remove_file(&a).unwrap();
+
+    let (_, cx) = open(root, Start::Folder, cx);
+    cx.simulate_keystrokes("cmd-g");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("d");
+    cx.simulate_prompt_answer("Cancelar");
+    cx.run_until_parked();
+    assert!(!a.exists());
+    cx.simulate_keystrokes("d");
+    cx.simulate_prompt_answer("Descartar");
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "um\n");
+
+    cx.simulate_keystrokes("2");
+    cx.run_until_parked();
+    // na própria branch não há o que juntar: nem pergunta
+    cx.simulate_keystrokes("m");
+    assert!(!cx.has_pending_prompt());
+    cx.simulate_keystrokes("down m");
+    cx.simulate_prompt_answer("Juntar");
+    cx.run_until_parked();
+    assert_eq!(
+        git(&["log", "-1", "--format=%s", "main"]).trim(),
+        "da ideia"
+    );
+}
+
+#[gpui::test]
 fn git_branches_e_historico(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
