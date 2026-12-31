@@ -20,6 +20,13 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("c", view::Commit, Some("Git")),
         KeyBinding::new("p", view::Push, Some("Git")),
         KeyBinding::new("b", view::Pull, Some("Git")),
+        KeyBinding::new("left", view::PrevTab, Some("Git")),
+        KeyBinding::new("right", view::NextTab, Some("Git")),
+        KeyBinding::new("1", view::Changes, Some("Git")),
+        KeyBinding::new("2", view::Branches, Some("Git")),
+        KeyBinding::new("3", view::History, Some("Git")),
+        KeyBinding::new("n", view::NewBranch, Some("Git")),
+        KeyBinding::new("d", view::DeleteBranch, Some("Git")),
         KeyBinding::new("enter", view::Open, Some("Git")),
     ]);
 }

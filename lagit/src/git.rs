@@ -45,10 +45,40 @@ pub struct Line {
     pub text: String,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Branch {
+    /// Nome completo, sem ambiguidade: "refs/heads/main".
+    pub full: String,
+    pub name: String,
+    /// Só existe no servidor.
+    pub remote: bool,
+    pub current: bool,
+    /// Distância do servidor: "↑1 ↓2".
+    pub track: String,
+    pub date: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Commit {
+    pub hash: String,
+    pub short: String,
+    pub author: String,
+    pub date: String,
+    /// Branches e tags que apontam para ele.
+    pub refs: String,
+    pub subject: String,
+    /// Ainda não foi enviado.
+    pub local: bool,
+}
+
+const MAX_COMMITS: &str = "-n500";
+
 fn exec(root: &Path, args: &[&str]) -> Result<(bool, String, String), String> {
     let out = Command::new("git")
         // não trava o repositório: o Claude pode estar usando o git ao mesmo tempo
-        .args(["--no-optional-locks", "--literal-pathspecs", "-C"])
+        .args(["--no-optional-locks", "--literal-pathspecs"])
+        // sem isto, nomes com acento viriam como \303\247
+        .args(["-c", "core.quotepath=false", "-C"])
         .arg(root)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -163,6 +193,11 @@ pub fn push(root: &Path, s: &Status) -> Result<(), String> {
     Ok(())
 }
 
+/// Baixa, só avançando: com commits dos dois lados, avisa em vez de misturar.
+pub fn pull(root: &Path) -> Result<(), String> {
+    run(root, &["pull", "--ff-only"]).map(drop)
+}
+
 /// O que mudou num arquivo: primeiro o que não está marcado, depois o marcado.
 pub fn diff(root: &Path, c: &Change) -> Vec<Line> {
     let mut out = Vec::new();
@@ -247,6 +282,223 @@ fn parse_diff(text: &str) -> Vec<Line> {
         };
         let text: String = l.replace('\t', "    ").chars().take(MAX_CHARS).collect();
         lines.push(Line { kind, text });
+    }
+    lines
+}
+
+/// A atual primeiro, depois as mexidas há menos tempo. As do servidor só
+/// aparecem quando não há uma igual aqui.
+pub fn branches(root: &Path) -> Result<Vec<Branch>, String> {
+    let format = "--format=%(HEAD)%00%(refname)%00%(symref)%00%(upstream:track,nobracket)%00%(committerdate:format:%d/%m/%y)";
+    let out = run(
+        root,
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            format,
+            "refs/heads",
+            "refs/remotes",
+        ],
+    )?;
+    let mut all: Vec<Branch> = Vec::new();
+    for line in out.lines() {
+        let f: Vec<&str> = line.split('\0').collect();
+        let [head, full, symref, track, date] = f[..] else {
+            continue;
+        };
+        let local = full.strip_prefix("refs/heads/");
+        let Some(name) = local.or(full.strip_prefix("refs/remotes/")) else {
+            continue;
+        };
+        // "origin/HEAD" é só um apelido
+        if !symref.is_empty() {
+            continue;
+        }
+        let track = track
+            .replace("ahead ", "\u{2191}")
+            .replace("behind ", "\u{2193}")
+            .replace(',', "")
+            .replace("gone", "apagada no servidor");
+        all.push(Branch {
+            full: full.into(),
+            name: name.into(),
+            remote: local.is_none(),
+            current: head == "*",
+            track,
+            date: date.into(),
+        });
+    }
+    let here: Vec<String> = all
+        .iter()
+        .filter(|b| !b.remote)
+        .map(|b| b.name.clone())
+        .collect();
+    all.retain(|b| {
+        let short = b.name.split_once('/').map_or("", |(_, n)| n);
+        !b.remote || !here.iter().any(|h| h == short)
+    });
+    all.sort_by_key(|b| (!b.current, b.remote));
+    Ok(all)
+}
+
+pub fn switch(root: &Path, b: &Branch) -> Result<(), String> {
+    let done = if b.remote {
+        run(root, &["switch", "--track", &b.name])
+    } else {
+        run(root, &["switch", &b.name])
+    };
+    done.map(drop).map_err(|e| {
+        if e.contains("would be overwritten") {
+            "Não troquei: há mudanças que se perderiam. Faça o commit delas antes.".into()
+        } else {
+            e
+        }
+    })
+}
+
+/// Cria uma branch a partir de onde estamos e vai para ela.
+pub fn create_branch(root: &Path, name: &str) -> Result<(), String> {
+    run(root, &["check-ref-format", "--branch", name])
+        .map_err(|_| format!("\"{name}\" não serve como nome de branch."))?;
+    run(root, &["switch", "-c", name]).map(drop).map_err(|e| {
+        if e.contains("already exists") {
+            format!("Já existe uma branch \"{name}\".")
+        } else {
+            e
+        }
+    })
+}
+
+/// Só apaga se nada for perdido: o `-d` recusa commits que não estão em outro lugar.
+pub fn delete_branch(root: &Path, b: &Branch) -> Result<(), String> {
+    run(root, &["branch", "-d", &b.name])
+        .map(drop)
+        .map_err(|e| {
+            if e.contains("not fully merged") {
+                format!("Não apaguei: {} tem commits que só existem nela.", b.name)
+            } else {
+                e
+            }
+        })
+}
+
+/// Os últimos commits da branch atual.
+pub fn history(root: &Path) -> Result<Vec<Commit>, String> {
+    let out = run(
+        root,
+        &[
+            "log",
+            MAX_COMMITS,
+            "--no-show-signature",
+            "--date=format:%d/%m/%y %H:%M",
+            "--format=%H%x00%h%x00%an%x00%ad%x00%D%x00%s",
+        ],
+    );
+    let out = match out {
+        Err(e) if e.contains("does not have any commits") => return Ok(Vec::new()),
+        out => out?,
+    };
+    // sem ligação com o servidor isto falha, e aí ninguém é marcado
+    let local = run(root, &["rev-list", MAX_COMMITS, "@{upstream}..HEAD"]).unwrap_or_default();
+    let local: std::collections::HashSet<&str> = local.lines().collect();
+    Ok(out
+        .lines()
+        .filter_map(|line| {
+            let f: Vec<&str> = line.splitn(6, '\0').collect();
+            let [hash, short, author, date, refs, subject] = f[..] else {
+                return None;
+            };
+            Some(Commit {
+                local: local.contains(hash),
+                hash: hash.into(),
+                short: short.into(),
+                author: author.into(),
+                date: date.into(),
+                refs: refs.replace("HEAD -> ", ""),
+                subject: subject.into(),
+            })
+        })
+        .collect())
+}
+
+fn same(text: impl Into<String>) -> Line {
+    Line {
+        kind: Kind::Same,
+        text: text.into(),
+    }
+}
+
+/// Mensagem e mudanças de um commit.
+pub fn show(root: &Path, c: &Commit) -> Vec<Line> {
+    let mut lines = vec![Line {
+        kind: Kind::Title,
+        text: format!("{}  {}  {}", c.short, c.author, c.date),
+    }];
+    match run(
+        root,
+        &["show", "-s", "--no-show-signature", "--format=%B", &c.hash],
+    ) {
+        Ok(text) => lines.extend(text.trim_end().lines().map(same)),
+        Err(e) => return vec![same(e)],
+    }
+    lines.push(same(""));
+    // num merge, compara só com a branch que recebeu
+    let args = [
+        "show",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-show-signature",
+        "-M",
+        "--diff-merges=first-parent",
+        "--format=",
+        &c.hash,
+    ];
+    match run(root, &args) {
+        Ok(text) => lines.extend(parse_files(&text)),
+        Err(e) => lines.push(same(e)),
+    }
+    lines
+}
+
+/// Diff de vários arquivos, com o nome de cada um como título.
+fn parse_files(text: &str) -> Vec<Line> {
+    let mut out = Vec::new();
+    // dentro das mudanças toda linha começa com espaço, + ou -, então isto
+    // só casa com o cabeçalho de verdade
+    for part in format!("\n{text}").split("\ndiff --git ").skip(1) {
+        if out.len() > MAX_LINES {
+            out.push(same("… cortado, é grande demais"));
+            break;
+        }
+        let head = part.lines().next().unwrap_or_default();
+        let name = head.rsplit_once(" b/").map_or(head, |(_, n)| n);
+        out.push(Line {
+            kind: Kind::Title,
+            text: name.trim_end_matches('"').into(),
+        });
+        out.extend(parse_diff(part));
+    }
+    out
+}
+
+/// Os commits mais recentes de uma branch.
+pub fn branch_log(root: &Path, b: &Branch) -> Vec<Line> {
+    let mut lines = vec![Line {
+        kind: Kind::Title,
+        text: format!("últimos commits de {}", b.name),
+    }];
+    let args = [
+        "log",
+        "-n100",
+        "--no-show-signature",
+        "--date=format:%d/%m/%y",
+        "--format=%h  %ad  %s",
+        &b.full,
+        "--",
+    ];
+    match run(root, &args) {
+        Ok(text) => lines.extend(text.lines().map(same)),
+        Err(e) => lines.push(same(e)),
     }
     lines
 }
@@ -381,5 +633,123 @@ mod tests {
                 .unwrap_err()
                 .contains("not a git repository")
         );
+    }
+
+    #[test]
+    fn branches_e_historico() {
+        let (dir, remote) = (repo(), tempfile::tempdir().unwrap());
+        let root = dir.path();
+        assert!(history(root).unwrap().is_empty() && branches(root).unwrap().is_empty());
+        run(remote.path(), &["init", "-q", "--bare"]).unwrap();
+        run(
+            root,
+            &["remote", "add", "origin", remote.path().to_str().unwrap()],
+        )
+        .unwrap();
+        std::fs::write(root.join("ação.txt"), "um\n").unwrap();
+        run(root, &["add", "."]).unwrap();
+        run(root, &["commit", "-qm", "primeiro"]).unwrap();
+        push(root, &status(root).unwrap()).unwrap();
+
+        create_branch(root, "ideia").unwrap();
+        assert!(
+            create_branch(root, "ideia")
+                .unwrap_err()
+                .contains("Já existe")
+        );
+        assert!(create_branch(root, "-x").is_err() && create_branch(root, "a..b").is_err());
+        std::fs::write(root.join("ação.txt"), "dois\n").unwrap();
+        run(root, &["commit", "-qam", "segundo\n\ncom corpo"]).unwrap();
+        run(root, &["push", "-q", "-u", "origin", "ideia"]).unwrap();
+        run(root, &["commit", "-q", "--allow-empty", "-m", "terceiro"]).unwrap();
+
+        // só o último ainda não foi enviado
+        let log = history(root).unwrap();
+        let seen: Vec<_> = log.iter().map(|c| (c.subject.as_str(), c.local)).collect();
+        assert_eq!(
+            seen,
+            [("terceiro", true), ("segundo", false), ("primeiro", false)]
+        );
+        assert!(log[0].refs.contains("ideia"));
+        let lines = show(root, &log[1]);
+        let has = |k, t: &str| lines.iter().any(|l| l.kind == k && l.text == t);
+        assert!(
+            has(Kind::Same, "com corpo") && has(Kind::Title, "ação.txt"),
+            "{lines:?}"
+        );
+        assert!(
+            has(Kind::Removed, "-um") && has(Kind::Added, "+dois"),
+            "{lines:?}"
+        );
+        assert!(!lines.iter().any(|l| l.text.starts_with("+++")));
+
+        let all = branches(root).unwrap();
+        let names: Vec<_> = all
+            .iter()
+            .map(|b| (b.name.as_str(), b.current, b.remote))
+            .collect();
+        assert_eq!(names, [("ideia", true, false), ("main", false, false)]);
+        assert_eq!(all[0].track, "\u{2191}1");
+
+        // trocar não pode atropelar uma mudança sem commit
+        std::fs::write(root.join("ação.txt"), "não perder\n").unwrap();
+        assert!(switch(root, &all[1]).unwrap_err().contains("commit"));
+        assert_eq!(
+            std::fs::read_to_string(root.join("ação.txt")).unwrap(),
+            "não perder\n"
+        );
+        run(root, &["commit", "-qam", "quarto"]).unwrap();
+        switch(root, &all[1]).unwrap();
+        assert_eq!(status(root).unwrap().branch, "main");
+
+        // apagar se recusa a perder commits
+        assert!(
+            delete_branch(root, &all[0])
+                .unwrap_err()
+                .contains("só existem nela")
+        );
+        run(root, &["branch", "-qD", "ideia"]).unwrap();
+        let all = branches(root).unwrap();
+        assert_eq!(
+            (all[1].name.as_str(), all[1].remote),
+            ("origin/ideia", true)
+        );
+        switch(root, &all[1]).unwrap();
+        assert_eq!(
+            status(root).unwrap().upstream.as_deref(),
+            Some("origin/ideia")
+        );
+        assert!(
+            branch_log(root, &branches(root).unwrap()[0])[1]
+                .text
+                .ends_with("segundo")
+        );
+    }
+
+    #[test]
+    fn baixar_so_avanca() {
+        let (a, remote, b) = (repo(), tempfile::tempdir().unwrap(), repo());
+        run(remote.path(), &["init", "-q", "--bare", "-b", "main"]).unwrap();
+        let url = remote.path().to_str().unwrap();
+        for r in [a.path(), b.path()] {
+            run(r, &["remote", "add", "origin", url]).unwrap();
+        }
+        let commit = |r: &Path, m| run(r, &["commit", "-q", "--allow-empty", "-m", m]).unwrap();
+        commit(a.path(), "1");
+        push(a.path(), &status(a.path()).unwrap()).unwrap();
+        run(b.path(), &["fetch", "-q"]).unwrap();
+        run(b.path(), &["reset", "-q", "--hard", "origin/main"]).unwrap();
+        run(b.path(), &["branch", "-q", "-u", "origin/main"]).unwrap();
+        commit(a.path(), "2");
+        push(a.path(), &status(a.path()).unwrap()).unwrap();
+        pull(b.path()).unwrap();
+        assert_eq!(history(b.path()).unwrap()[0].subject, "2");
+
+        // commits dos dois lados: avisa e não mistura nada
+        commit(b.path(), "meu");
+        commit(a.path(), "3");
+        push(a.path(), &status(a.path()).unwrap()).unwrap();
+        assert!(pull(b.path()).is_err());
+        assert_eq!(history(b.path()).unwrap()[0].subject, "meu");
     }
 }

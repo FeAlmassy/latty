@@ -4,16 +4,23 @@ O Git do [tpp](https://github.com/FeAlmassy/tpp), no teclado. A ideia é a do la
 
 Não abre sozinho: é uma parte do tpp, aberta com `Cmd + G`.
 
+São três abas: `1` mudanças, `2` branches, `3` histórico. `← →` também muda de aba.
+
+**Em todas:** `↑ ↓` escolhe, `Shift + ↑ ↓` rola o detalhe, `p` envia para o GitHub (na hora, sem
+perguntar), `b` baixa (só avança; se houver commits dos dois lados, avisa).
+
+**Branches:** `Enter` troca, `n` cria a partir da atual, `d` apaga (só se nenhum commit se perder).
+
+**Histórico:** os últimos 500 commits. Laranja = ainda não enviado.
+
+**Mudanças:**
+
 | Tecla | Ação |
 |---|---|
-| `↑ ↓` | escolher o arquivo |
 | `espaço` | marcar / desmarcar para o commit |
 | `a` | marcar / desmarcar tudo |
 | `c` | commit |
-| `p` | enviar para o GitHub, na hora, sem perguntar |
-| `b` | baixar (só avança; se houver commits dos dois lados, avisa) |
 | `Enter` | abrir o arquivo na linha que mudou |
-| `Shift + ↑ ↓` | rolar as mudanças |
 
 Verde = marcado, vermelho = ainda não.
 
@@ -25,8 +32,7 @@ Precisa do tpp na pasta ao lado (`../tpp`). `cargo test` aqui roda só os testes
 As regras do projeto, as decisões e o diário ficam em `~/tpp/CLAUDE.md` e `~/tpp/docs/`.
 
 ## Falta
-- [ ] Branches
-- [ ] Histórico
+- [ ] Juntar branches (merge)
 - [ ] Descartar mudanças
 - [ ] Stash
 - [ ] Conflitos
