@@ -1,0 +1,14 @@
+[package]
+name = "tpp-base"
+version = "0.3.0"
+edition = "2024"
+description = "O que o tpp, a Lide e o lagit dividem: cores, preferências, perguntas e listas de busca"
+publish = false
+
+[dependencies]
+gpui.workspace = true
+gpui-component.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml = "1"
+toml_edit = "0.25"

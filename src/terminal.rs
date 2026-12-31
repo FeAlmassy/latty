@@ -23,7 +23,9 @@ use gpui::{
     UnderlineStyle, Window, div, fill, point, prelude::*, px, quad, relative, size,
 };
 
-use crate::{keys, theme};
+use tpp_base::{config, theme};
+
+use crate::{ansi, keys};
 
 gpui::actions!(terminal, [Copy, Paste, PageUp, PageDown]);
 
@@ -94,6 +96,27 @@ pub struct Session {
     size: GridSize,
 }
 
+fn prompt_path() -> Option<PathBuf> {
+    Some(std::env::home_dir()?.join(".cache/tpp/prompt.toml"))
+}
+
+/// Grava o prompt minimalista e diz onde ficou. `None` = usar o do usuário.
+fn prompt_file() -> Option<PathBuf> {
+    let path = prompt_path()?;
+    let text = include_str!("prompt.toml");
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(text) {
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        std::fs::write(&path, text).ok()?;
+    }
+    Some(path)
+}
+
+/// O tpp aberto de dentro de um terminal do tpp herda o prompt de lá, e aí
+/// desligar a opção não teria efeito.
+pub fn inherited_prompt() -> bool {
+    std::env::var_os("STARSHIP_CONFIG").map(PathBuf::from) == prompt_path()
+}
+
 /// `command` roda dentro do shell do usuário; `None` abre o shell normal.
 pub fn spawn(command: Option<&str>, cwd: PathBuf) -> std::io::Result<Session> {
     let size = GridSize {
@@ -110,14 +133,18 @@ pub fn spawn(command: Option<&str>, cwd: PathBuf) -> std::io::Result<Session> {
     let term = Arc::new(FairMutex::new(Term::new(config, &size, listener.clone())));
 
     // -l -i: carrega o .zshrc, para o PATH existir mesmo abrindo pelo Finder
-    let shell = command.map(|cmd| {
-        let program = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-        Shell::new(
-            program,
-            vec!["-l".into(), "-i".into(), "-c".into(), format!("exec {cmd}")],
-        )
+    let shell = std::env::var("SHELL")
+        .ok()
+        .or(command.map(|_| "/bin/sh".into()));
+    let shell = shell.map(|program| {
+        // chamar o shell direto também evita a linha "Last login"
+        let mut args = vec!["-l".to_string(), "-i".into()];
+        if let Some(cmd) = command {
+            args.extend(["-c".into(), format!("exec {cmd}")]);
+        }
+        Shell::new(program, args)
     });
-    let env = HashMap::from(
+    let mut env = HashMap::from(
         [
             ("TERM", "xterm-256color"),
             ("COLORTERM", "truecolor"),
@@ -126,6 +153,11 @@ pub fn spawn(command: Option<&str>, cwd: PathBuf) -> std::io::Result<Session> {
         ]
         .map(|(k, v)| (k.to_string(), v.to_string())),
     );
+    if config::get().prompt_minimo
+        && let Some(path) = prompt_file()
+    {
+        env.insert("STARSHIP_CONFIG".into(), path.to_string_lossy().into());
+    }
     let options = tty::Options {
         shell,
         working_directory: Some(cwd),
@@ -199,7 +231,7 @@ impl Terminal {
             }
             Event::ColorRequest(i, format) => {
                 let color = self.term.lock().colors()[i];
-                let color = color.unwrap_or_else(|| theme::unpack(theme::indexed(i)));
+                let color = color.unwrap_or_else(|| ansi::unpack(ansi::indexed(i)));
                 self.write(format(color).into_bytes());
             }
             Event::TextAreaSizeRequest(format) => {
@@ -731,8 +763,8 @@ fn snapshot<T: EventListener>(term: &Term<T>, cell_w: Pixels) -> (Vec<Run>, Fram
         let row = (cell.point.line.0 + offset) as usize;
         let col = cell.point.column.0;
         let flags = cell.flags;
-        let mut fg = theme::resolve(cell.fg, flags.contains(Flags::BOLD), content.colors);
-        let mut bg = theme::resolve(cell.bg, false, content.colors);
+        let mut fg = ansi::resolve(cell.fg, flags.contains(Flags::BOLD), content.colors);
+        let mut bg = ansi::resolve(cell.bg, false, content.colors);
         if flags.contains(Flags::INVERSE) {
             std::mem::swap(&mut fg, &mut bg);
         }

@@ -1,15 +1,10 @@
 //! tpp (terminal plus plus): terminal, IDE (a Lide) e Git em tiles, tudo no teclado. Leia docs/ARQUITETURA.md.
 
-mod ask;
-mod config;
-mod editor;
-mod explorer;
-mod git;
-mod git_view;
+mod ansi;
 mod keys;
+mod menu;
 mod strip;
 mod terminal;
-mod theme;
 mod workspace;
 
 #[cfg(test)]
@@ -18,8 +13,7 @@ mod app_tests;
 use std::path::PathBuf;
 
 use gpui::{
-    App, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowOptions, point,
-    prelude::*, px, size,
+    App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, point, prelude::*, px, size,
 };
 use gpui_component::Root;
 use workspace::{Start, Workspace};
@@ -51,7 +45,10 @@ fn parse(arg: Option<PathBuf>, cwd: PathBuf, home: PathBuf) -> (PathBuf, Start) 
 
 pub fn init(cx: &mut App) {
     gpui_component::init(cx);
-    theme::init(cx);
+    tpp_base::theme::init(cx);
+    tpp_base::bind_keys(cx);
+    lide::bind_keys(cx);
+    lagit::bind_keys(cx);
     workspace::bind_keys(cx);
 }
 
@@ -64,6 +61,11 @@ fn main() {
         println!("{HELP}");
         return;
     }
+    if terminal::inherited_prompt() {
+        // SAFETY: ainda não existe nenhuma outra thread
+        unsafe { std::env::remove_var("STARSHIP_CONFIG") };
+    }
+    tpp_base::config::load();
     let home = std::env::home_dir().unwrap_or_else(|| "/".into());
     let cwd = std::env::current_dir().unwrap_or_else(|_| home.clone());
     let (root, start) = parse(arg, cwd, home);
@@ -87,7 +89,7 @@ fn main() {
                 appears_transparent: true,
                 traffic_light_position: Some(point(px(14.0), px(13.0))),
             }),
-            window_background: WindowBackgroundAppearance::Blurred,
+            window_background: tpp_base::theme::background(),
             window_min_size: Some(size(px(480.0), px(320.0))),
             app_id: Some("tpp".into()),
             ..Default::default()

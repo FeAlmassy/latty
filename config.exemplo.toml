@@ -1,10 +1,13 @@
-# Preferências do tpp. Copie para ~/.config/tpp/config.toml, tire o "# " da
+# Preferências do tpp. A aparência também muda pelo menu iniciar (Cmd+,), que
+# grava aqui sozinho. Para mudar à mão, copie para ~/.config/tpp/config.toml, tire o "# " da
 # linha que quiser mudar e abra o tpp de novo.
 
 # tecla = "cmd"
 # fonte = "JetBrainsMono Nerd Font"
 # tamanho_fonte = 15.0
-# opacidade = 0.88
+# opacidade = 0.8
+# desfoque = true
+# cantos = 12.0
 # animacao_ms = 180
 # passo = 0.05
 # largura_explorador = 0.18
@@ -12,3 +15,5 @@
 # largura_terminal = 0.32
 # largura_git = 0.6
 # claude = "claude"
+# prompt_minimo = true
+# menu_ao_abrir = true

@@ -80,7 +80,7 @@ impl Render for Ask {
             .flex()
             .flex_col()
             .gap_1()
-            .rounded_md()
+            .rounded(theme::small_radius())
             .bg(theme::c(theme::MANTLE))
             .text_size(px(12.0))
             .child(

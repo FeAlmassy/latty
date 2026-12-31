@@ -3,16 +3,22 @@
 Terminal, IDE e Git na mesma janela, em tiles, tudo no teclado.
 Feito em Rust, para Mac e Linux. O nome é provisório.
 
-- **tpp** é o app inteiro.
-- **Lide** (Lazy IDE) é a parte de IDE dentro dele: editor e explorador. Ela nasceu
-  como um projeto em Neovim (`~/lide`), que continua funcionando com o comando `lide`.
+São três partes, cada uma no seu repositório:
 
-> Status: **v0.2.0, protótipo** (31/12/2026). Usado só no Mac até agora.
+| Parte | O que é | Pasta |
+|---|---|---|
+| **tpp** | o terminal e a janela que junta tudo | `~/tpp` |
+| **Lide** | a IDE: editor, explorador e busca de arquivos | `~/lide` |
+| **lagit** | o Git | `~/lagit` |
+
+As três pastas precisam ficar lado a lado: o tpp usa as outras duas para compilar.
+
+> Status: **v0.3.0, protótipo** (31/12/2026). Usado só no Mac até agora.
 
 ## Como abrir
 
 ```sh
-tpp                 # terminal na pasta atual
+tpp                 # terminal na pasta atual, com o menu iniciar por cima
 tpp ~/meu-projeto   # abre a pasta no explorador
 tpp arquivo.txt     # abre o arquivo no editor
 ```
@@ -25,6 +31,9 @@ No Linux, troque `Cmd` por `Alt`.
 
 | Atalho | Ação |
 |---|---|
+| `Cmd + ,` | menu iniciar e aparência |
+| `Cmd + P` | buscar arquivo pelo nome |
+| `Cmd + Shift + P` | todos os comandos |
 | `Cmd + setas` | mudar de tile |
 | `Cmd + Shift + setas` | mover o tile |
 | `Cmd + =` / `Cmd + -` / `Cmd + 0` | aumentar / diminuir / largura padrão |
@@ -39,6 +48,10 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + K` | todos os atalhos |
 | `Cmd + Q` | sair |
 
+**Barra de baixo:** mostra onde o teclado está (TERMINAL, IDE, EXPLORADOR, GIT, CLAUDE...).
+
+**Buscas:** aceitam pedaços do nome e ignoram acentos. `wrks` acha `workspace.rs`.
+
 **Editor:** sem modos, é só digitar. `Cmd+Z` desfaz, `Cmd+C/X/V`, `Shift+setas`
 seleciona, `Alt+setas` anda por palavra, `Ctrl+A` / `Ctrl+E` vão ao começo / fim da linha.
 
@@ -51,12 +64,14 @@ pasta, `.` mostra ocultos.
 Verde = marcado, vermelho = ainda não.
 
 **Terminal:** é o seu zsh de sempre, com tudo do `~/.zshrc` (menu no Tab, sugestões,
-cores, starship). `Shift+PageUp/PageDown` rola, `Cmd+C/V` copia e cola.
+cores). O prompt é só um `❯`: verde se deu certo, vermelho se deu erro. O do seu
+Starship volta desligando "Prompt minimalista" no menu iniciar. `Shift+PageUp/PageDown` rola, `Cmd+C/V` copia e cola.
 
 ## Preferências
 
-Fonte, tecla principal, transparência, larguras e animação: copie o
-`config.exemplo.toml` para `~/.config/tpp/config.toml` e mude o que quiser.
+Transparência, desfoque, cantos, fonte e prompt mudam na hora pelo menu iniciar (`Cmd + ,`).
+O resto (tecla principal, larguras, animação) fica em `~/.config/tpp/config.toml`; o modelo
+é o `config.exemplo.toml`.
 
 ## Documentos
 

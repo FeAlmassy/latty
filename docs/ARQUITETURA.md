@@ -7,22 +7,32 @@
 | `gpui-component` 1.2 | editor de código, busca, cores por Tree-sitter |
 | `alacritty_terminal` 0.26 | motor do terminal: roda o shell e interpreta a saída |
 
-## Arquivos
+## Partes
+`tpp` usa `lide` e `lagit`; os três usam `tpp-base`. A Lide e o lagit não se conhecem.
+Quando um deles quer abrir um arquivo, emite `tpp_base::OpenFile` e o tpp decide onde.
+As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do tpp.
+
 | Arquivo | O que faz |
 |---|---|
 | `src/main.rs` | argumentos, cria a janela |
-| `src/workspace.rs` | junta tudo: tiles, barra, atalhos (`bind_keys`), perguntas, ajuda |
+| `src/workspace.rs` | junta tudo: tiles, barras, atalhos (`bind_keys`), `commands()`, o que abre por cima (`Overlay`) |
+| `src/menu.rs` | menu iniciar e aparência |
 | `src/strip.rs` | a fita de tiles, só matemática, sem tela |
 | `src/terminal.rs` | tile de terminal: processo, texto/acentos, mouse, desenho |
+| `src/prompt.toml` | o prompt minimalista (Starship) |
+| `src/ansi.rs` | cores pedidas pelos programas → cores do tema |
 | `src/keys.rs` | tecla → bytes que o terminal espera (clássico e protocolo kitty) |
-| `src/editor.rs` | tile de arquivo: ler, salvar, vigiar o disco |
-| `src/explorer.rs` | árvore de arquivos: navegar, criar, renomear, Lixeira |
-| `src/git.rs` | conversa com o programa `git`, sem tela |
-| `src/git_view.rs` | tile de Git |
-| `src/ask.rs` | pergunta de uma linha dentro de um tile |
-| `src/config.rs` | preferências (`~/.config/tpp/config.toml`) |
-| `src/theme.rs`, `src/theme.json` | cores e fonte; o JSON é do editor |
 | `src/app_tests.rs` | testes do tpp inteiro, apertando teclas, e as fotos |
+| `base/src/config.rs` | preferências (`~/.config/tpp/config.toml`): ler, mudar na hora, gravar |
+| `base/src/theme.rs`, `theme.json` | cores, fonte, cantos; o JSON é do editor |
+| `base/src/picker.rs` | lista com campo de busca (arquivos, comandos, fontes) |
+| `base/src/fuzzy.rs` | dá nota a cada resultado da busca |
+| `base/src/ask.rs` | pergunta de uma linha dentro de um tile |
+| `~/lide/src/editor.rs` | tile de arquivo: ler, salvar, vigiar o disco |
+| `~/lide/src/explorer.rs` | árvore de arquivos: navegar, criar, renomear, Lixeira |
+| `~/lide/src/files.rs` | lista os arquivos do projeto para a busca |
+| `~/lagit/src/git.rs` | conversa com o programa `git`, sem tela |
+| `~/lagit/src/view.rs` | tile de Git |
 
 ## Como as coisas acontecem
 - **Tiles:** `Strip` guarda colunas, foco e larguras. `Strip::layout` devolve a posição
@@ -36,12 +46,21 @@
   sistema (`EntityInputHandler`), por isso acentos funcionam.
 - **Arquivos:** a cada 700 ms o editor olha se o arquivo mudou no disco. Sem edição
   pendente, recarrega. Com edição, avisa no título e pergunta antes de salvar por cima.
-
+- **Por cima dos tiles:** só uma coisa por vez, em `Overlay`. `sync` fecha o que estiver aberto e
+  devolve o teclado ao tile; por isso toda ação que muda de tile também fecha o menu.
+- **Comando novo:** ação em `actions!`, tecla em `bind_keys`, linha em `commands()` (aparece
+  sozinha na paleta e na ajuda) e o que fazer no `render`.
+- **Aparência:** `config::set` + `theme::init` + redesenhar. Só o programa de verdade chama
+  `config::load`; sem isso (nos testes) nada é lido nem gravado na pasta do usuário.
+- **Prompt:** o tpp grava `~/.cache/tpp/prompt.toml` e aponta `STARSHIP_CONFIG` para ele. Os
+  dotfiles do usuário não são tocados. Vale para terminais abertos depois da mudança.
 - **Git:** a cada 2 s, com a janela ativa, o tile lê o estado de novo. Comandos rodam em segundo
   plano, um por vez, e nunca pedem senha (falham com erro). `--no-optional-locks` evita
   atrapalhar o Claude usando o git ao mesmo tempo.
 
 ## Armadilhas
+- **`cfg!(test)` só vale na parte que está sendo testada:** a `base` não sabe que o tpp está em teste.
+- **Canto redondo não corta o conteúdo.** O espaço interno precisa crescer junto: `corner_pad`.
 - **Atalho de uma letra só** (`a`, `c`, `espaço`): o contexto (`Explorer`, `Git`) fica só na
   lista, nunca em volta de um campo de texto, senão a letra não chega no campo.
 - **O contexto mais de dentro ganha o atalho.** O editor (contexto `Input`) tem

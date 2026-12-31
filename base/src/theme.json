@@ -32,7 +32,7 @@
  "highlight": {
   "editor.foreground": "#cdd6f4",
   "editor.background": "#1e1e2e00",
-  "editor.gutter.background": "#1e1e2e",
+  "editor.gutter.background": "#1e1e2e00",
   "editor.active_line.background": "#31324480",
   "editor.line_number": "#6c7086",
   "editor.active_line_number": "#cba6f7",

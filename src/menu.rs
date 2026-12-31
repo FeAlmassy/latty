@@ -1,0 +1,325 @@
+//! Menu iniciar: atalhos para começar e a aparência, que muda na hora.
+
+use gpui::{
+    Action, App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent,
+    MouseButton, SharedString, Window, div, prelude::*, px,
+};
+use tpp_base::{config, config::Config, theme};
+
+use crate::workspace;
+
+pub enum MenuEvent {
+    /// Fecha o menu e faz isto.
+    Run(Box<dyn Action>),
+    /// Uma preferência mudou: aplicar e guardar.
+    Changed(Config),
+    PickFont,
+    Close,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Row {
+    Terminal,
+    Files,
+    Explorer,
+    Git,
+    Claude,
+    Commands,
+    Opacity,
+    Blur,
+    Corners,
+    Font,
+    FontSize,
+    Prompt,
+    Startup,
+}
+
+use Row::*;
+
+const ACTIONS: [Row; 6] = [Terminal, Files, Explorer, Git, Claude, Commands];
+const LOOK: [Row; 7] = [Opacity, Blur, Corners, Font, FontSize, Prompt, Startup];
+/// Posição da linha "Fonte", para voltar a ela depois de escolher uma.
+pub const FONT_ROW: usize = ACTIONS.len() + 3;
+
+impl Row {
+    fn label(self) -> &'static str {
+        match self {
+            Terminal => "Terminal",
+            Files => "Buscar arquivo",
+            Explorer => "Explorador",
+            Git => "Git",
+            Claude => "Claude Code",
+            Commands => "Todos os comandos",
+            Opacity => "Transparência",
+            Blur => "Desfoque atrás da janela",
+            Corners => "Cantos arredondados",
+            Font => "Fonte",
+            FontSize => "Tamanho da fonte",
+            Prompt => "Prompt minimalista",
+            Startup => "Abrir este menu ao iniciar",
+        }
+    }
+
+    /// Letra que aciona direto e ícone.
+    fn action(self) -> Option<(&'static str, &'static str, Box<dyn Action>)> {
+        Some(match self {
+            Terminal => ("t", "\u{f120}", Box::new(workspace::FocusTerminal)),
+            Files => ("b", "\u{f002}", Box::new(workspace::FindFile)),
+            Explorer => ("e", "\u{f07b}", Box::new(workspace::ShowExplorer)),
+            Git => ("g", "\u{e702}", Box::new(workspace::ShowGit)),
+            Claude => ("c", "\u{f06a9}", Box::new(workspace::OpenClaude)),
+            Commands => ("p", "\u{f0e7}", Box::new(workspace::Palette)),
+            _ => return None,
+        })
+    }
+
+    fn value(self, c: &Config) -> String {
+        let on = |b| if b { "sim" } else { "não" }.to_string();
+        match self {
+            Opacity => format!("{:.0}%", (1.0 - c.opacidade) * 100.0),
+            Blur => on(c.desfoque),
+            Corners if c.cantos == 0.0 => "retos".into(),
+            Corners => format!("{:.0}", c.cantos),
+            Font => c.fonte.clone(),
+            FontSize => format!("{:.0}", c.tamanho_fonte),
+            Prompt => on(c.prompt_minimo),
+            Startup => on(c.menu_ao_abrir),
+            _ => String::new(),
+        }
+    }
+
+    /// Muda o valor um passo para a esquerda ou para a direita.
+    fn change(self, c: &mut Config, more: bool) {
+        let step = |v: f32, by: f32, min: f32, max: f32| {
+            let v = if more { v + by } else { v - by };
+            ((v / by).round() * by).clamp(min, max)
+        };
+        match self {
+            // na tela é "transparência", então mais transparente = menos opaco
+            Opacity => {
+                c.opacidade = 1.0 - (step((1.0 - c.opacidade) * 20.0, 1.0, 0.0, 20.0) / 20.0)
+            }
+            Corners => c.cantos = step(c.cantos, 2.0, 0.0, 24.0),
+            FontSize => c.tamanho_fonte = step(c.tamanho_fonte, 1.0, 8.0, 32.0),
+            Blur => c.desfoque = !c.desfoque,
+            Prompt => c.prompt_minimo = !c.prompt_minimo,
+            Startup => c.menu_ao_abrir = !c.menu_ao_abrir,
+            _ => {}
+        }
+    }
+}
+
+fn rows() -> impl Iterator<Item = Row> {
+    ACTIONS.into_iter().chain(LOOK)
+}
+
+pub struct Menu {
+    selected: usize,
+    focus: FocusHandle,
+}
+
+impl EventEmitter<MenuEvent> for Menu {}
+
+impl Menu {
+    pub fn new(selected: usize, cx: &mut Context<Self>) -> Self {
+        Self {
+            selected,
+            focus: cx.focus_handle(),
+        }
+    }
+
+    fn enter(&mut self, row: Row, cx: &mut Context<Self>) {
+        if let Some((_, _, action)) = row.action() {
+            cx.emit(MenuEvent::Run(action));
+        } else if row == Font {
+            cx.emit(MenuEvent::PickFont);
+        } else if matches!(row, Blur | Prompt | Startup) {
+            self.change(row, true, cx);
+        }
+    }
+
+    fn change(&mut self, row: Row, more: bool, cx: &mut Context<Self>) {
+        if row == Font {
+            return cx.emit(MenuEvent::PickFont);
+        }
+        let mut c = (*config::get()).clone();
+        row.change(&mut c, more);
+        if c != *config::get() {
+            cx.emit(MenuEvent::Changed(c));
+        }
+        cx.notify();
+    }
+
+    fn key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
+        let k = &e.keystroke;
+        if k.modifiers.modified() {
+            return;
+        }
+        let n = ACTIONS.len() + LOOK.len();
+        let row = rows().nth(self.selected).unwrap_or(Terminal);
+        match k.key.as_str() {
+            "up" => self.selected = (self.selected + n - 1) % n,
+            "down" => self.selected = (self.selected + 1) % n,
+            "left" if row.action().is_none() => self.change(row, false, cx),
+            "right" if row.action().is_none() => self.change(row, true, cx),
+            "enter" | "space" => self.enter(row, cx),
+            "escape" => cx.emit(MenuEvent::Close),
+            key => {
+                let hit = ACTIONS
+                    .into_iter()
+                    .find(|r| r.action().is_some_and(|a| a.0 == key));
+                match hit {
+                    Some(row) => self.enter(row, cx),
+                    None => return,
+                }
+            }
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn render_row(&self, i: usize, row: Row, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let arrow = |more: bool, cx: &mut Context<Self>| {
+            div()
+                .id(("seta", i * 2 + more as usize))
+                .px_2()
+                .text_color(theme::c(theme::OVERLAY0))
+                .child(if more { "\u{203a}" } else { "\u{2039}" })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.selected = i;
+                        this.change(row, more, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+        };
+        let line = div()
+            .id(("linha", i))
+            .h(px(30.0))
+            .px_3()
+            .flex()
+            .items_center()
+            .gap_3()
+            .rounded(theme::small_radius())
+            .when(i == self.selected, |d| d.bg(theme::c(theme::SURFACE1)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.selected = i;
+                    this.enter(row, cx);
+                    cx.notify();
+                }),
+            );
+        match row.action() {
+            Some((key, icon, _)) => line
+                .child(
+                    div()
+                        .w(px(20.0))
+                        .text_color(theme::c(theme::BLUE))
+                        .child(icon),
+                )
+                .child(div().flex_1().child(row.label()))
+                .child(div().text_color(theme::c(theme::PEACH)).child(key)),
+            None => line
+                .child(div().flex_1().child(row.label()))
+                .child(arrow(false, cx))
+                .child(
+                    div()
+                        .max_w(px(230.0))
+                        .truncate()
+                        .text_color(theme::c(theme::GREEN))
+                        .child(SharedString::from(row.value(&config::get()))),
+                )
+                .child(arrow(true, cx)),
+        }
+    }
+}
+
+impl Focusable for Menu {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for Menu {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut lines: Vec<_> = rows()
+            .enumerate()
+            .map(|(i, row)| self.render_row(i, row, cx).into_any_element())
+            .collect();
+        let look = lines.split_off(ACTIONS.len());
+        div()
+            .key_context("Menu")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key(e, cx)))
+            .occlude()
+            .w(px(500.0))
+            .p_4()
+            .rounded(theme::radius())
+            .border_1()
+            .border_color(theme::c(theme::BLUE))
+            .bg(theme::c(theme::MANTLE))
+            .child(
+                div()
+                    .pb_3()
+                    .flex()
+                    .justify_center()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(30.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme::c(theme::BLUE))
+                            .child("tpp"),
+                    ),
+            )
+            .children(lines)
+            .child(
+                div()
+                    .px_3()
+                    .pt_4()
+                    .pb_1()
+                    .text_size(px(12.0))
+                    .text_color(theme::c(theme::MAUVE))
+                    .child("Aparência"),
+            )
+            .children(look)
+            .child(
+                div()
+                    .pt_3()
+                    .px_3()
+                    .text_size(px(12.0))
+                    .text_color(theme::c(theme::OVERLAY0))
+                    .child(format!(
+                        "↑↓ escolhe · ←→ muda · Esc fecha · {}+, abre de novo",
+                        config::key_name()
+                    )),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn passos_da_aparencia() {
+        assert_eq!(rows().nth(FONT_ROW), Some(Font));
+        let mut c = Config::default();
+        for _ in 0..40 {
+            Opacity.change(&mut c, true);
+            Corners.change(&mut c, true);
+        }
+        assert_eq!((c.opacidade, c.cantos), (0.0, 24.0));
+        Opacity.change(&mut c, false);
+        assert_eq!(Opacity.value(&c), "95%");
+        for _ in 0..40 {
+            Opacity.change(&mut c, false);
+            Corners.change(&mut c, false);
+        }
+        assert_eq!(Opacity.value(&c), "0%");
+        assert_eq!(Corners.value(&c), "retos");
+    }
+}

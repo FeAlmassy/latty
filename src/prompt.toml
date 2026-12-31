@@ -1,0 +1,13 @@
+# Prompt minimalista do tpp: só a seta. Verde = deu certo, vermelho = deu erro.
+# O tempo aparece quando o comando demora mais de 2 segundos.
+format = "$cmd_duration$character"
+add_newline = false
+
+[character]
+success_symbol = "[❯](green)"
+error_symbol = "[❯](red)"
+
+[cmd_duration]
+min_time = 2000
+format = "[$duration]($style) "
+style = "bright-black"

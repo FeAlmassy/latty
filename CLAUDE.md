@@ -1,7 +1,13 @@
 # tpp (terminal plus plus)
 
-Terminal + IDE + Git em tiles, para Mac e Linux, em Rust. **tpp** é o app; **Lide** é a
-parte de IDE dentro dele (editor e explorador). A Lide antiga, em Neovim, fica em `~/lide`. Quem usa não programa: o Claude
+Terminal + IDE + Git em tiles, para Mac e Linux, em Rust. São três repositórios, em
+pastas lado a lado, que compilam juntos (o `Cargo.toml` daqui é o principal):
+- `~/tpp` (FeAlmassy/tpp): janela, tiles, terminal, menu iniciar. `base/` é o que os três dividem.
+- `~/lide` (FeAlmassy/lide): editor, explorador, busca de arquivos. A Lide antiga, em Neovim,
+  está na mesma pasta (`init.lua`, `lua/`, `bin/`) e o comando `lide` ainda a usa: não apague.
+- `~/lagit` (FeAlmassy/lagit): o Git.
+
+Quem usa não programa: o Claude
 escreve todo o código. Fale em português simples, sem jargão.
 
 ## Antes de começar
@@ -9,15 +15,16 @@ escreve todo o código. Fale em português simples, sem jargão.
 2. `docs/DECISOES.md` tem o que já foi decidido. Não reabra sem motivo.
 
 ## Comandos
-- `cargo test`: tudo, em menos de 1 s depois de compilado
-- `cargo test foto -- --ignored`: gera imagens em `target/fotos/`. Mexeu no visual, olhe as fotos.
-- `cargo clippy --all-targets` e `cargo fmt` antes de commitar
+- `cargo test --workspace`: as três partes, em menos de 1 s depois de compilado
+- `cargo test -p tpp foto -- --ignored`: gera imagens em `target/fotos/`. Mexeu no visual, olhe as fotos.
+- `cargo clippy --workspace --all-targets`, e `cargo fmt` em cada uma das três pastas, antes de commitar
 - `cargo build --release`: é o que o comando `tpp` abre
 
 ## Ao terminar uma mudança
 1. Testes passando.
-2. Atualize os documentos afetados e ponha uma entrada em `docs/DIARIO.md`.
-3. Commit em português e push na `main`. Tag (`v0.2.0`...) quando a mudança for notável.
+2. **Sempre** atualize os documentos afetados (pedido do usuário) e ponha uma entrada em
+   `docs/DIARIO.md`. Mexeu na Lide ou no lagit, veja também o README de lá.
+3. Commit em português e push na `main` **de cada repositório que mudou**. Tag (`v0.2.0`...) quando a mudança for notável.
 
 ## Regras
 - As versões do `gpui*` andam juntas: atualizar uma é atualizar todas.

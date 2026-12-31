@@ -250,9 +250,15 @@ fn explorador_cria_renomeia_e_navega(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn git_marca_e_faz_commit(cx: &mut TestAppContext) {
-    let dir = crate::git::tests::repo();
+    let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let git = |args: &[&str]| crate::git::run(root, args).unwrap();
+    let git = |args: &[&str]| lagit::git::run(root, args).unwrap();
+    // isolado das configurações do usuário
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Teste"]);
+    git(&["config", "user.email", "teste@exemplo.com"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "/dev/null"]);
     std::fs::write(root.join("a.txt"), "1\n2\n3\n4\n5\n6\n").unwrap();
     git(&["add", "."]);
     git(&["commit", "-qm", "inicio"]);
@@ -292,6 +298,81 @@ fn git_marca_e_faz_commit(cx: &mut TestAppContext) {
     assert!(place.starts_with("text  6:1"), "{place}");
 }
 
+#[gpui::test]
+fn busca_de_arquivo_e_paleta(cx: &mut TestAppContext) {
+    let dir = project();
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    std::fs::write(dir.path().join("sub/Ação.md"), "oi\n").unwrap();
+    let (w, cx) = open(dir.path(), Start::Folder, cx);
+    // acha sem acento, e as letras não viram atalhos do explorador
+    cx.simulate_keystrokes("cmd-p");
+    cx.run_until_parked();
+    cx.simulate_input("acao");
+    cx.simulate_keystrokes("enter");
+    assert!(summary(&w, cx).ends_with("[Ação.md]"));
+
+    // as setas andam na lista; Esc volta para o arquivo
+    cx.simulate_keystrokes("cmd-p");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down enter");
+    assert!(summary(&w, cx).ends_with("Ação.md [b.rs]"));
+    cx.simulate_keystrokes("cmd-p");
+    cx.run_until_parked();
+    cx.simulate_input("zzz");
+    cx.simulate_keystrokes("enter escape");
+    cx.simulate_input("x");
+    assert!(summary(&w, cx).ends_with("[b.rs \u{25cf}]"));
+
+    // a paleta age no arquivo que estava em uso
+    cx.simulate_keystrokes("cmd-shift-p");
+    cx.simulate_input("salvar");
+    cx.simulate_keystrokes("enter");
+    assert!(summary(&w, cx).ends_with("[b.rs]"));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("b.rs")).unwrap(),
+        "xfn main() {}\n"
+    );
+    cx.simulate_keystrokes("cmd-shift-p");
+    cx.simulate_input("fechar");
+    cx.simulate_keystrokes("enter");
+    assert!(!summary(&w, cx).contains("b.rs"));
+}
+
+#[gpui::test]
+fn menu_iniciar(cx: &mut TestAppContext) {
+    let dir = project();
+    let (w, cx) = open(dir.path(), Start::File(dir.path().join("a.txt")), cx);
+    let before = tpp_base::config::get().cantos;
+    // 6 ações, depois transparência, desfoque e cantos
+    cx.simulate_keystrokes("cmd-, down down down down down down down down right");
+    assert_eq!(tpp_base::config::get().cantos, before + 2.0);
+    cx.simulate_keystrokes("left");
+    assert_eq!(tpp_base::config::get().cantos, before);
+
+    // "e" leva ao explorador mesmo se ele já estiver em uso, sem fechá-lo
+    cx.simulate_keystrokes("e");
+    assert!(summary(&w, cx).starts_with('['));
+    cx.simulate_keystrokes("cmd-, e");
+    assert!(summary(&w, cx).starts_with('['));
+
+    // a barra de baixo diz onde o teclado está
+    let mut mode = |keys: &str| {
+        cx.simulate_keystrokes(keys);
+        w.read_with(cx, |w, _| w.mode_name())
+    };
+    assert_eq!(mode("cmd-right"), "IDE");
+    assert_eq!(mode("cmd-g"), "GIT");
+    assert_eq!(mode("cmd-g"), "IDE");
+    assert_eq!(mode("cmd-e"), "EXPLORADOR");
+    assert_eq!(mode("cmd-p"), "BUSCA");
+    assert_eq!(mode("cmd-,"), "MENU");
+
+    // Esc devolve o teclado ao arquivo
+    cx.simulate_keystrokes("escape cmd-right cmd-, escape");
+    cx.simulate_input("x");
+    assert!(summary(&w, cx).ends_with("[a.txt \u{25cf}]"));
+}
+
 /// Os auxílios do zsh do usuário precisam funcionar dentro do tpp.
 /// Só digita e aperta Tab, nunca Enter, para não sujar o histórico.
 #[gpui::test]
@@ -306,6 +387,8 @@ fn auxilios_do_zsh(cx: &mut TestAppContext) {
     }
     let (w, cx) = open(dir.path(), Start::Terminal, cx);
     let t = w.read_with(cx, |w, _| w.focused_terminal().unwrap());
+    // o menu iniciar abre por cima, e o Esc devolve o teclado ao terminal
+    cx.simulate_keystrokes("escape");
     wait(&t, cx, "o prompt do starship", |s| s.contains('❯'));
     cx.simulate_input("ls banana-");
     wait(&t, cx, "o texto digitado", |s| s.contains("ls banana-"));
@@ -354,7 +437,9 @@ fn foto() {
             cx.run_until_parked();
         }
         // dá tempo para o shell responder e os tiles pararem de deslizar
-        for _ in 0..60 {
+        // (só as primeiras fotos esperam o shell; as outras, só a animação)
+        let shell = name.starts_with(['1', '2', '3', '4']) && name.as_bytes()[1] == b'-';
+        for _ in 0..if shell { 60 } else { 16 } {
             cx.run_until_parked();
             std::thread::sleep(Duration::from_millis(25));
         }
@@ -377,4 +462,14 @@ fn foto() {
     shot("6-git", "escape cmd-g");
     shot("7-explorador", "cmd-e");
     shot("8-novo", "a");
+    shot("9-busca", "escape cmd-p");
+    shot("9-busca-texto", "w r k");
+    shot("10-paleta", "escape cmd-shift-p");
+    shot("11-menu", "escape cmd-,");
+    shot(
+        "12-cantos",
+        "up up up up up right right right right right right",
+    );
+    shot("13-fontes", "down enter");
+    shot("14-fonte-outra", "down down");
 }

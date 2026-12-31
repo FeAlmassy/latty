@@ -1,62 +1,13 @@
-//! Cores e fontes (Catppuccin Mocha, as mesmas do Ghostty do usuário).
+//! Cores que os programas do terminal pedem, traduzidas para as do tema.
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
-use gpui::{App, Font, FontFeatures, Hsla, Pixels, px, rgb};
-use gpui_component::{Theme, ThemeConfig, ThemeMode};
-use std::rc::Rc;
-
-use crate::config;
-
-pub const BASE: u32 = 0x1e1e2e;
-pub const MANTLE: u32 = 0x181825;
-pub const CRUST: u32 = 0x11111b;
-pub const SURFACE0: u32 = 0x313244;
-pub const SURFACE1: u32 = 0x45475a;
-pub const OVERLAY0: u32 = 0x6c7086;
-pub const SUBTEXT: u32 = 0xa6adc8;
-pub const TEXT: u32 = 0xcdd6f4;
-pub const RED: u32 = 0xf38ba8;
-pub const GREEN: u32 = 0xa6e3a1;
-pub const BLUE: u32 = 0x89b4fa;
-pub const MAUVE: u32 = 0xcba6f7;
-pub const PEACH: u32 = 0xfab387;
-pub const YELLOW: u32 = 0xf9e2af;
-pub const CURSOR: u32 = 0xf5e0dc;
-
-pub fn font_size() -> Pixels {
-    px(config::get().tamanho_fonte)
-}
-
-/// Altura da linha do terminal, em pixel inteiro para não borrar.
-pub fn line_height() -> Pixels {
-    px((config::get().tamanho_fonte * 1.53).round())
-}
+use tpp_base::theme::{BASE, CURSOR, TEXT};
 
 const ANSI: [u32; 16] = [
     0x45475a, 0xf38ba8, 0xa6e3a1, 0xf9e2af, 0x89b4fa, 0xf5c2e7, 0x94e2d5, 0xbac2de, //
     0x585b70, 0xf38ba8, 0xa6e3a1, 0xf9e2af, 0x89b4fa, 0xf5c2e7, 0x94e2d5, 0xa6adc8,
 ];
-
-pub fn c(hex: u32) -> Hsla {
-    rgb(hex).into()
-}
-
-pub fn mono() -> Font {
-    Font {
-        features: FontFeatures::disable_ligatures(),
-        ..gpui::font(config::get().fonte.clone())
-    }
-}
-
-pub fn init(cx: &mut App) {
-    let mut theme: ThemeConfig =
-        serde_json::from_str(include_str!("theme.json")).expect("theme.json inválido");
-    theme.mono_font_family = Some(config::get().fonte.clone().into());
-    theme.mono_font_size = Some(config::get().tamanho_fonte);
-    Theme::global_mut(cx).dark_theme = Rc::new(theme);
-    Theme::change(ThemeMode::Dark, None, cx);
-}
 
 fn pack(c: Rgb) -> u32 {
     (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32
@@ -112,10 +63,5 @@ mod tests {
         assert_eq!(indexed(231), 0xffffff);
         assert_eq!(indexed(255), 0xeeeeee);
         assert_eq!(indexed(NamedColor::Background as usize), BASE);
-    }
-
-    #[test]
-    fn tema_do_editor_e_valido() {
-        serde_json::from_str::<ThemeConfig>(include_str!("theme.json")).unwrap();
     }
 }

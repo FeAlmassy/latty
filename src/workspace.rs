@@ -3,22 +3,35 @@
 use std::{
     collections::HashMap,
     path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, NoAction,
-    PromptLevel, SharedString, Window, div, prelude::*, px,
+    Action, AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
+    MouseButton, NoAction, PromptLevel, SharedString, Window, div, prelude::*, px,
+};
+
+use lagit::GitView;
+use lide::{
+    editor::{Changed, FileEditor},
+    explorer::{Explorer, ExplorerEvent},
+    files,
+};
+use tpp_base::{
+    OpenFile,
+    config::{self, Config},
+    picker::{Item, Picker, PickerEvent},
+    theme,
 };
 
 use crate::{
-    ask, config,
-    editor::{Changed, FileEditor},
-    explorer::{self, Explorer, ExplorerEvent, OpenFile},
-    git_view::{self, GitView},
+    menu::{self, Menu, MenuEvent},
     strip::{Dir, Rect, Strip, TileId},
     terminal::{self, Terminal, TerminalEvent},
-    theme,
 };
 
 gpui::actions!(
@@ -42,6 +55,12 @@ gpui::actions!(
         OpenClaude,
         ToggleExplorer,
         ToggleGit,
+        ShowExplorer,
+        ShowGit,
+        FocusTerminal,
+        FindFile,
+        Palette,
+        ToggleMenu,
         Save,
         ToggleHelp,
         Quit
@@ -78,6 +97,7 @@ pub fn bind_keys(cx: &mut App) {
         "f" => ToggleZoom, "w" => CloseTile,
         "enter" => NewTerminal, "shift-enter" => StackTerminal,
         "shift-c" => OpenClaude, "e" => ToggleExplorer, "g" => ToggleGit,
+        "p" => FindFile, "shift-p" => Palette, "," => ToggleMenu,
         "s" => Save, "k" => ToggleHelp, "q" => Quit,
     }
     keys.push(KeyBinding::new(
@@ -96,33 +116,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(paste, terminal::Paste, Some("Terminal")),
         KeyBinding::new("shift-pageup", terminal::PageUp, Some("Terminal")),
         KeyBinding::new("shift-pagedown", terminal::PageDown, Some("Terminal")),
-        KeyBinding::new("up", explorer::Up, Some("Explorer")),
-        KeyBinding::new("down", explorer::Down, Some("Explorer")),
-        KeyBinding::new("enter", explorer::Open, Some("Explorer")),
-        KeyBinding::new("right", explorer::Open, Some("Explorer")),
-        KeyBinding::new("left", explorer::Collapse, Some("Explorer")),
-        KeyBinding::new("home", explorer::First, Some("Explorer")),
-        KeyBinding::new("end", explorer::Last, Some("Explorer")),
-        KeyBinding::new(".", explorer::ToggleHidden, Some("Explorer")),
-        KeyBinding::new("shift-r", explorer::Reload, Some("Explorer")),
-        KeyBinding::new("a", explorer::Create, Some("Explorer")),
-        KeyBinding::new("r", explorer::Rename, Some("Explorer")),
-        KeyBinding::new("d", explorer::Delete, Some("Explorer")),
-        KeyBinding::new("-", explorer::GoUp, Some("Explorer")),
-        KeyBinding::new("shift-c", explorer::Enter, Some("Explorer")),
-        KeyBinding::new("up", git_view::Up, Some("Git")),
-        KeyBinding::new("down", git_view::Down, Some("Git")),
-        KeyBinding::new("shift-up", git_view::DiffUp, Some("Git")),
-        KeyBinding::new("shift-down", git_view::DiffDown, Some("Git")),
-        KeyBinding::new("pageup", git_view::DiffUp, Some("Git")),
-        KeyBinding::new("pagedown", git_view::DiffDown, Some("Git")),
-        KeyBinding::new("space", git_view::Toggle, Some("Git")),
-        KeyBinding::new("a", git_view::ToggleAll, Some("Git")),
-        KeyBinding::new("c", git_view::Commit, Some("Git")),
-        KeyBinding::new("p", git_view::Push, Some("Git")),
-        KeyBinding::new("b", git_view::Pull, Some("Git")),
-        KeyBinding::new("enter", git_view::Open, Some("Git")),
-        KeyBinding::new("escape", ask::Cancel, Some("Ask > Input")),
         KeyBinding::new("escape", ToggleHelp, Some("Help")),
     ]);
     // O gpui-component registra estes para a janela toda (trocar de campo,
@@ -194,6 +187,67 @@ impl Slide {
     }
 }
 
+/// O que está aberto por cima dos tiles.
+enum Overlay {
+    None,
+    Help(FocusHandle),
+    Menu(Entity<Menu>),
+    Picker(Entity<Picker>),
+    /// Busca de arquivos; o segundo campo para a leitura ao fechar.
+    Files(Entity<Picker>, #[allow(dead_code)] Stop),
+}
+
+struct Stop(Arc<AtomicBool>);
+
+impl Drop for Stop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Tudo que dá para fazer, com o atalho. É a paleta de comandos e a ajuda.
+fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
+    vec![
+        ("Menu iniciar e aparência", ",", Box::new(ToggleMenu)),
+        ("Buscar arquivo pelo nome", "P", Box::new(FindFile)),
+        ("Todos os comandos", "Shift P", Box::new(Palette)),
+        ("Terminal ao lado", "Enter", Box::new(NewTerminal)),
+        ("Terminal embaixo", "Shift Enter", Box::new(StackTerminal)),
+        ("Claude Code", "Shift C", Box::new(OpenClaude)),
+        ("Explorador de arquivos", "E", Box::new(ToggleExplorer)),
+        ("Git", "G", Box::new(ToggleGit)),
+        ("Salvar", "S", Box::new(Save)),
+        (
+            "Buscar no arquivo",
+            "Shift F",
+            Box::new(gpui_component::input::Search),
+        ),
+        ("Ir para o tile da esquerda", "←", Box::new(FocusLeft)),
+        ("Ir para o tile da direita", "→", Box::new(FocusRight)),
+        ("Ir para o tile de cima", "↑", Box::new(FocusUp)),
+        ("Ir para o tile de baixo", "↓", Box::new(FocusDown)),
+        (
+            "Mover o tile para a esquerda",
+            "Shift ←",
+            Box::new(MoveLeft),
+        ),
+        (
+            "Mover o tile para a direita",
+            "Shift →",
+            Box::new(MoveRight),
+        ),
+        ("Mover o tile para cima", "Shift ↑", Box::new(MoveUp)),
+        ("Mover o tile para baixo", "Shift ↓", Box::new(MoveDown)),
+        ("Aumentar o tile", "=", Box::new(Grow)),
+        ("Diminuir o tile", "-", Box::new(Shrink)),
+        ("Larguras padrão", "0", Box::new(ResetSizes)),
+        ("Tela cheia", "F", Box::new(ToggleZoom)),
+        ("Fechar tile", "W", Box::new(CloseTile)),
+        ("Atalhos", "K", Box::new(ToggleHelp)),
+        ("Sair do tpp", "Q", Box::new(Quit)),
+    ]
+}
+
 pub struct Workspace {
     root: PathBuf,
     strip: Strip,
@@ -207,8 +261,7 @@ pub struct Workspace {
     explorer: Option<TileId>,
     claude: Option<TileId>,
     git: Option<TileId>,
-    help: bool,
-    help_focus: FocusHandle,
+    overlay: Overlay,
     notice: Option<SharedString>,
     notice_n: usize,
 }
@@ -227,13 +280,17 @@ impl Workspace {
             explorer: None,
             claude: None,
             git: None,
-            help: false,
-            help_focus: cx.focus_handle(),
+            overlay: Overlay::None,
             notice: None,
             notice_n: 0,
         };
         match start {
-            Start::Terminal => this.new_terminal(None, false, window, cx),
+            Start::Terminal => {
+                this.new_terminal(None, false, window, cx);
+                if config::get().menu_ao_abrir && !this.strip.is_empty() {
+                    this.open_menu(0, window, cx);
+                }
+            }
             Start::Folder => this.toggle_explorer(window, cx),
             Start::File(path) => {
                 this.toggle_explorer(window, cx);
@@ -271,8 +328,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Leva o teclado para o tile focado e redesenha.
+    /// Leva o teclado para o tile focado, fechando o que estiver por cima.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.overlay = Overlay::None;
         if let Some(tile) = self.strip.focused().and_then(|id| self.tiles.get(&id)) {
             tile.focus_handle(cx).focus(window, cx);
         }
@@ -559,12 +617,190 @@ impl Workspace {
     }
 
     fn toggle_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.help = !self.help;
-        if self.help {
-            self.help_focus.focus(window, cx);
-            cx.notify();
-        } else {
+        if matches!(self.overlay, Overlay::Help(_)) {
+            return self.sync(window, cx);
+        }
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        self.overlay = Overlay::Help(focus);
+        cx.notify();
+    }
+
+    fn toggle_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.overlay, Overlay::Menu(_)) {
             self.sync(window, cx);
+        } else {
+            self.open_menu(0, window, cx);
+        }
+    }
+
+    fn open_menu(&mut self, selected: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let menu = cx.new(|cx| Menu::new(selected, cx));
+        cx.subscribe_in(
+            &menu,
+            window,
+            |this, _, e: &MenuEvent, window, cx| match e {
+                MenuEvent::Close => this.sync(window, cx),
+                MenuEvent::PickFont => this.pick_font(window, cx),
+                MenuEvent::Changed(c) => {
+                    this.apply(c.clone(), window, cx);
+                    this.save_config(cx);
+                }
+                MenuEvent::Run(action) => {
+                    this.sync(window, cx);
+                    window.dispatch_action(action.boxed_clone(), cx);
+                }
+            },
+        )
+        .detach();
+        menu.focus_handle(cx).focus(window, cx);
+        self.overlay = Overlay::Menu(menu);
+        cx.notify();
+    }
+
+    /// Passa a usar estas preferências, na hora.
+    fn apply(&mut self, c: Config, window: &mut Window, cx: &mut Context<Self>) {
+        config::set(c);
+        theme::init(cx);
+        window.set_background_appearance(theme::background());
+        cx.refresh_windows();
+    }
+
+    fn save_config(&mut self, cx: &mut Context<Self>) {
+        if let Err(e) = config::save() {
+            self.say(format!("Mudou, mas não consegui guardar: {e}"), cx);
+        }
+    }
+
+    /// Lista de fontes. A janela mostra cada uma conforme a seleção anda.
+    fn pick_font(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let before = (*config::get()).clone();
+        let fonts = theme::mono_fonts(cx);
+        let items = fonts.iter().map(|f| Item::new(f.clone(), "")).collect();
+        let picker = Picker::open("Fonte", items, "Nenhuma fonte assim.", window, cx);
+        if let Some(i) = fonts.iter().position(|f| *f == before.fonte) {
+            picker.update(cx, |p, cx| p.start_at(i, cx));
+        }
+        cx.subscribe_in(
+            &picker,
+            window,
+            move |this, _, e: &PickerEvent, window, cx| {
+                let with = |i: &usize| Config {
+                    fonte: fonts[*i].clone(),
+                    ..before.clone()
+                };
+                match e {
+                    PickerEvent::Moved(i) => return this.apply(with(i), window, cx),
+                    PickerEvent::Picked(i) => {
+                        this.apply(with(i), window, cx);
+                        this.save_config(cx);
+                    }
+                    PickerEvent::Canceled => this.apply(before.clone(), window, cx),
+                }
+                this.open_menu(menu::FONT_ROW, window, cx);
+            },
+        )
+        .detach();
+        self.overlay = Overlay::Picker(picker);
+        cx.notify();
+    }
+
+    fn palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.overlay, Overlay::Picker(_)) {
+            return self.sync(window, cx);
+        }
+        let key = config::key_name();
+        let items = commands()
+            .iter()
+            .map(|(label, keys, _)| Item::new(*label, format!("{key} {keys}")))
+            .collect();
+        let picker = Picker::open(
+            "O que você quer fazer?",
+            items,
+            "Nenhum comando assim.",
+            window,
+            cx,
+        );
+        cx.subscribe_in(&picker, window, |this, _, e: &PickerEvent, window, cx| {
+            let action = match e {
+                PickerEvent::Moved(_) => return,
+                PickerEvent::Picked(i) => Some(commands().swap_remove(*i).2),
+                PickerEvent::Canceled => None,
+            };
+            // primeiro devolve o teclado ao tile, porque é nele que o comando age
+            this.sync(window, cx);
+            if let Some(action) = action {
+                window.dispatch_action(action, cx);
+            }
+        })
+        .detach();
+        self.overlay = Overlay::Picker(picker);
+        cx.notify();
+    }
+
+    fn find_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.overlay, Overlay::Files(..)) {
+            return self.sync(window, cx);
+        }
+        let picker = Picker::open("Nome do arquivo", Vec::new(), "Procurando…", window, cx);
+        let root = self.root.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let read = cx.background_executor().spawn({
+            let (root, stop) = (root.clone(), stop.clone());
+            async move {
+                let (files, cut) = files::list(&root, std::env::home_dir().as_deref(), &stop);
+                let items: Vec<_> = files.iter().map(|f| Item::new(f.clone(), "")).collect();
+                (items, cut)
+            }
+        });
+        let weak = picker.downgrade();
+        cx.spawn(async move |this, cx| {
+            let (items, cut) = read.await;
+            let shown = weak.update(cx, |p, cx| p.set_items(items, "Nenhum arquivo assim.", cx));
+            if cut && shown.is_ok() {
+                this.update(cx, |this, cx| {
+                    this.say("Pasta enorme: a busca olhou só uma parte dos arquivos.", cx)
+                })
+                .ok();
+            }
+        })
+        .detach();
+        cx.subscribe_in(
+            &picker,
+            window,
+            move |this, picker, e: &PickerEvent, window, cx| {
+                let path = match e {
+                    PickerEvent::Moved(_) => return,
+                    PickerEvent::Picked(i) => picker.read(cx).text(*i).map(|t| root.join(&*t)),
+                    PickerEvent::Canceled => None,
+                };
+                this.sync(window, cx);
+                if let Some(path) = path {
+                    this.open_file(path, None, window, cx);
+                }
+            },
+        )
+        .detach();
+        self.overlay = Overlay::Files(picker, Stop(stop));
+        cx.notify();
+    }
+
+    /// Vai para um terminal comum, ou abre um se não houver.
+    fn focus_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let is = |id: &TileId| {
+            matches!(self.tiles.get(id), Some(Tile::Terminal(_))) && self.claude != Some(*id)
+        };
+        let found = self
+            .strip
+            .focused()
+            .filter(is)
+            .or(self.strip.ids().find(is));
+        match found {
+            Some(id) => {
+                self.strip.focus_id(id);
+                self.sync(window, cx);
+            }
+            None => self.new_terminal(None, false, window, cx),
         }
     }
 
@@ -641,7 +877,8 @@ impl Workspace {
             px(8.0)
         } else {
             px(4.0)
-        };
+        }
+        .max(theme::corner_pad());
         div()
             .id(("tile", id as usize))
             .absolute()
@@ -652,7 +889,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded_lg()
+            .rounded(theme::radius())
             .border_1()
             .border_color(accent)
             .bg(theme::c(theme::BASE).opacity(if focused { 0.35 } else { 0.0 }))
@@ -705,7 +942,7 @@ impl Workspace {
             .gap_2()
             .px_3()
             .h(px(24.0))
-            .rounded_full()
+            .rounded(theme::pill_radius())
             .overflow_hidden()
             .when(self.strip.focused() == Some(id), |d| {
                 d.bg(theme::c(theme::BLUE))
@@ -720,13 +957,34 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// Barra de baixo: onde você está.
+    /// Em que parte do tpp o teclado está, e a cor dela.
+    fn mode(&self) -> (&'static str, u32) {
+        match &self.overlay {
+            Overlay::Menu(_) => return ("MENU", theme::PEACH),
+            Overlay::Help(_) => return ("ATALHOS", theme::MAUVE),
+            Overlay::Files(..) => return ("BUSCA", theme::YELLOW),
+            Overlay::Picker(_) => return ("LISTA", theme::YELLOW),
+            Overlay::None => {}
+        }
+        let id = self.strip.focused();
+        match id.and_then(|id| self.tiles.get(&id)) {
+            Some(Tile::Explorer(_)) => ("EXPLORADOR", theme::YELLOW),
+            Some(Tile::Editor(_)) => ("IDE", theme::BLUE),
+            Some(Tile::Git(_)) => ("GIT", theme::PEACH),
+            Some(Tile::Terminal(_)) if self.claude == id => ("CLAUDE", theme::MAUVE),
+            Some(Tile::Terminal(_)) => ("TERMINAL", theme::GREEN),
+            None => ("", theme::OVERLAY0),
+        }
+    }
+
+    /// Barra de baixo: o modo e onde você está.
     fn render_foot(&self, cx: &App) -> AnyElement {
         let home = std::env::home_dir().unwrap_or_default();
         let short = |p: &std::path::Path| match p.strip_prefix(&home) {
             Ok(rest) => format!("~/{}", rest.display()),
             _ => p.display().to_string(),
         };
+        let (mode, color) = self.mode();
         let (left, right) = match self.strip.focused().and_then(|id| self.tiles.get(&id)) {
             Some(Tile::Editor(e)) => {
                 let e = e.read(cx);
@@ -741,12 +999,25 @@ impl Workspace {
         div()
             .h(px(FOOT))
             .flex_none()
-            .px_4()
+            .px_2()
             .flex()
             .items_center()
-            .gap_4()
+            .gap_3()
             .text_size(px(12.0))
             .text_color(theme::c(theme::SUBTEXT))
+            .child(
+                div()
+                    .flex_none()
+                    .px_3()
+                    .h(px(20.0))
+                    .flex()
+                    .items_center()
+                    .rounded(theme::pill_radius().min(px(10.0)))
+                    .bg(theme::c(color))
+                    .text_color(theme::c(theme::CRUST))
+                    .font_weight(FontWeight::BOLD)
+                    .child(mode),
+            )
             .child(div().flex_1().truncate().child(left))
             .child(div().flex_none().child(right))
             .into_any_element()
@@ -770,7 +1041,7 @@ impl Workspace {
                     .flex()
                     .flex_shrink(1.0)
                     .min_w(px(36.0))
-                    .rounded_full()
+                    .rounded(theme::pill_radius())
                     .overflow_hidden()
                     .text_color(theme::c(theme::OVERLAY0))
                     .when(on_screen(ids[0]), |d| {
@@ -789,7 +1060,7 @@ impl Workspace {
                 let key = config::key_name();
                 div()
                     .text_color(theme::c(theme::OVERLAY0))
-                    .child(format!("{key}+K atalhos"))
+                    .child(format!("{key}+, menu   {key}+K atalhos"))
             }
         };
         div()
@@ -820,69 +1091,94 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn render_help(&self) -> AnyElement {
+    fn render_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (content, top) = match &self.overlay {
+            Overlay::None => return None,
+            Overlay::Help(focus) => (self.render_help(focus), false),
+            Overlay::Menu(menu) => (menu.clone().into_any_element(), false),
+            // no alto, para a lista não pular de lugar quando encolhe
+            Overlay::Picker(p) | Overlay::Files(p, _) => (p.clone().into_any_element(), true),
+        };
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .justify_center()
+                .map(|d| {
+                    if top {
+                        d.items_start().pt(px(110.0))
+                    } else {
+                        d.items_center()
+                    }
+                })
+                .bg(theme::c(theme::CRUST).opacity(0.35))
+                .occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.dismiss(window, cx)),
+                )
+                .child(content)
+                .into_any_element(),
+        )
+    }
+
+    /// Clique fora da janelinha: igual a apertar Esc nela.
+    fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.overlay {
+            Overlay::Picker(p) | Overlay::Files(p, _) => {
+                p.update(cx, |_, cx| cx.emit(PickerEvent::Canceled))
+            }
+            _ => self.sync(window, cx),
+        }
+    }
+
+    fn render_help(&self, focus: &FocusHandle) -> AnyElement {
         let m = config::key_name();
-        let rows = [
-            ("setas", "mudar de tile"),
-            ("Shift setas", "mover o tile"),
-            ("= / -", "aumentar / diminuir"),
-            ("0", "larguras padrão"),
-            ("F", "tela cheia"),
-            ("W", "fechar tile"),
-            ("Enter", "terminal ao lado"),
-            ("Shift Enter", "terminal embaixo"),
-            ("Shift C", "Claude Code"),
-            ("E", "explorador de arquivos"),
-            ("G", "Git"),
-            ("S", "salvar"),
-            ("Shift F", "buscar no arquivo"),
-            ("Q", "sair"),
-        ];
+        let commands = commands();
+        let half = commands.len().div_ceil(2);
+        let columns = commands.chunks(half).map(|part| {
+            div().flex_1().children(part.iter().map(|(what, key, _)| {
+                div()
+                    .flex()
+                    .h(px(26.0))
+                    .child(
+                        div()
+                            .w(px(150.0))
+                            .flex_none()
+                            .text_color(theme::c(theme::BLUE))
+                            .child(format!("{m} {key}")),
+                    )
+                    .child(*what)
+            }))
+        });
         div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(theme::c(theme::CRUST).opacity(0.6))
+            .key_context("Help")
+            .track_focus(focus)
+            .occlude()
+            .w(px(880.0))
+            .max_w_full()
+            .p_5()
+            .rounded(theme::radius())
+            .border_1()
+            .border_color(theme::c(theme::MAUVE))
+            .bg(theme::c(theme::MANTLE))
             .child(
                 div()
-                    .key_context("Help")
-                    .track_focus(&self.help_focus)
-                    .w(px(440.0))
-                    .p_5()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(theme::c(theme::MAUVE))
-                    .bg(theme::c(theme::MANTLE))
+                    .pb_3()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme::c(theme::MAUVE))
+                    .child("Atalhos"),
+            )
+            .child(div().flex().gap_4().children(columns))
+            .child(
+                div()
+                    .pt_3()
+                    .text_size(px(12.0))
+                    .text_color(theme::c(theme::SUBTEXT))
                     .child(
-                        div()
-                            .pb_3()
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(theme::c(theme::MAUVE))
-                            .child("Atalhos"),
-                    )
-                    .children(rows.map(|(key, what)| {
-                        div()
-                            .flex()
-                            .h(px(26.0))
-                            .child(
-                                div()
-                                    .w(px(180.0))
-                                    .text_color(theme::c(theme::BLUE))
-                                    .child(format!("{m} {key}")),
-                            )
-                            .child(what)
-                    }))
-                    .child(
-                        div()
-                            .pt_3()
-                            .text_size(px(12.0))
-                            .text_color(theme::c(theme::SUBTEXT))
-                            .child(
-                                "Explorador: Enter abre, a cria, r renomeia, d apaga, - sobe uma \
-                                 pasta, Shift C entra nela, . mostra ocultos. Esc fecha esta janela.",
-                            ),
+                        "Explorador: Enter abre, a cria, r renomeia, d apaga, - sobe uma \
+                         pasta, Shift C entra nela, . mostra ocultos. Esc fecha esta janela.",
                     ),
             )
             .into_any_element()
@@ -908,6 +1204,7 @@ impl Render for Workspace {
             .collect();
         let bar = self.render_bar(&layout, w, cx);
         let foot = self.render_foot(cx);
+        let overlay = self.render_overlay(cx);
 
         macro_rules! on {
             ($d:expr, $($action:ident => |$this:ident, $window:ident, $cx:ident| $body:expr),* $(,)?) => {
@@ -941,10 +1238,16 @@ impl Render for Workspace {
             StackTerminal => |this, window, cx| this.new_terminal(None, true, window, cx),
             OpenClaude => |this, window, cx| match this.claude {
                 Some(id) => { this.strip.focus_id(id); this.sync(window, cx) }
-                None => this.new_terminal(Some(config::get().claude.as_str()), false, window, cx),
+                None => this.new_terminal(Some(&config::get().claude), false, window, cx),
             },
             ToggleExplorer => |this, window, cx| this.toggle_explorer(window, cx),
             ToggleGit => |this, window, cx| this.toggle_git(window, cx),
+            ShowExplorer => |this, window, cx| if this.explorer.is_none() || this.strip.focused() != this.explorer { this.toggle_explorer(window, cx) },
+            ShowGit => |this, window, cx| if this.git.is_none() || this.strip.focused() != this.git { this.toggle_git(window, cx) },
+            FocusTerminal => |this, window, cx| this.focus_terminal(window, cx),
+            FindFile => |this, window, cx| this.find_file(window, cx),
+            Palette => |this, window, cx| this.palette(window, cx),
+            ToggleMenu => |this, window, cx| this.toggle_menu(window, cx),
             Save => |this, window, cx| if let Some(id) = this.strip.focused() { this.save(id, false, window, cx) },
             ToggleHelp => |this, window, cx| this.toggle_help(window, cx),
             Quit => |this, window, cx| if this.should_close(window, cx) { window.remove_window() },
@@ -954,7 +1257,7 @@ impl Render for Workspace {
             div().relative().flex_1().mx(px(PAD)).overflow_hidden().children(tiles),
         )
         .child(foot)
-        .when(self.help, |d| d.child(self.render_help()))
+        .children(overlay)
     }
 }
 
@@ -972,6 +1275,10 @@ impl Workspace {
             Tile::Editor(e) => Some(e.clone()),
             _ => None,
         }
+    }
+
+    pub fn mode_name(&self) -> &'static str {
+        self.mode().0
     }
 
     /// Títulos dos tiles, com o focado entre colchetes.

@@ -1,43 +1,39 @@
+# As três partes compilam juntas. ~/lide e ~/lagit são repositórios próprios,
+# lado a lado com este.
+[workspace]
+members = ["base", "../lide", "../lagit"]
+
+# Versões num lugar só: as do gpui precisam andar juntas.
+[workspace.dependencies]
+tpp-base = { path = "base" }
+gpui = "0.3.0"
+gpui-component = "1.2.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+
 [package]
 name = "tpp"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
-description = "tpp (terminal plus plus): terminal, IDE (Lide) e Git em tiles, no teclado"
+description = "tpp (terminal plus plus): terminal, IDE (Lide) e Git (lagit) em tiles, no teclado"
 publish = false
 
 [dependencies]
+tpp-base.workspace = true
+lide = { path = "../lide" }
+lagit = { path = "../lagit" }
 alacritty_terminal = "0.26.0"
-gpui = "0.3.0"
 futures = "0.3"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-toml = "1"
-gpui-component = { version = "1.2.0", features = [
-    "tree-sitter-bash",
-    "tree-sitter-c",
-    "tree-sitter-cpp",
-    "tree-sitter-css",
-    "tree-sitter-diff",
-    "tree-sitter-go",
-    "tree-sitter-html",
-    "tree-sitter-javascript",
-    "tree-sitter-lua",
-    "tree-sitter-markdown",
-    "tree-sitter-python",
-    "tree-sitter-rust",
-    "tree-sitter-sql",
-    "tree-sitter-toml",
-    "tree-sitter-tsx",
-    "tree-sitter-typescript",
-    "tree-sitter-yaml",
-] }
+gpui.workspace = true
+gpui-component.workspace = true
 # runtime_shaders: compila os shaders ao abrir, então não precisa do Xcode
 gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
 
 [dev-dependencies]
-gpui = { version = "0.3.0", features = ["test-support"] }
+gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { version = "0.3.0", features = ["test-support"] }
-tempfile = "3"
+tempfile.workspace = true
 
 # Dependências otimizadas mesmo em modo dev, para o app não ficar lento.
 [profile.dev.package."*"]

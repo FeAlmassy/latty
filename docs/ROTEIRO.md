@@ -12,10 +12,17 @@
 - [x] Criar, renomear e apagar no explorador; subir e entrar em pastas
 - [x] Barra de baixo, recuo do arquivo, preferências
 
+## Feito na v0.3.0
+- [x] Buscar arquivo pelo nome e paleta de comandos
+- [x] Menu iniciar com transparência, desfoque, cantos, fonte e prompt
+- [x] Prompt minimalista
+- [x] Modo atual na barra de baixo
+- [x] Git no repositório lagit e IDE no repositório lide
+
 ## Próximo
 - [ ] Usar no dia a dia e corrigir o que incomodar
 - [ ] Git, parte 2: branches, histórico, descartar mudanças, stash; por último conflitos
-- [ ] Buscar arquivo pelo nome e paleta de comandos
+- [ ] Buscar texto no projeto inteiro
 
 ## Depois
 - [ ] `tpp.app` com ícone
