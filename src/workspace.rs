@@ -11,18 +11,18 @@ use std::{
 };
 
 use gpui::{
-    Action, AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
+    Action, AnyElement, App, Context, Div, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
     MouseButton, NoAction, PromptLevel, SharedString, Window, div, prelude::*, px,
 };
 
-use lagit::GitView;
+use lagit::{GitView, git::Status, view::Worked};
 use lide::{
     editor::{Changed, FileEditor},
     explorer::{Explorer, ExplorerEvent},
     files,
 };
 use tpp_base::{
-    OpenFile,
+    Act, OpenFile, Tip,
     config::{self, Config},
     picker::{Item, Picker, PickerEvent},
     theme,
@@ -32,6 +32,7 @@ use crate::{
     menu::{self, Menu, MenuEvent},
     strip::{Dir, Rect, Strip, TileId},
     terminal::{self, Terminal, TerminalEvent},
+    tips,
 };
 
 gpui::actions!(
@@ -61,6 +62,7 @@ gpui::actions!(
         FindFile,
         Palette,
         ToggleMenu,
+        TileMenu,
         Save,
         ToggleHelp,
         Quit
@@ -70,7 +72,9 @@ gpui::actions!(
 const BAR: f32 = 40.0;
 const PAD: f32 = 8.0;
 const TITLE: f32 = 28.0;
-const FOOT: f32 = 26.0;
+const FOOT: f32 = 36.0;
+/// Barra de atalhos: duas linhas, sempre, para os tiles não pularem.
+const TIPS: f32 = 46.0;
 
 /// Junta a tecla principal das preferências. O GPUI só aceita texto que dure o
 /// programa todo; são poucos, e montados uma vez só.
@@ -97,7 +101,7 @@ pub fn bind_keys(cx: &mut App) {
         "f" => ToggleZoom, "w" => CloseTile,
         "enter" => NewTerminal, "shift-enter" => StackTerminal,
         "shift-c" => OpenClaude, "e" => ToggleExplorer, "g" => ToggleGit,
-        "p" => FindFile, "shift-p" => Palette, "," => ToggleMenu,
+        "p" => FindFile, "shift-p" => Palette, "," => ToggleMenu, "j" => TileMenu,
         "s" => Save, "k" => ToggleHelp, "q" => Quit,
     }
     keys.push(KeyBinding::new(
@@ -211,6 +215,7 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Menu iniciar e aparência", ",", Box::new(ToggleMenu)),
         ("Buscar arquivo pelo nome", "P", Box::new(FindFile)),
         ("Todos os comandos", "Shift P", Box::new(Palette)),
+        ("Atalhos do tile em uso", "J", Box::new(TileMenu)),
         ("Terminal ao lado", "Enter", Box::new(NewTerminal)),
         ("Terminal embaixo", "Shift Enter", Box::new(StackTerminal)),
         ("Claude Code", "Shift C", Box::new(OpenClaude)),
@@ -264,6 +269,9 @@ pub struct Workspace {
     overlay: Overlay,
     notice: Option<SharedString>,
     notice_n: usize,
+    /// Pasta em uso e o que o git diz dela (`None` = não é um repositório).
+    git_info: Option<(PathBuf, Option<Status>)>,
+    git_reading: bool,
 }
 
 impl Workspace {
@@ -283,7 +291,24 @@ impl Workspace {
             overlay: Overlay::None,
             notice: None,
             notice_n: 0,
+            git_info: None,
+            git_reading: false,
         };
+        // acompanha o `cd` do terminal e o que o Claude muda nos arquivos
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                let alive = this.update_in(cx, |this, window, cx| {
+                    if window.is_window_active() {
+                        this.read_git(cx);
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
         match start {
             Start::Terminal => {
                 this.new_terminal(None, false, window, cx);
@@ -334,6 +359,7 @@ impl Workspace {
         if let Some(tile) = self.strip.focused().and_then(|id| self.tiles.get(&id)) {
             tile.focus_handle(cx).focus(window, cx);
         }
+        self.read_git(cx);
         cx.notify();
     }
 
@@ -389,17 +415,77 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Pasta do que está em uso: a do shell, a do arquivo ou a do projeto.
+    fn folder(&self, cx: &App) -> PathBuf {
+        let found = match self.strip.focused().and_then(|id| self.tiles.get(&id)) {
+            Some(Tile::Terminal(t)) => t.read(cx).folder(),
+            Some(Tile::Editor(e)) => e.read(cx).path().parent().map(PathBuf::from),
+            Some(Tile::Git(g)) => Some(g.read(cx).dir().to_path_buf()),
+            _ => None,
+        };
+        found.unwrap_or_else(|| self.root.clone())
+    }
+
+    /// Atualiza as informações do git na barra de baixo, em segundo plano.
+    fn read_git(&mut self, cx: &mut Context<Self>) {
+        if self.git_reading {
+            return;
+        }
+        self.git_reading = true;
+        let folder = self.folder(cx);
+        let dir = folder.clone();
+        let read = cx
+            .background_executor()
+            .spawn(async move { lagit::git::status(&dir).ok() });
+        cx.spawn(async move |this, cx| {
+            let status = read.await;
+            this.update(cx, |this, cx| {
+                this.git_reading = false;
+                let moved = this.folder(cx) != folder;
+                let new = Some((folder, status));
+                if this.git_info != new {
+                    this.git_info = new;
+                    cx.notify();
+                }
+                // mudou de lugar enquanto líamos
+                if moved {
+                    this.read_git(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Repositório que o tile de Git deve mostrar: o da pasta em uso, ou o do
+    /// projeto se ela não for um.
+    fn git_folder(&self, cx: &App) -> PathBuf {
+        let folder = self.folder(cx);
+        match &self.git_info {
+            Some((dir, Some(_))) if *dir == folder => folder,
+            _ => self.root.clone(),
+        }
+    }
+
     fn toggle_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.git {
             Some(id) if self.strip.focused() == Some(id) => return self.remove(id, window, cx),
-            Some(id) => self.strip.focus_id(id),
+            Some(id) => {
+                let folder = self.git_folder(cx);
+                if let Some(Tile::Git(g)) = self.tiles.get(&id) {
+                    g.update(cx, |g, cx| g.set_dir(folder, cx));
+                }
+                self.strip.focus_id(id);
+            }
             None => {
-                let root = self.root.clone();
+                let root = self.git_folder(cx);
                 let view = cx.new(|cx| GitView::new(root, window, cx));
                 cx.subscribe_in(&view, window, |this, _, e: &OpenFile, window, cx| {
                     this.open_file(e.0.clone(), e.1, window, cx)
                 })
                 .detach();
+                cx.subscribe(&view, |this, _, _: &Worked, cx| this.read_git(cx))
+                    .detach();
                 let id = self.add(Tile::Git(view));
                 self.git = Some(id);
                 self.strip
@@ -738,6 +824,104 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Os principais atalhos do tile em uso.
+    fn tips(&self, cx: &App) -> Vec<Tip> {
+        let id = self.strip.focused();
+        match id.and_then(|id| self.tiles.get(&id)) {
+            Some(Tile::Explorer(_)) => lide::explorer_tips(),
+            Some(Tile::Editor(_)) => tips::editor(),
+            Some(Tile::Git(g)) => g.read(cx).tips(),
+            Some(Tile::Terminal(_)) if self.claude == id => tips::claude(),
+            Some(Tile::Terminal(_)) => tips::terminal(),
+            None => Vec::new(),
+        }
+    }
+
+    fn use_tip(&mut self, tip: Tip, window: &mut Window, cx: &mut Context<Self>) {
+        // primeiro devolve o teclado ao tile, porque é nele que a dica age
+        self.sync(window, cx);
+        match tip.act {
+            Act::Show => {}
+            Act::Run(action) => window.dispatch_action(action, cx),
+            Act::Type(text) => {
+                let id = self.strip.focused();
+                if let Some(Tile::Terminal(t)) = id.and_then(|id| self.tiles.get(&id)) {
+                    t.update(cx, |t, cx| t.type_text(text, cx));
+                }
+            }
+        }
+    }
+
+    /// Menu do tile em uso: as mesmas dicas da barra, para escolher.
+    fn tile_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.overlay, Overlay::Picker(_)) {
+            return self.sync(window, cx);
+        }
+        let items = self
+            .tips(cx)
+            .iter()
+            .map(|t| Item::new(t.key, t.what))
+            .collect();
+        let (mode, _) = self.mode();
+        let title = format!("Atalhos: {}", mode.to_lowercase());
+        let picker = Picker::open(title, items, "Nenhum atalho assim.", window, cx);
+        cx.subscribe_in(
+            &picker,
+            window,
+            |this, _, e: &PickerEvent, window, cx| match e {
+                PickerEvent::Moved(_) => {}
+                PickerEvent::Canceled => this.sync(window, cx),
+                PickerEvent::Picked(i) => {
+                    let tip = this.tips(cx).into_iter().nth(*i);
+                    if let Some(tip) = tip {
+                        this.use_tip(tip, window, cx);
+                    }
+                }
+            },
+        )
+        .detach();
+        self.overlay = Overlay::Picker(picker);
+        cx.notify();
+    }
+
+    fn render_tips(&self, cx: &mut Context<Self>) -> AnyElement {
+        let tips = self.tips(cx).into_iter().enumerate().map(|(i, tip)| {
+            let click = !matches!(tip.act, Act::Show);
+            div()
+                .id(("dica", i))
+                .h(px(20.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(div().text_color(theme::c(theme::BLUE)).child(tip.key))
+                .child(tip.what)
+                .when(click, |d| {
+                    d.cursor_pointer()
+                        .hover(|d| d.text_color(theme::c(theme::TEXT)))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if let Some(tip) = this.tips(cx).into_iter().nth(i) {
+                                this.use_tip(tip, window, cx);
+                            }
+                        }))
+                })
+        });
+        div()
+            .h(px(TIPS))
+            .flex_none()
+            .overflow_hidden()
+            .px_4()
+            .pt(px(5.0))
+            .flex()
+            .flex_wrap()
+            .content_start()
+            .gap_x(px(18.0))
+            .text_size(px(12.0))
+            .text_color(theme::c(theme::OVERLAY0))
+            .children(tips)
+            .into_any_element()
+    }
+
     fn find_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.overlay, Overlay::Files(..)) {
             return self.sync(window, cx);
@@ -977,6 +1161,46 @@ impl Workspace {
         }
     }
 
+    /// Branch, quantos arquivos mudaram e a distância do servidor.
+    fn render_git_info(&self, pill: Div) -> Div {
+        let part = |text: String, color| div().text_color(theme::c(color)).child(text);
+        let pill = pill.gap_3();
+        match &self.git_info {
+            None => pill.child(part("git\u{2026}".into(), theme::OVERLAY0)),
+            Some((_, None)) => {
+                pill.child(part("fora de um repositório git".into(), theme::OVERLAY0))
+            }
+            Some((_, Some(s))) => {
+                let (changes, color) = match s.changes.len() {
+                    0 => ("sem mudanças".into(), theme::GREEN),
+                    1 => ("1 mudança".into(), theme::YELLOW),
+                    n => (format!("{n} mudanças"), theme::YELLOW),
+                };
+                let conflicts = s.changes.iter().filter(|c| c.conflict).count();
+                pill.child(part(format!("\u{e0a0} {}", s.branch), theme::MAUVE))
+                    .child(part(changes, color))
+                    .when(conflicts > 0, |d| {
+                        d.child(part(format!("{conflicts} em conflito"), theme::RED))
+                    })
+                    .when(s.ahead > 0, |d| {
+                        d.child(part(
+                            format!("\u{2191}{} para enviar", s.ahead),
+                            theme::PEACH,
+                        ))
+                    })
+                    .when(s.behind > 0, |d| {
+                        d.child(part(
+                            format!("\u{2193}{} para baixar", s.behind),
+                            theme::PEACH,
+                        ))
+                    })
+                    .when(s.upstream.is_none(), |d| {
+                        d.child(part("só neste computador".into(), theme::OVERLAY0))
+                    })
+            }
+        }
+    }
+
     /// Barra de baixo: o modo e onde você está.
     fn render_foot(&self, cx: &App) -> AnyElement {
         let home = std::env::home_dir().unwrap_or_default();
@@ -994,7 +1218,18 @@ impl Workspace {
                     .map_or_else(|_| short(path), |p| p.display().to_string());
                 (left, e.place(cx))
             }
-            _ => (short(&self.root), String::new()),
+            _ => (short(&self.folder(cx)), String::new()),
+        };
+        let pill = |bg, fg| {
+            div()
+                .flex_none()
+                .px_3()
+                .h(px(26.0))
+                .flex()
+                .items_center()
+                .rounded(theme::pill_radius())
+                .bg(theme::c(bg))
+                .text_color(theme::c(fg))
         };
         div()
             .h(px(FOOT))
@@ -1003,21 +1238,15 @@ impl Workspace {
             .flex()
             .items_center()
             .gap_3()
-            .text_size(px(12.0))
+            .text_size(px(13.0))
             .text_color(theme::c(theme::SUBTEXT))
             .child(
-                div()
-                    .flex_none()
-                    .px_3()
-                    .h(px(20.0))
-                    .flex()
-                    .items_center()
-                    .rounded(theme::pill_radius().min(px(10.0)))
-                    .bg(theme::c(color))
-                    .text_color(theme::c(theme::CRUST))
-                    .font_weight(FontWeight::BOLD)
-                    .child(mode),
+                pill(color, theme::CRUST)
+                    .child(mode)
+                    .text_size(px(14.0))
+                    .font_weight(FontWeight::BOLD),
             )
+            .child(self.render_git_info(pill(theme::SURFACE0, theme::TEXT)))
             .child(div().flex_1().truncate().child(left))
             .child(div().flex_none().child(right))
             .into_any_element()
@@ -1189,7 +1418,8 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = window.viewport_size();
         let w = (f32::from(view.width) - 2.0 * PAD).max(1.0);
-        let h = (f32::from(view.height) - BAR - FOOT).max(1.0);
+        let tips_h = if config::get().dicas { TIPS } else { 0.0 };
+        let h = (f32::from(view.height) - BAR - FOOT - tips_h).max(1.0);
         let (layout, moving) = self.animate(w, h);
         if moving {
             window.request_animation_frame();
@@ -1203,6 +1433,7 @@ impl Render for Workspace {
             .map(|(id, r)| self.render_tile(*id, *r, cx))
             .collect();
         let bar = self.render_bar(&layout, w, cx);
+        let tips = (tips_h > 0.0).then(|| self.render_tips(cx));
         let foot = self.render_foot(cx);
         let overlay = self.render_overlay(cx);
 
@@ -1247,6 +1478,7 @@ impl Render for Workspace {
             FocusTerminal => |this, window, cx| this.focus_terminal(window, cx),
             FindFile => |this, window, cx| this.find_file(window, cx),
             Palette => |this, window, cx| this.palette(window, cx),
+            TileMenu => |this, window, cx| this.tile_menu(window, cx),
             ToggleMenu => |this, window, cx| this.toggle_menu(window, cx),
             Save => |this, window, cx| if let Some(id) = this.strip.focused() { this.save(id, false, window, cx) },
             ToggleHelp => |this, window, cx| this.toggle_help(window, cx),
@@ -1256,6 +1488,7 @@ impl Render for Workspace {
         .child(
             div().relative().flex_1().mx(px(PAD)).overflow_hidden().children(tiles),
         )
+        .children(tips)
         .child(foot)
         .children(overlay)
     }
@@ -1275,6 +1508,10 @@ impl Workspace {
             Tile::Editor(e) => Some(e.clone()),
             _ => None,
         }
+    }
+
+    pub fn git_branch(&self) -> Option<String> {
+        Some(self.git_info.as_ref()?.1.as_ref()?.branch.clone())
     }
 
     pub fn mode_name(&self) -> &'static str {

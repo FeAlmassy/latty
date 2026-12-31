@@ -1,0 +1,83 @@
+//! Os principais comandos e atalhos de cada tile, para a barra e o menu de dicas.
+
+use tpp_base::{Act, Tip, config};
+
+/// Comandos do terminal. Escolher um só escreve; quem aperta Enter é a pessoa.
+pub fn terminal() -> Vec<Tip> {
+    let cmd = |key: &'static str, what, text| Tip {
+        key,
+        what,
+        act: Act::Type(text),
+    };
+    vec![
+        cmd("ls", "listar arquivos", "ls "),
+        cmd("cd", "entrar na pasta", "cd "),
+        cmd("cd ..", "voltar uma pasta", "cd .."),
+        cmd("pwd", "onde estou", "pwd"),
+        cmd("mkdir", "criar pasta", "mkdir "),
+        cmd("touch", "criar arquivo", "touch "),
+        cmd("cat", "ver arquivo", "cat "),
+        cmd("echo", "escrever texto", "echo "),
+        cmd("cp", "copiar", "cp "),
+        cmd("mv", "mover ou renomear", "mv "),
+        cmd("rm", "apagar de vez", "rm "),
+        cmd("clear", "limpar a tela", "clear"),
+        Tip::show("Tab", "completar"),
+        Tip::show("↑", "comando anterior"),
+        Tip::show("Ctrl R", "buscar no histórico"),
+        Tip::show("Ctrl C", "parar o programa"),
+    ]
+}
+
+pub fn claude() -> Vec<Tip> {
+    let cmd = |key: &'static str, what| Tip {
+        key,
+        what,
+        act: Act::Type(key),
+    };
+    vec![
+        Tip::show("Shift Enter", "pular linha"),
+        Tip::show("Esc", "interromper"),
+        cmd("/clear", "conversa nova"),
+        cmd("/resume", "voltar a uma conversa"),
+        cmd("/usage", "quanto já usei"),
+        cmd("/help", "ajuda"),
+    ]
+}
+
+pub fn editor() -> Vec<Tip> {
+    // desfazer, copiar e colar são do sistema, não da tecla principal
+    let sys = |mac_key, other| {
+        if cfg!(target_os = "macos") {
+            mac_key
+        } else {
+            other
+        }
+    };
+    let main = |cmd, alt, ctrl| match config::get().tecla.as_str() {
+        "cmd" => cmd,
+        "ctrl" => ctrl,
+        _ => alt,
+    };
+    vec![
+        Tip::run(
+            main("Cmd S", "Alt S", "Ctrl S"),
+            "salvar",
+            crate::workspace::Save,
+        ),
+        Tip::run(
+            main("Cmd Shift F", "Alt Shift F", "Ctrl Shift F"),
+            "buscar no arquivo",
+            gpui_component::input::Search,
+        ),
+        Tip::show(sys("Cmd Z", "Ctrl Z"), "desfazer"),
+        Tip::show(sys("Cmd C", "Ctrl C"), "copiar"),
+        Tip::show(sys("Cmd V", "Ctrl V"), "colar"),
+        Tip::show("Shift setas", "selecionar"),
+        Tip::run(
+            main("Cmd W", "Alt W", "Ctrl W"),
+            "fechar",
+            crate::workspace::CloseTile,
+        ),
+    ]
+}

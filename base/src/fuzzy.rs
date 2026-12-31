@@ -29,7 +29,7 @@ fn scattered(term: &str, text: &str) -> bool {
 
 fn score_term(term: &str, text: &str) -> Option<i32> {
     let name = text.rsplit('/').next().unwrap_or(text);
-    let whole = |rest: &str| rest.is_empty() || rest.starts_with('.');
+    let whole = |rest: &str| rest.is_empty() || rest.starts_with(['.', ' ']);
     if let Some(rest) = name.strip_prefix(term) {
         return Some(if whole(rest) { 1000 } else { 900 });
     }

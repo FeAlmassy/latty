@@ -7,7 +7,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{Entity, Focusable, Keystroke, TestAppContext, VisualTestContext, prelude::*, px, size};
+use gpui::{
+    ClipboardItem, Entity, Focusable, Keystroke, Modifiers, MouseButton, TestAppContext,
+    VisualTestContext, point, prelude::*, px, size,
+};
 use gpui_component::Root;
 
 use crate::{
@@ -248,6 +251,62 @@ fn explorador_cria_renomeia_e_navega(cx: &mut TestAppContext) {
     assert!(dir.path().join("nova").is_dir());
 }
 
+/// Arrasta o mouse numa linha, da esquerda para a direita.
+fn drag(cx: &mut VisualTestContext, from: (f32, f32), to_x: f32) {
+    let (a, b) = (point(px(from.0), px(from.1)), point(px(to_x), px(from.1)));
+    let none = Modifiers::default();
+    cx.simulate_mouse_down(a, MouseButton::Left, none);
+    cx.simulate_mouse_move(b, MouseButton::Left, none);
+    cx.simulate_mouse_up(b, MouseButton::Left, none);
+}
+
+fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
+    cx.read_from_clipboard().and_then(|c| c.text())
+}
+
+#[gpui::test]
+fn selecionar_com_o_mouse_copia(cx: &mut TestAppContext) {
+    let dir = project();
+    cx.executor().allow_parking();
+    cx.update(crate::init);
+    let session =
+        terminal::spawn(Some("sh -c 'echo banana; exec cat'"), dir.path().into()).unwrap();
+    let (t, cx) = cx.add_window_view(|_, cx| Terminal::new("t", session, cx));
+    wait(&t, cx, "o texto", |s| s.contains("banana"));
+    // a pasta do shell é a de verdade
+    assert_eq!(
+        t.read_with(cx, |t, _| t.folder()),
+        dir.path().canonicalize().ok()
+    );
+    // um clique sem arrastar não mexe no que já estava copiado
+    cx.write_to_clipboard(ClipboardItem::new_string("antes".into()));
+    drag(cx, (2.0, 8.0), 2.0);
+    assert_eq!(clipboard(cx).as_deref(), Some("antes"));
+    // solta fora da janela do terminal: vale também
+    drag(cx, (2.0, 8.0), 5000.0);
+    assert_eq!(clipboard(cx).unwrap().trim(), "banana");
+}
+
+#[gpui::test]
+fn selecionar_no_editor_copia(cx: &mut TestAppContext) {
+    let dir = project();
+    let file = dir.path().join("b.rs");
+    cx.update(crate::init);
+    let mut editor = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let e = lide::editor::FileEditor::open(file, window, cx).unwrap();
+        editor = Some(e.clone());
+        Root::new(e, window, cx)
+    });
+    cx.run_until_parked();
+    drag(cx, (120.0, 10.0), 900.0);
+    let copied = clipboard(cx).unwrap_or_default();
+    assert!(
+        !copied.is_empty() && "fn main() {}".ends_with(&copied),
+        "{copied:?}"
+    );
+}
+
 #[gpui::test]
 fn git_marca_e_faz_commit(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -296,6 +355,60 @@ fn git_marca_e_faz_commit(cx: &mut TestAppContext) {
     let e = w.read_with(cx, |w, _| w.focused_editor().unwrap());
     let place = e.read_with(cx, |e, cx| e.place(cx));
     assert!(place.starts_with("text  6:1"), "{place}");
+}
+
+#[gpui::test]
+fn git_branches_e_historico(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let git = |args: &[&str]| lagit::git::run(root, args).unwrap();
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Teste"]);
+    git(&["config", "user.email", "teste@exemplo.com"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "/dev/null"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "inicio"]);
+    let (w, cx) = open(root, Start::Folder, cx);
+    let now = || git(&["branch", "--show-current"]).trim().to_string();
+    let mut press = |keys: &str| {
+        for key in keys.split(' ') {
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+        }
+    };
+
+    // criar: no campo, "n", "d" e os números são texto, e espaço vira traço
+    press("cmd-g 2 n n d 1 space x enter");
+    assert_eq!(now(), "nd1-x");
+    // a atual fica em cima; Enter na outra troca
+    press("down enter");
+    assert_eq!(now(), "main");
+    // escolher pelo menu do tile dá no mesmo que a tecla
+    press("down cmd-j t r o c a r enter");
+    assert_eq!(now(), "nd1-x");
+
+    // apagar: pergunta, e a branch atual não pode
+    press("up d");
+    assert!(git(&["branch"]).contains("nd1-x"));
+    press("down d");
+    cx.simulate_prompt_answer("Apagar");
+    cx.run_until_parked();
+    assert_eq!(git(&["branch"]).trim(), "* nd1-x");
+
+    // no histórico as teclas de commit e de branch não fazem nada
+    // a barra de baixo mostra a branch
+    assert_eq!(
+        w.read_with(cx, |w, _| w.git_branch()).as_deref(),
+        Some("nd1-x")
+    );
+    let mut press = |keys: &str| {
+        for key in keys.split(' ') {
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+        }
+    };
+    press("3 c n d space enter left right right");
+    assert!(summary(&w, cx).ends_with("[git: nd1-x]"));
 }
 
 #[gpui::test]
@@ -403,6 +516,13 @@ fn auxilios_do_zsh(cx: &mut TestAppContext) {
     wait(&t, cx, "o menu fechar", |s| {
         !s.contains("banana-um.txt") && s.contains("ls banana-")
     });
+    // o menu do terminal só escreve o comando; o Enter fica com a pessoa
+    cx.simulate_keystrokes("ctrl-u cmd-j");
+    cx.simulate_input("mkdir");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("nova");
+    wait(&t, cx, "o comando escrito", |s| s.contains("❯ mkdir nova"));
+    assert!(!dir.path().join("nova").exists());
 }
 
 /// Gera fotos do tpp em target/fotos, para conferir o visual sem abrir nada:
@@ -460,7 +580,10 @@ fn foto() {
     shot("4-erro", "ctrl-u c o m a n d o e r r a d o space \" o i \"");
     shot("5-ajuda", "cmd-shift-enter cmd-k");
     shot("6-git", "escape cmd-g");
-    shot("7-explorador", "cmd-e");
+    shot("6-git-branches", "2");
+    shot("6-git-historico", "3");
+    shot("6-git-menu", "cmd-j");
+    shot("7-explorador", "escape cmd-e");
     shot("8-novo", "a");
     shot("9-busca", "escape cmd-p");
     shot("9-busca-texto", "w r k");

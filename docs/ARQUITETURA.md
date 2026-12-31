@@ -19,6 +19,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 | `src/menu.rs` | menu iniciar e aparência |
 | `src/strip.rs` | a fita de tiles, só matemática, sem tela |
 | `src/terminal.rs` | tile de terminal: processo, texto/acentos, mouse, desenho |
+| `src/tips.rs` | dicas do terminal, do Claude e do editor (as do Git e do explorador vêm de lá) |
 | `src/prompt.toml` | o prompt minimalista (Starship) |
 | `src/ansi.rs` | cores pedidas pelos programas → cores do tema |
 | `src/keys.rs` | tecla → bytes que o terminal espera (clássico e protocolo kitty) |
@@ -32,7 +33,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 | `~/lide/src/explorer.rs` | árvore de arquivos: navegar, criar, renomear, Lixeira |
 | `~/lide/src/files.rs` | lista os arquivos do projeto para a busca |
 | `~/lagit/src/git.rs` | conversa com o programa `git`, sem tela |
-| `~/lagit/src/view.rs` | tile de Git |
+| `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches e histórico |
 
 ## Como as coisas acontecem
 - **Tiles:** `Strip` guarda colunas, foco e larguras. `Strip::layout` devolve a posição
@@ -50,6 +51,11 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
   devolve o teclado ao tile; por isso toda ação que muda de tile também fecha o menu.
 - **Comando novo:** ação em `actions!`, tecla em `bind_keys`, linha em `commands()` (aparece
   sozinha na paleta e na ajuda) e o que fazer no `render`.
+- **Dicas:** cada tile tem uma lista de `tpp_base::Tip`. A mesma lista vira a barra (`render_tips`) e
+  o menu do `Cmd+J`. A barra tem altura fixa para os terminais não mudarem de tamanho.
+- **Pasta em uso:** `Workspace::folder`. No terminal, pergunta ao sistema a pasta do processo do
+  shell (`folder_of`). `read_git` lê o git dela a cada 2 s e ao mudar de tile; o lagit avisa com
+  `Worked` quando termina um comando.
 - **Aparência:** `config::set` + `theme::init` + redesenhar. Só o programa de verdade chama
   `config::load`; sem isso (nos testes) nada é lido nem gravado na pasta do usuário.
 - **Prompt:** o tpp grava `~/.cache/tpp/prompt.toml` e aponta `STARSHIP_CONFIG` para ele. Os
@@ -59,6 +65,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
   atrapalhar o Claude usando o git ao mesmo tempo.
 
 ## Armadilhas
+- **`on_mouse_move` só vale com o mouse em cima do elemento.** Para arrastar para fora, registre
+  com `window.on_mouse_event` no `paint` (veja o terminal).
 - **`cfg!(test)` só vale na parte que está sendo testada:** a `base` não sabe que o tpp está em teste.
 - **Canto redondo não corta o conteúdo.** O espaço interno precisa crescer junto: `corner_pad`.
 - **Atalho de uma letra só** (`a`, `c`, `espaço`): o contexto (`Explorer`, `Git`) fica só na

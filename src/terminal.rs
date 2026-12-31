@@ -15,12 +15,13 @@ use alacritty_terminal::{
 };
 use futures::{StreamExt, channel::mpsc};
 use gpui::{
-    App, BorderStyle, Bounds, ClipboardItem, ContentMask, Context, Element, ElementId,
-    ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
-    FontStyle, FontWeight, GlobalElementId, Hsla, InspectorElementId, KeyDownEvent, LayoutId,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollDelta, ScrollEvent,
-    ShapedLine, SharedString, StrikethroughStyle, Style, TextAlign, TextRun, UTF16Selection,
-    UnderlineStyle, Window, div, fill, point, prelude::*, px, quad, relative, size,
+    App, BorderStyle, Bounds, ClipboardItem, ContentMask, Context, DispatchPhase, Element,
+    ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle,
+    Focusable, FontStyle, FontWeight, GlobalElementId, Hsla, InspectorElementId, KeyDownEvent,
+    LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    ScrollDelta, ScrollEvent, ShapedLine, SharedString, StrikethroughStyle, Style, TextAlign,
+    TextRun, UTF16Selection, UnderlineStyle, Window, div, fill, point, prelude::*, px, quad,
+    relative, size,
 };
 
 use tpp_base::{config, theme};
@@ -83,6 +84,10 @@ pub struct Terminal {
     title: SharedString,
     /// Acento ou texto ainda sendo composto pelo sistema (ex.: ´ esperando o a).
     composing: String,
+    /// O botão do mouse desceu aqui e ainda não subiu.
+    selecting: bool,
+    /// Processo do shell, para saber em que pasta ele está.
+    pid: u32,
     scroll_rest: f32,
 }
 
@@ -94,6 +99,36 @@ pub struct Session {
     pty: EventLoopSender,
     events: mpsc::UnboundedReceiver<Event>,
     size: GridSize,
+    pid: u32,
+}
+
+#[cfg(target_os = "macos")]
+fn folder_of(pid: u32) -> Option<PathBuf> {
+    use std::{ffi::CStr, mem, os::unix::ffi::OsStrExt};
+    // SAFETY: a struct só tem números e texto, então zerada é válida; o sistema
+    // escreve no máximo `size` bytes nela e o caminho sempre termina em zero.
+    unsafe {
+        let mut info: libc::proc_vnodepathinfo = mem::zeroed();
+        let size = mem::size_of_val(&info) as libc::c_int;
+        let wrote = libc::proc_pidinfo(
+            pid as libc::c_int,
+            libc::PROC_PIDVNODEPATHINFO,
+            0,
+            (&raw mut info).cast(),
+            size,
+        );
+        if wrote != size {
+            return None;
+        }
+        let path = CStr::from_ptr((&raw const info.pvi_cdir.vip_path).cast());
+        let path = std::ffi::OsStr::from_bytes(path.to_bytes());
+        (!path.is_empty()).then(|| path.into())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn folder_of(pid: u32) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
 }
 
 fn prompt_path() -> Option<PathBuf> {
@@ -165,6 +200,7 @@ pub fn spawn(command: Option<&str>, cwd: PathBuf) -> std::io::Result<Session> {
         env,
     };
     let pty = tty::new(&options, size.window_size(), 0)?;
+    let pid = pty.child().id();
     let event_loop = EventLoop::new(term.clone(), listener, pty, true, false)?;
     let pty = event_loop.channel();
     event_loop.spawn();
@@ -173,6 +209,7 @@ pub fn spawn(command: Option<&str>, cwd: PathBuf) -> std::io::Result<Session> {
         pty,
         events,
         size,
+        pid,
     })
 }
 
@@ -183,6 +220,7 @@ impl Terminal {
             pty,
             events: mut rx,
             size,
+            pid,
         } = session;
         cx.spawn(async move |this, cx| {
             while let Some(first) = rx.next().await {
@@ -211,8 +249,15 @@ impl Terminal {
             origin: Point::default(),
             title: title.into(),
             composing: String::new(),
+            selecting: false,
+            pid,
             scroll_rest: 0.0,
         }
+    }
+
+    /// Pasta em que o shell está agora (muda com o `cd`).
+    pub fn folder(&self) -> Option<PathBuf> {
+        folder_of(self.pid)
     }
 
     pub fn title(&self) -> SharedString {
@@ -282,6 +327,10 @@ impl Terminal {
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        self.copy_selection(cx);
+    }
+
+    fn copy_selection(&self, cx: &mut Context<Self>) {
         let text = self.term.lock().selection_to_string();
         if let Some(text) = text.filter(|t| !t.is_empty()) {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -311,6 +360,11 @@ impl Terminal {
         self.input(bytes.into_bytes(), cx);
     }
 
+    /// Escreve na linha de comando, sem apertar Enter.
+    pub fn type_text(&mut self, text: &'static str, cx: &mut Context<Self>) {
+        self.input(text.as_bytes(), cx);
+    }
+
     fn page_up(&mut self, _: &PageUp, _: &mut Window, cx: &mut Context<Self>) {
         self.term.lock().scroll_display(Scroll::PageUp);
         cx.notify();
@@ -325,7 +379,7 @@ impl Terminal {
     fn cell_at(&self, p: Point<Pixels>) -> (usize, usize, Side) {
         let x = ((p.x - self.origin.x) / self.size.cell_w).max(0.0);
         let y = ((p.y - self.origin.y) / theme::line_height()).max(0.0);
-        let side = if x.fract() < 0.5 {
+        let side = if x.fract() < 0.5 && x < self.size.cols as f32 {
             Side::Left
         } else {
             Side::Right
@@ -338,6 +392,7 @@ impl Terminal {
     }
 
     fn mouse_down(&mut self, e: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.selecting = true;
         let (col, row, side) = self.cell_at(e.position);
         let kind = match e.click_count {
             2 => SelectionType::Semantic,
@@ -353,8 +408,15 @@ impl Terminal {
         cx.notify();
     }
 
+    /// Soltou o botão, dentro ou fora do tile: o que ficou selecionado é copiado.
+    fn mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.selecting) && config::get().copiar_ao_selecionar != "nao" {
+            self.copy_selection(cx);
+        }
+    }
+
     fn mouse_move(&mut self, e: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if e.pressed_button != Some(MouseButton::Left) {
+        if !self.selecting || e.pressed_button != Some(MouseButton::Left) {
             return;
         }
         let (col, row, side) = self.cell_at(e.position);
@@ -452,7 +514,8 @@ impl Render for Terminal {
             .on_action(cx.listener(Self::page_up))
             .on_action(cx.listener(Self::page_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
-            .on_mouse_move(cx.listener(Self::mouse_move))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_scroll(cx.listener(Self::scroll))
             .child(Screen(cx.entity()))
     }
@@ -670,6 +733,13 @@ impl Element for Screen {
             let t = self.0.read(cx);
             (t.focus.clone(), t.composing.clone())
         };
+        // na janela toda, para a seleção seguir o mouse mesmo fora do tile
+        let terminal = self.0.clone();
+        window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+            if phase == DispatchPhase::Bubble {
+                terminal.update(cx, |t, cx| t.mouse_move(e, window, cx));
+            }
+        });
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.0.clone()), cx);
 
         let (cw, lh) = (frame.cell_w, theme::line_height());

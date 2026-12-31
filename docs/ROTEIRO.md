@@ -19,9 +19,15 @@
 - [x] Modo atual na barra de baixo
 - [x] Git no repositório lagit e IDE no repositório lide
 
+## Feito na v0.4.0
+- [x] lagit: branches (trocar, criar, apagar) e histórico
+- [x] Barra e menu com os atalhos do tile em uso
+- [x] Barra de baixo maior, com informações do git
+- [x] Selecionar com o mouse já copia
+
 ## Próximo
 - [ ] Usar no dia a dia e corrigir o que incomodar
-- [ ] Git, parte 2: branches, histórico, descartar mudanças, stash; por último conflitos
+- [ ] Git, parte 3: descartar mudanças, juntar branches (merge), stash; por último conflitos
 - [ ] Buscar texto no projeto inteiro
 
 ## Depois

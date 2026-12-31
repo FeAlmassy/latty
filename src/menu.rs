@@ -31,13 +31,25 @@ enum Row {
     Font,
     FontSize,
     Prompt,
+    CopySelection,
+    Tips,
     Startup,
 }
 
 use Row::*;
 
 const ACTIONS: [Row; 6] = [Terminal, Files, Explorer, Git, Claude, Commands];
-const LOOK: [Row; 7] = [Opacity, Blur, Corners, Font, FontSize, Prompt, Startup];
+const LOOK: [Row; 9] = [
+    Opacity,
+    Blur,
+    Corners,
+    Font,
+    FontSize,
+    Prompt,
+    CopySelection,
+    Tips,
+    Startup,
+];
 /// Posição da linha "Fonte", para voltar a ela depois de escolher uma.
 pub const FONT_ROW: usize = ACTIONS.len() + 3;
 
@@ -56,6 +68,8 @@ impl Row {
             Font => "Fonte",
             FontSize => "Tamanho da fonte",
             Prompt => "Prompt minimalista",
+            CopySelection => "Copiar ao selecionar com o mouse",
+            Tips => "Barra de atalhos",
             Startup => "Abrir este menu ao iniciar",
         }
     }
@@ -83,6 +97,12 @@ impl Row {
             Font => c.fonte.clone(),
             FontSize => format!("{:.0}", c.tamanho_fonte),
             Prompt => on(c.prompt_minimo),
+            CopySelection => match c.copiar_ao_selecionar.as_str() {
+                "nao" => "não".into(),
+                "terminal" => "só terminal".into(),
+                other => other.into(),
+            },
+            Tips => on(c.dicas),
             Startup => on(c.menu_ao_abrir),
             _ => String::new(),
         }
@@ -103,6 +123,13 @@ impl Row {
             FontSize => c.tamanho_fonte = step(c.tamanho_fonte, 1.0, 8.0, 32.0),
             Blur => c.desfoque = !c.desfoque,
             Prompt => c.prompt_minimo = !c.prompt_minimo,
+            CopySelection => {
+                let all = ["tudo", "terminal", "nao"];
+                let now = all.iter().position(|x| *x == c.copiar_ao_selecionar);
+                let next = now.unwrap_or(0) + if more { 1 } else { 2 };
+                c.copiar_ao_selecionar = all[next % 3].into();
+            }
+            Tips => c.dicas = !c.dicas,
             Startup => c.menu_ao_abrir = !c.menu_ao_abrir,
             _ => {}
         }
@@ -133,7 +160,7 @@ impl Menu {
             cx.emit(MenuEvent::Run(action));
         } else if row == Font {
             cx.emit(MenuEvent::PickFont);
-        } else if matches!(row, Blur | Prompt | Startup) {
+        } else if matches!(row, Blur | Prompt | CopySelection | Tips | Startup) {
             self.change(row, true, cx);
         }
     }

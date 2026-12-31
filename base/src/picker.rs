@@ -32,11 +32,12 @@ pub struct Item {
 
 impl Item {
     pub fn new(text: impl Into<SharedString>, detail: impl Into<SharedString>) -> Self {
-        let text = text.into();
+        let (text, detail) = (text.into(), detail.into());
         Self {
-            folded: fuzzy::fold(&text),
+            // a busca olha os dois: "salvar" e "Cmd S" acham o mesmo item
+            folded: fuzzy::fold(format!("{text} {detail}").trim_end()),
             text,
-            detail: detail.into(),
+            detail,
         }
     }
 }

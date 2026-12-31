@@ -5,6 +5,7 @@ mod keys;
 mod menu;
 mod strip;
 mod terminal;
+mod tips;
 mod workspace;
 
 #[cfg(test)]

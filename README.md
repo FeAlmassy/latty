@@ -13,7 +13,7 @@ São três partes, cada uma no seu repositório:
 
 As três pastas precisam ficar lado a lado: o tpp usa as outras duas para compilar.
 
-> Status: **v0.3.0, protótipo** (31/12/2026). Usado só no Mac até agora.
+> Status: **v0.4.0, protótipo** (31/12/2026). Usado só no Mac até agora.
 
 ## Como abrir
 
@@ -34,6 +34,7 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + ,` | menu iniciar e aparência |
 | `Cmd + P` | buscar arquivo pelo nome |
 | `Cmd + Shift + P` | todos os comandos |
+| `Cmd + J` | menu com os atalhos do tile em uso |
 | `Cmd + setas` | mudar de tile |
 | `Cmd + Shift + setas` | mover o tile |
 | `Cmd + =` / `Cmd + -` / `Cmd + 0` | aumentar / diminuir / largura padrão |
@@ -48,7 +49,15 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + K` | todos os atalhos |
 | `Cmd + Q` | sair |
 
-**Barra de baixo:** mostra onde o teclado está (TERMINAL, IDE, EXPLORADOR, GIT, CLAUDE...).
+**Barra de baixo:** mostra onde o teclado está (TERMINAL, IDE, EXPLORADOR, GIT, CLAUDE...), a
+branch, quantos arquivos mudaram e o que falta enviar ou baixar. Acompanha o `cd` do terminal e
+avisa quando a pasta não é um repositório.
+
+**Barra de atalhos:** logo acima, os principais comandos do tile em uso (`ls`, `cd`, `mkdir`... no
+terminal). Clicar, ou escolher pelo `Cmd + J`, **escreve** o comando; o `Enter` é sempre seu.
+
+**Copiar com o mouse:** o que você seleciona já fica copiado, no terminal e no editor. Para
+limitar ao terminal ou desligar, use o menu iniciar.
 
 **Buscas:** aceitam pedaços do nome e ignoram acentos. `wrks` acha `workspace.rs`.
 
@@ -59,7 +68,8 @@ seleciona, `Alt+setas` anda por palavra, `Ctrl+A` / `Ctrl+E` vão ao começo / f
 pasta), `r` renomeia, `d` manda para a Lixeira, `-` sobe uma pasta, `Shift+C` entra na
 pasta, `.` mostra ocultos.
 
-**Git:** `espaço` marca o arquivo para o commit, `a` marca tudo, `c` faz o commit, `p` envia,
+**Git:** `1` mudanças, `2` branches, `3` histórico (ou `← →`). Nas branches, `Enter` troca, `n` cria
+e `d` apaga. No histórico, laranja = ainda não enviado. Nas mudanças, `espaço` marca o arquivo para o commit, `a` marca tudo, `c` faz o commit, `p` envia,
 `b` baixa, `Enter` abre o arquivo na linha que mudou, `Shift+↑↓` rola as mudanças.
 Verde = marcado, vermelho = ainda não.
 

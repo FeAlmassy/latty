@@ -16,4 +16,6 @@
 # largura_git = 0.6
 # claude = "claude"
 # prompt_minimo = true
+# copiar_ao_selecionar = "tudo"
+# dicas = true
 # menu_ao_abrir = true

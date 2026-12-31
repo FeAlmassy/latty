@@ -33,6 +33,10 @@ pub struct Config {
     pub claude: String,
     /// Prompt só com a seta, em vez do que está no Starship do usuário.
     pub prompt_minimo: bool,
+    /// Copiar o que foi selecionado com o mouse: "tudo", "terminal" ou "nao".
+    pub copiar_ao_selecionar: String,
+    /// Barra com os principais atalhos do tile em uso.
+    pub dicas: bool,
     /// Mostra o menu iniciar quando o tpp abre sem arquivo nem pasta.
     pub menu_ao_abrir: bool,
 }
@@ -60,6 +64,8 @@ impl Default for Config {
             largura_git: 0.60,
             claude: "claude".into(),
             prompt_minimo: true,
+            copiar_ao_selecionar: "tudo".into(),
+            dicas: true,
             menu_ao_abrir: true,
         }
     }
@@ -82,6 +88,9 @@ fn parse(text: &str) -> Result<Config, String> {
     }
     if !(0.0..=1.0).contains(&c.opacidade) {
         return Err("opacidade deve ficar entre 0 e 1".into());
+    }
+    if !["tudo", "terminal", "nao"].contains(&c.copiar_ao_selecionar.as_str()) {
+        return Err("copiar_ao_selecionar deve ser tudo, terminal ou nao".into());
     }
     if !(0.0..=40.0).contains(&c.cantos) {
         return Err("cantos deve ficar entre 0 e 40".into());
@@ -130,6 +139,12 @@ fn store(text: &str, new: &Config) -> Result<String, String> {
         "menu_ao_abrir",
         new.menu_ao_abrir.into(),
     );
+    put(
+        old.copiar_ao_selecionar != new.copiar_ao_selecionar,
+        "copiar_ao_selecionar",
+        new.copiar_ao_selecionar.as_str().into(),
+    );
+    put(old.dicas != new.dicas, "dicas", new.dicas.into());
     Ok(doc.to_string())
 }
 
