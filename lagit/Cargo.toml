@@ -1,0 +1,15 @@
+[package]
+name = "lagit"
+version = "0.1.0"
+edition = "2024"
+description = "lagit: o Git do tpp, no teclado"
+publish = false
+# compila junto com o tpp, que precisa estar na pasta ao lado
+workspace = "../tpp"
+
+[dependencies]
+tpp-base.workspace = true
+gpui.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

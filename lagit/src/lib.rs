@@ -1,0 +1,25 @@
+//! lagit: o Git do tpp. `git` conversa com o programa, `view` é a tela.
+
+pub mod git;
+pub mod view;
+
+pub use view::GitView;
+
+use gpui::{App, KeyBinding};
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("up", view::Up, Some("Git")),
+        KeyBinding::new("down", view::Down, Some("Git")),
+        KeyBinding::new("shift-up", view::DiffUp, Some("Git")),
+        KeyBinding::new("shift-down", view::DiffDown, Some("Git")),
+        KeyBinding::new("pageup", view::DiffUp, Some("Git")),
+        KeyBinding::new("pagedown", view::DiffDown, Some("Git")),
+        KeyBinding::new("space", view::Toggle, Some("Git")),
+        KeyBinding::new("a", view::ToggleAll, Some("Git")),
+        KeyBinding::new("c", view::Commit, Some("Git")),
+        KeyBinding::new("p", view::Push, Some("Git")),
+        KeyBinding::new("b", view::Pull, Some("Git")),
+        KeyBinding::new("enter", view::Open, Some("Git")),
+    ]);
+}
