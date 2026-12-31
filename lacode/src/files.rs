@@ -10,11 +10,9 @@ use ignore::WalkBuilder;
 /// Limite para a busca não ficar presa numa pasta gigante.
 const MAX: usize = 50_000;
 
-/// Caminhos a partir de `root`, os mais rasos primeiro. Pula o que o `.gitignore`
-/// manda pular. O segundo valor diz se parou no limite.
-pub fn list(root: &Path, home: Option<&Path>, stop: &AtomicBool) -> (Vec<String>, bool) {
+/// Passeia pelos arquivos do projeto, pulando o que o `.gitignore` manda pular.
+pub fn walker(root: &Path, at_home: bool) -> WalkBuilder {
     // na pasta do usuário, o que está oculto e a Library são coisas de programas
-    let at_home = home == Some(root);
     let mut walk = WalkBuilder::new(root);
     walk.hidden(at_home).filter_entry(move |e| {
         let name = e.file_name().to_string_lossy();
@@ -24,6 +22,17 @@ pub fn list(root: &Path, home: Option<&Path>, stop: &AtomicBool) -> (Vec<String>
         };
         !skip && name != ".git" && name != ".DS_Store"
     });
+    walk
+}
+
+/// Ordem em que os arquivos aparecem: os mais rasos primeiro.
+pub fn order(path: &str) -> (usize, String) {
+    (path.matches('/').count(), path.to_lowercase())
+}
+
+/// Caminhos a partir de `root`. O segundo valor diz se parou no limite.
+pub fn list(root: &Path, home: Option<&Path>, stop: &AtomicBool) -> (Vec<String>, bool) {
+    let walk = walker(root, home == Some(root));
     let mut files = Vec::new();
     let mut cut = false;
     for entry in walk.build().flatten() {
@@ -41,7 +50,7 @@ pub fn list(root: &Path, home: Option<&Path>, stop: &AtomicBool) -> (Vec<String>
             files.push(path.to_string_lossy().into_owned());
         }
     }
-    files.sort_by_cached_key(|f| (f.matches('/').count(), f.to_lowercase()));
+    files.sort_by_cached_key(|f| order(f));
     (files, cut)
 }
 

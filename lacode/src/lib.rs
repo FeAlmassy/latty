@@ -3,6 +3,7 @@
 pub mod editor;
 pub mod explorer;
 pub mod files;
+pub mod search;
 
 use gpui::{App, KeyBinding};
 use tpp_base::Tip;
