@@ -13,7 +13,7 @@ São três partes, cada uma no seu repositório:
 
 As três pastas precisam ficar lado a lado: o tpp usa as outras duas para compilar.
 
-> Status: **v0.5.0, protótipo** (31/12/2026). Usado só no Mac até agora.
+> Status: **v0.6.0, protótipo** (31/12/2026). Usado só no Mac até agora.
 
 ## Como abrir
 
@@ -33,6 +33,7 @@ No Linux, troque `Cmd` por `Alt`.
 |---|---|
 | `Cmd + ,` | menu iniciar e aparência |
 | `Cmd + P` | buscar arquivo pelo nome |
+| `Cmd + T` | buscar texto no projeto inteiro |
 | `Cmd + Shift + P` | todos os comandos |
 | `Cmd + J` | menu com os atalhos do tile em uso |
 | `Cmd + setas` | mudar de tile |
@@ -60,6 +61,9 @@ terminal). Clicar, ou escolher pelo `Cmd + J`, **escreve** o comando; o `Enter` 
 limitar ao terminal ou desligar, use o menu iniciar.
 
 **Buscas:** aceitam pedaços do nome e ignoram acentos. `wrks` acha `workspace.rs`.
+A de texto (`Cmd + T`) procura exatamente o que você escreveu, sem ligar para acentos e maiúsculas,
+nos arquivos salvos; `Enter` abre na linha. As duas olham o projeto da pasta em uso e pulam o que o
+`.gitignore` manda.
 
 **Editor:** sem modos, é só digitar. `Cmd+Z` desfaz, `Cmd+C/X/V`, `Shift+setas`
 seleciona, `Alt+setas` anda por palavra, `Ctrl+A` / `Ctrl+E` vão ao começo / fim da linha.

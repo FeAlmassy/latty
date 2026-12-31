@@ -1,8 +1,10 @@
 //! A janela do tpp: junta a fita de tiles, a barra do topo e os atalhos.
 
 use std::{
+    cell::RefCell,
     collections::HashMap,
     path::PathBuf,
+    rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -20,6 +22,7 @@ use lide::{
     editor::{Changed, FileEditor},
     explorer::{Explorer, ExplorerEvent},
     files,
+    search::{self, Hit},
 };
 use tpp_base::{
     Act, OpenFile, Tip,
@@ -60,6 +63,7 @@ gpui::actions!(
         ShowGit,
         FocusTerminal,
         FindFile,
+        FindText,
         Palette,
         ToggleMenu,
         TileMenu,
@@ -101,7 +105,7 @@ pub fn bind_keys(cx: &mut App) {
         "f" => ToggleZoom, "w" => CloseTile,
         "enter" => NewTerminal, "shift-enter" => StackTerminal,
         "shift-c" => OpenClaude, "e" => ToggleExplorer, "g" => ToggleGit,
-        "p" => FindFile, "shift-p" => Palette, "," => ToggleMenu, "j" => TileMenu,
+        "p" => FindFile, "t" => FindText, "shift-p" => Palette, "," => ToggleMenu, "j" => TileMenu,
         "s" => Save, "k" => ToggleHelp, "q" => Quit,
     }
     keys.push(KeyBinding::new(
@@ -199,6 +203,8 @@ enum Overlay {
     Picker(Entity<Picker>),
     /// Busca de arquivos; o segundo campo para a leitura ao fechar.
     Files(Entity<Picker>, #[allow(dead_code)] Stop),
+    /// Busca de texto; idem.
+    Text(Entity<Picker>, #[allow(dead_code)] Stop),
 }
 
 struct Stop(Arc<AtomicBool>);
@@ -214,6 +220,7 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
     vec![
         ("Menu iniciar e aparência", ",", Box::new(ToggleMenu)),
         ("Buscar arquivo pelo nome", "P", Box::new(FindFile)),
+        ("Buscar texto no projeto", "T", Box::new(FindText)),
         ("Todos os comandos", "Shift P", Box::new(Palette)),
         ("Atalhos do tile em uso", "J", Box::new(TileMenu)),
         ("Terminal ao lado", "Enter", Box::new(NewTerminal)),
@@ -776,6 +783,7 @@ impl Workspace {
                     ..before.clone()
                 };
                 match e {
+                    PickerEvent::Query(_) => return,
                     PickerEvent::Moved(i) => return this.apply(with(i), window, cx),
                     PickerEvent::Picked(i) => {
                         this.apply(with(i), window, cx);
@@ -809,7 +817,7 @@ impl Workspace {
         );
         cx.subscribe_in(&picker, window, |this, _, e: &PickerEvent, window, cx| {
             let action = match e {
-                PickerEvent::Moved(_) => return,
+                PickerEvent::Moved(_) | PickerEvent::Query(_) => return,
                 PickerEvent::Picked(i) => Some(commands().swap_remove(*i).2),
                 PickerEvent::Canceled => None,
             };
@@ -869,7 +877,7 @@ impl Workspace {
             &picker,
             window,
             |this, _, e: &PickerEvent, window, cx| match e {
-                PickerEvent::Moved(_) => {}
+                PickerEvent::Moved(_) | PickerEvent::Query(_) => {}
                 PickerEvent::Canceled => this.sync(window, cx),
                 PickerEvent::Picked(i) => {
                     let tip = this.tips(cx).into_iter().nth(*i);
@@ -922,12 +930,110 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// Onde buscar: o repositório da pasta em uso (que muda com o `cd` do
+    /// terminal), ou a pasta que foi aberta se ela estiver dentro dele.
+    fn project(&self, cx: &App) -> PathBuf {
+        let folder = self.folder(cx);
+        let repo = folder.ancestors().find(|p| p.join(".git").exists());
+        let home = std::env::home_dir();
+        match repo {
+            Some(repo) if self.root.starts_with(repo) => self.root.clone(),
+            Some(repo) => repo.to_path_buf(),
+            None if folder.starts_with(&self.root) && Some(&self.root) != home.as_ref() => {
+                self.root.clone()
+            }
+            None => folder,
+        }
+    }
+
+    fn find_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.overlay, Overlay::Text(..)) {
+            return self.sync(window, cx);
+        }
+        let root = self.project(cx);
+        // ler a pasta do usuário inteira demoraria e baixaria arquivos do iCloud
+        if root.parent().is_none() || Some(&root) == std::env::home_dir().as_ref() {
+            self.sync(window, cx);
+            return self.say("Entre na pasta de um projeto para buscar texto.", cx);
+        }
+        let name = root.file_name().unwrap_or_default().to_string_lossy();
+        let title = format!("Buscar texto em {name}");
+        let hint = "Escreva pelo menos 2 letras.";
+        let picker = Picker::open(title, Vec::new(), hint, window, cx);
+        picker.update(cx, |p, _| p.searching());
+        // achados na tela: é por aqui que se sabe o arquivo e a linha
+        let shown: Rc<RefCell<Vec<Hit>>> = Rc::default();
+        cx.subscribe_in(
+            &picker,
+            window,
+            move |this, picker, e: &PickerEvent, window, cx| {
+                match e {
+                    PickerEvent::Moved(_) => {}
+                    PickerEvent::Canceled => this.sync(window, cx),
+                    PickerEvent::Picked(i) => {
+                        let hit = shown.borrow().get(*i).cloned();
+                        this.sync(window, cx);
+                        if let Some(hit) = hit {
+                            this.open_file(root.join(hit.path), Some(hit.line), window, cx);
+                        }
+                    }
+                    PickerEvent::Query(query) => {
+                        let stop = Arc::new(AtomicBool::new(false));
+                        // trocar o `Stop` para a busca anterior
+                        this.overlay = Overlay::Text(picker.clone(), Stop(stop.clone()));
+                        let short = query.trim().chars().count() < 2;
+                        let (root, query, shown) = (root.clone(), query.clone(), shown.clone());
+                        let picker = picker.downgrade();
+                        cx.spawn(async move |_, cx| {
+                            // espera a pessoa parar de digitar
+                            let pause = Duration::from_millis(120);
+                            cx.background_executor().timer(pause).await;
+                            let (hits, cut) = if short || stop.load(Ordering::Relaxed) {
+                                Default::default()
+                            } else {
+                                let stop = stop.clone();
+                                cx.background_executor()
+                                    .spawn(async move { search::search(&root, &query, &stop) })
+                                    .await
+                            };
+                            if stop.load(Ordering::Relaxed) {
+                                return;
+                            }
+                            let note = match hits.len() {
+                                0 => String::new(),
+                                1 => "1 resultado".into(),
+                                n if cut => {
+                                    format!("mostrando só {n} resultados; escreva mais para afinar")
+                                }
+                                n => format!("{n} resultados"),
+                            };
+                            let items = hits.iter().map(|h| {
+                                Item::new(h.text.clone(), format!("{}:{}", h.path, h.line))
+                                    .marked(h.mark.clone())
+                            });
+                            let items = items.collect();
+                            *shown.borrow_mut() = hits;
+                            let empty = if short { hint } else { "Nada encontrado." };
+                            picker
+                                .update(cx, |p, cx| p.set_results(items, empty, note, cx))
+                                .ok();
+                        })
+                        .detach();
+                    }
+                }
+            },
+        )
+        .detach();
+        self.overlay = Overlay::Text(picker, Stop(Arc::default()));
+        cx.notify();
+    }
+
     fn find_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.overlay, Overlay::Files(..)) {
             return self.sync(window, cx);
         }
         let picker = Picker::open("Nome do arquivo", Vec::new(), "Procurando…", window, cx);
-        let root = self.root.clone();
+        let root = self.project(cx);
         let stop = Arc::new(AtomicBool::new(false));
         let read = cx.background_executor().spawn({
             let (root, stop) = (root.clone(), stop.clone());
@@ -954,7 +1060,7 @@ impl Workspace {
             window,
             move |this, picker, e: &PickerEvent, window, cx| {
                 let path = match e {
-                    PickerEvent::Moved(_) => return,
+                    PickerEvent::Moved(_) | PickerEvent::Query(_) => return,
                     PickerEvent::Picked(i) => picker.read(cx).text(*i).map(|t| root.join(&*t)),
                     PickerEvent::Canceled => None,
                 };
@@ -1146,7 +1252,7 @@ impl Workspace {
         match &self.overlay {
             Overlay::Menu(_) => return ("MENU", theme::PEACH),
             Overlay::Help(_) => return ("ATALHOS", theme::MAUVE),
-            Overlay::Files(..) => return ("BUSCA", theme::YELLOW),
+            Overlay::Files(..) | Overlay::Text(..) => return ("BUSCA", theme::YELLOW),
             Overlay::Picker(_) => return ("LISTA", theme::YELLOW),
             Overlay::None => {}
         }
@@ -1326,7 +1432,9 @@ impl Workspace {
             Overlay::Help(focus) => (self.render_help(focus), false),
             Overlay::Menu(menu) => (menu.clone().into_any_element(), false),
             // no alto, para a lista não pular de lugar quando encolhe
-            Overlay::Picker(p) | Overlay::Files(p, _) => (p.clone().into_any_element(), true),
+            Overlay::Picker(p) | Overlay::Files(p, _) | Overlay::Text(p, _) => {
+                (p.clone().into_any_element(), true)
+            }
         };
         Some(
             div()
@@ -1355,7 +1463,7 @@ impl Workspace {
     /// Clique fora da janelinha: igual a apertar Esc nela.
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match &self.overlay {
-            Overlay::Picker(p) | Overlay::Files(p, _) => {
+            Overlay::Picker(p) | Overlay::Files(p, _) | Overlay::Text(p, _) => {
                 p.update(cx, |_, cx| cx.emit(PickerEvent::Canceled))
             }
             _ => self.sync(window, cx),
@@ -1477,6 +1585,7 @@ impl Render for Workspace {
             ShowGit => |this, window, cx| if this.git.is_none() || this.strip.focused() != this.git { this.toggle_git(window, cx) },
             FocusTerminal => |this, window, cx| this.focus_terminal(window, cx),
             FindFile => |this, window, cx| this.find_file(window, cx),
+            FindText => |this, window, cx| this.find_text(window, cx),
             Palette => |this, window, cx| this.palette(window, cx),
             TileMenu => |this, window, cx| this.tile_menu(window, cx),
             ToggleMenu => |this, window, cx| this.toggle_menu(window, cx),

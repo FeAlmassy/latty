@@ -498,12 +498,43 @@ fn busca_de_arquivo_e_paleta(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn busca_de_texto_no_projeto(cx: &mut TestAppContext) {
+    let dir = project();
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    let text = "nada\n\n  uma Ação aqui\n";
+    std::fs::write(dir.path().join("sub/c.md"), text).unwrap();
+    let (w, cx) = open(dir.path(), Start::Folder, cx);
+    let pause = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.run_until_parked();
+    };
+    cx.simulate_keystrokes("cmd-t");
+    // Enter antes do resultado não faz nada; depois abre na linha certa
+    cx.simulate_input("acao aq");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "BUSCA");
+    pause(cx);
+    cx.simulate_keystrokes("enter");
+    assert!(summary(&w, cx).ends_with("[c.md]"));
+    let e = w.read_with(cx, |w, _| w.focused_editor().unwrap());
+    let place = e.read_with(cx, |e, cx| e.place(cx));
+    assert!(place.starts_with("markdown  3:1"), "{place}");
+
+    // sem resultado, Enter não abre nada e Esc volta para o arquivo
+    cx.simulate_keystrokes("cmd-t");
+    cx.simulate_input("inexistente");
+    pause(cx);
+    cx.simulate_keystrokes("enter escape");
+    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "IDE");
+}
+
+#[gpui::test]
 fn menu_iniciar(cx: &mut TestAppContext) {
     let dir = project();
     let (w, cx) = open(dir.path(), Start::File(dir.path().join("a.txt")), cx);
     let before = tpp_base::config::get().cantos;
-    // 6 ações, depois transparência, desfoque e cantos
-    cx.simulate_keystrokes("cmd-, down down down down down down down down right");
+    // 7 ações, depois transparência, desfoque e cantos
+    cx.simulate_keystrokes("cmd-, down down down down down down down down down right");
     assert_eq!(tpp_base::config::get().cantos, before + 2.0);
     cx.simulate_keystrokes("left");
     assert_eq!(tpp_base::config::get().cantos, before);
@@ -606,6 +637,8 @@ fn foto() {
         // (só as primeiras fotos esperam o shell; as outras, só a animação)
         let shell = name.starts_with(['1', '2', '3', '4']) && name.as_bytes()[1] == b'-';
         for _ in 0..if shell { 60 } else { 16 } {
+            // o relógio dos testes só anda quando mandam
+            cx.advance_clock(Duration::from_millis(25));
             cx.run_until_parked();
             std::thread::sleep(Duration::from_millis(25));
         }
@@ -633,6 +666,7 @@ fn foto() {
     shot("8-novo", "a");
     shot("9-busca", "escape cmd-p");
     shot("9-busca-texto", "w r k");
+    shot("9-texto", "escape cmd-t t e r m i n a l");
     shot("10-paleta", "escape cmd-shift-p");
     shot("11-menu", "escape cmd-,");
     shot(

@@ -33,6 +33,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 | `~/lide/src/editor.rs` | tile de arquivo: ler, salvar, vigiar o disco |
 | `~/lide/src/explorer.rs` | árvore de arquivos: navegar, criar, renomear, Lixeira |
 | `~/lide/src/files.rs` | lista os arquivos do projeto para a busca |
+| `~/lide/src/search.rs` | busca de texto no projeto |
 | `~/lagit/src/git.rs` | conversa com o programa `git`, sem tela |
 | `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches e histórico |
 
@@ -50,6 +51,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
   pendente, recarrega. Com edição, avisa no título e pergunta antes de salvar por cima.
 - **Por cima dos tiles:** só uma coisa por vez, em `Overlay`. `sync` fecha o que estiver aberto e
   devolve o teclado ao tile; por isso toda ação que muda de tile também fecha o menu.
+- **Busca de texto:** o `Picker` com `searching` só avisa o que foi digitado (`Query`); `find_text`
+  espera 120 ms, busca em segundo plano e devolve com `set_results`. Cada letra para a busca anterior.
+- **Onde buscar:** `Workspace::project`, o repositório da pasta em uso.
 - **Comando novo:** ação em `actions!`, tecla em `bind_keys`, linha em `commands()` (aparece
   sozinha na paleta e na ajuda) e o que fazer no `render`.
 - **Dicas:** cada tile tem uma lista de `tpp_base::Tip`. A mesma lista vira a barra (`render_tips`) e

@@ -28,10 +28,12 @@
 ## Feito na v0.5.0
 - [x] lagit: descartar mudanças e juntar branches
 
+## Feito na v0.6.0
+- [x] Buscar texto no projeto inteiro
+
 ## Próximo
 - [ ] Usar no dia a dia e corrigir o que incomodar
 - [ ] Git, parte 4: tela para resolver conflitos, stash
-- [ ] Buscar texto no projeto inteiro
 
 ## Depois
 - [ ] `tpp.app` com ícone

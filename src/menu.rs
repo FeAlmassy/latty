@@ -21,6 +21,7 @@ pub enum MenuEvent {
 enum Row {
     Terminal,
     Files,
+    Text,
     Explorer,
     Git,
     Claude,
@@ -38,7 +39,7 @@ enum Row {
 
 use Row::*;
 
-const ACTIONS: [Row; 6] = [Terminal, Files, Explorer, Git, Claude, Commands];
+const ACTIONS: [Row; 7] = [Terminal, Files, Text, Explorer, Git, Claude, Commands];
 const LOOK: [Row; 9] = [
     Opacity,
     Blur,
@@ -58,6 +59,7 @@ impl Row {
         match self {
             Terminal => "Terminal",
             Files => "Buscar arquivo",
+            Text => "Buscar texto no projeto",
             Explorer => "Explorador",
             Git => "Git",
             Claude => "Claude Code",
@@ -79,6 +81,7 @@ impl Row {
         Some(match self {
             Terminal => ("t", "\u{f120}", Box::new(workspace::FocusTerminal)),
             Files => ("b", "\u{f002}", Box::new(workspace::FindFile)),
+            Text => ("x", "\u{f0f6}", Box::new(workspace::FindText)),
             Explorer => ("e", "\u{f07b}", Box::new(workspace::ShowExplorer)),
             Git => ("g", "\u{e702}", Box::new(workspace::ShowGit)),
             Claude => ("c", "\u{f06a9}", Box::new(workspace::OpenClaude)),

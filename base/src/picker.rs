@@ -3,8 +3,9 @@
 use std::ops::Range;
 
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, ScrollStrategy,
-    SharedString, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle, MouseButton,
+    ScrollStrategy, SharedString, StyledText, UniformListScrollHandle, Window, div, prelude::*, px,
+    uniform_list,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 
@@ -20,6 +21,8 @@ pub enum PickerEvent {
     Picked(usize),
     /// A seleção parou neste item (serve para mostrar uma prévia).
     Moved(usize),
+    /// O texto mudou numa lista em que quem busca é o dono (`searching`).
+    Query(String),
     Canceled,
 }
 
@@ -28,6 +31,7 @@ pub struct Item {
     /// Aparece apagado, à direita.
     pub detail: SharedString,
     folded: String,
+    mark: Option<Range<usize>>,
 }
 
 impl Item {
@@ -38,7 +42,14 @@ impl Item {
             folded: fuzzy::fold(format!("{text} {detail}").trim_end()),
             text,
             detail,
+            mark: None,
         }
+    }
+
+    /// Destaca um pedaço do texto.
+    pub fn marked(mut self, mark: Option<Range<usize>>) -> Self {
+        self.mark = mark;
+        self
     }
 }
 
@@ -50,6 +61,12 @@ pub struct Picker {
     /// O que dizer quando não há nada na lista.
     empty: SharedString,
     scroll: UniformListScrollHandle,
+    /// O dono faz a busca e entrega o resultado com `set_results`.
+    external: bool,
+    /// Os itens na tela são da busca anterior.
+    stale: bool,
+    /// Linha apagada embaixo da lista.
+    note: SharedString,
 }
 
 impl EventEmitter<PickerEvent> for Picker {}
@@ -68,11 +85,16 @@ impl Picker {
         input.focus_handle(cx).focus(window, cx);
         cx.new(|cx| {
             cx.subscribe(&input, |this: &mut Self, _, e: &InputEvent, cx| match e {
+                InputEvent::Change if this.external => {
+                    this.stale = true;
+                    let query = this.input.read(cx).value().to_string();
+                    cx.emit(PickerEvent::Query(query));
+                }
                 InputEvent::Change => {
                     this.filter(cx);
                     this.select(0, cx);
                 }
-                InputEvent::PressEnter { .. } => {
+                InputEvent::PressEnter { .. } if !this.stale => {
                     if let Some(i) = this.found.get(this.selected) {
                         cx.emit(PickerEvent::Picked(*i));
                     }
@@ -88,6 +110,9 @@ impl Picker {
                 selected: 0,
                 empty: SharedString::default(),
                 scroll: UniformListScrollHandle::new(),
+                external: false,
+                stale: false,
+                note: SharedString::default(),
             };
             this.set_items(items, empty, cx);
             this
@@ -106,6 +131,24 @@ impl Picker {
         cx.notify();
     }
 
+    /// Passa a avisar o que foi digitado, em vez de filtrar a lista.
+    pub fn searching(&mut self) {
+        self.external = true;
+    }
+
+    pub fn set_results(
+        &mut self,
+        items: Vec<Item>,
+        empty: impl Into<SharedString>,
+        note: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        self.stale = false;
+        self.note = note.into();
+        self.set_items(items, empty, cx);
+        self.select(0, cx);
+    }
+
     /// Começa com este item escolhido.
     pub fn start_at(&mut self, item: usize, cx: &mut Context<Self>) {
         if let Some(i) = self.found.iter().position(|f| *f == item) {
@@ -121,7 +164,7 @@ impl Picker {
 
     fn filter(&mut self, cx: &mut Context<Self>) {
         let query = fuzzy::fold(&self.input.read(cx).value());
-        if query.trim().is_empty() {
+        if self.external || query.trim().is_empty() {
             self.found = (0..self.items.len()).collect();
         } else {
             let mut found: Vec<(i32, usize)> = self
@@ -162,7 +205,17 @@ impl Picker {
                         .gap_3()
                         .rounded(theme::small_radius())
                         .when(i == this.selected, |d| d.bg(theme::c(theme::SURFACE1)))
-                        .child(div().flex_1().truncate().child(it.text.clone()))
+                        .child(
+                            div().flex_1().truncate().child(match &it.mark {
+                                Some(m) => StyledText::new(it.text.clone())
+                                    .with_highlights([(
+                                        m.clone(),
+                                        HighlightStyle::color(theme::c(theme::PEACH)),
+                                    )])
+                                    .into_any_element(),
+                                None => it.text.clone().into_any_element(),
+                            }),
+                        )
                         .child(
                             div()
                                 .flex_none()
@@ -207,7 +260,7 @@ impl Render for Picker {
             )
             .on_action(cx.listener(|_, _: &Cancel, _, cx| cx.emit(PickerEvent::Canceled)))
             .occlude()
-            .w(px(640.0))
+            .w(px(if self.external { 960.0 } else { 640.0 }))
             .max_w_full()
             .p_2()
             .flex()
@@ -223,10 +276,23 @@ impl Render for Picker {
                     .px_3()
                     .pb_1()
                     .text_color(theme::c(theme::OVERLAY0))
-                    .child(self.empty.clone())
+                    .child(if self.stale {
+                        "Procurando…".into()
+                    } else {
+                        self.empty.clone()
+                    })
                     .into_any_element()
             } else {
                 self.rows(cx).into_any_element()
+            })
+            .when(!self.note.is_empty(), |d| {
+                d.child(
+                    div()
+                        .px_3()
+                        .text_size(px(12.0))
+                        .text_color(theme::c(theme::OVERLAY0))
+                        .child(self.note.clone()),
+                )
             })
     }
 }
