@@ -193,6 +193,81 @@ pub fn push(root: &Path, s: &Status) -> Result<(), String> {
     Ok(())
 }
 
+/// Volta um arquivo ao último commit. A versão atual vai antes para a Lixeira
+/// (`trash`); se isso falhar, nada muda.
+pub fn discard(
+    root: &Path,
+    c: &Change,
+    trash: impl Fn(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    if c.conflict {
+        return Err("Este arquivo está em conflito; não dá para descartar por aqui.".into());
+    }
+    let path = root.join(&c.path);
+    if let Ok(meta) = path.symlink_metadata() {
+        if meta.is_dir() {
+            return Err("Isto é outro repositório dentro deste; não mexo nele.".into());
+        }
+        trash(&path)?;
+    }
+    if c.unstaged == '?' {
+        return Ok(());
+    }
+    // tira da lista do commit; depois traz de volta o que existia nele
+    let mut paths = vec![c.path.as_str()];
+    paths.extend(c.from.as_deref());
+    run(root, &[&["reset", "-q", "--"], &paths[..]].concat())?;
+    let old = c.from.as_deref().unwrap_or(&c.path);
+    // arquivo novo (A) não existe no commit: não há o que trazer
+    if c.staged != 'A' {
+        run(root, &["checkout", "-q", "HEAD", "--", old])?;
+    }
+    Ok(())
+}
+
+fn merging(root: &Path) -> bool {
+    run(root, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_ok()
+}
+
+/// Traz os commits de `b` para a branch atual. Se houver conflito, desfaz tudo
+/// e diz em quais arquivos. Devolve o que contar para a pessoa.
+pub fn merge(root: &Path, b: &Branch) -> Result<String, String> {
+    if merging(root) {
+        return Err("Já há uma junção pela metade neste repositório. Termine ela antes.".into());
+    }
+    // com tudo em commits, desfazer é sempre seguro
+    let now = status(root)?;
+    if now.changes.iter().any(|c| c.unstaged != '?') {
+        return Err("Há mudanças sem commit. Faça o commit (ou descarte) antes de juntar.".into());
+    }
+    let message = format!("Merge branch '{}'", b.name);
+    match run(root, &["merge", "--ff", "-m", &message, &b.full]) {
+        Ok(out) if out.contains("Already up to date") => {
+            Ok(format!("{} já tem tudo de {}.", now.branch, b.name))
+        }
+        Ok(_) => Ok(format!("{} agora faz parte de {}.", b.name, now.branch)),
+        Err(e) if merging(root) => {
+            let files: Vec<String> = status(root)?
+                .changes
+                .into_iter()
+                .filter(|c| c.conflict)
+                .map(|c| c.path)
+                .collect();
+            run(root, &["merge", "--abort"])
+                .map_err(|a| format!("A junção parou no meio e não consegui desfazer: {a}"))?;
+            Err(if files.is_empty() {
+                format!("Não juntei, e está tudo como antes: {e}")
+            } else {
+                format!(
+                    "Não juntei, e está tudo como antes. As duas branches mudaram os mesmos trechos de: {}",
+                    files.join(", ")
+                )
+            })
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Baixa, só avançando: com commits dos dois lados, avisa em vez de misturar.
 pub fn pull(root: &Path) -> Result<(), String> {
     run(root, &["pull", "--ff-only"]).map(drop)
@@ -751,5 +826,131 @@ mod tests {
         push(a.path(), &status(a.path()).unwrap()).unwrap();
         assert!(pull(b.path()).is_err());
         assert_eq!(history(b.path()).unwrap()[0].subject, "meu");
+    }
+
+    #[test]
+    fn descartar_guarda_a_versao_atual() {
+        let (dir, bin) = (repo(), tempfile::tempdir().unwrap());
+        let root = dir.path();
+        // lixeira de mentira
+        let trash = |p: &Path| {
+            let to = bin.path().join(p.file_name().unwrap());
+            std::fs::rename(p, to).map_err(|e| e.to_string())
+        };
+        let write = |f: &str, t: &str| std::fs::write(root.join(f), t).unwrap();
+        let read = |f: &str| std::fs::read_to_string(root.join(f)).ok();
+        let git = |args: &[&str]| run(root, args).unwrap();
+        for f in ["mudou é.txt", "sumiu.txt", "velho.txt", "fica.txt"] {
+            write(f, &format!("original de {f}\n"));
+        }
+        git(&["add", "."]);
+        git(&["commit", "-qm", "base"]);
+
+        // parte marcada e parte não, apagado, renomeado, novo marcado e novo
+        write("mudou é.txt", "a\n");
+        git(&["add", "."]);
+        write("mudou é.txt", "b\n");
+        std::fs::remove_file(root.join("sumiu.txt")).unwrap();
+        git(&["mv", "velho.txt", "outro.txt"]);
+        write("marcado.txt", "m\n");
+        git(&["add", "marcado.txt"]);
+        write("novo.txt", "n\n");
+        write("fica.txt", "não mexer\n");
+
+        // se a Lixeira falhar, o arquivo continua como está
+        let c = find(&status(root).unwrap(), "mudou é.txt");
+        assert!(discard(root, &c, |_| Err("cheia".into())).is_err());
+        assert_eq!(read("mudou é.txt").unwrap(), "b\n");
+
+        for f in [
+            "mudou é.txt",
+            "sumiu.txt",
+            "outro.txt",
+            "marcado.txt",
+            "novo.txt",
+        ] {
+            discard(root, &find(&status(root).unwrap(), f), trash).unwrap();
+        }
+        let left = status(root).unwrap().changes;
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert_eq!(read("fica.txt").unwrap(), "não mexer\n");
+        for f in ["mudou é.txt", "sumiu.txt", "velho.txt"] {
+            assert_eq!(read(f).unwrap(), format!("original de {f}\n"));
+        }
+        for (f, t) in [
+            ("mudou é.txt", "b\n"),
+            ("marcado.txt", "m\n"),
+            ("novo.txt", "n\n"),
+        ] {
+            assert_eq!(std::fs::read_to_string(bin.path().join(f)).unwrap(), t);
+        }
+        assert!(read("outro.txt").is_none() && read("novo.txt").is_none());
+    }
+
+    #[test]
+    fn juntar_branches() {
+        let dir = repo();
+        let root = dir.path();
+        let git = |args: &[&str]| run(root, args).unwrap();
+        let commit = |f: &str, t: &str| {
+            std::fs::write(root.join(f), t).unwrap();
+            git(&["add", f]);
+            git(&["commit", "-qm", f]);
+        };
+        let get = |n: &str| {
+            branches(root)
+                .unwrap()
+                .into_iter()
+                .find(|b| b.name == n)
+                .unwrap()
+        };
+        commit("a.txt", "1\n");
+        create_branch(root, "ideia").unwrap();
+        commit("b.txt", "b\n");
+        switch(root, &get("main")).unwrap();
+        commit("c.txt", "c\n");
+
+        // com mudança sem commit, não começa
+        std::fs::write(root.join("a.txt"), "x\n").unwrap();
+        assert!(
+            merge(root, &get("ideia"))
+                .unwrap_err()
+                .contains("sem commit")
+        );
+        git(&["checkout", "-q", "a.txt"]);
+
+        assert!(
+            merge(root, &get("ideia"))
+                .unwrap()
+                .contains("faz parte de main")
+        );
+        assert!(root.join("b.txt").exists() && root.join("c.txt").exists());
+        assert_eq!(history(root).unwrap()[0].subject, "Merge branch 'ideia'");
+        assert!(merge(root, &get("ideia")).unwrap().contains("já tem tudo"));
+
+        // conflito: volta exatamente ao que era, inclusive o arquivo solto
+        switch(root, &get("ideia")).unwrap();
+        commit("a.txt", "da ideia\n");
+        switch(root, &get("main")).unwrap();
+        commit("a.txt", "da main\n");
+        std::fs::write(root.join("solto.txt"), "s\n").unwrap();
+        let before = git(&["rev-parse", "HEAD"]);
+        let e = merge(root, &get("ideia")).unwrap_err();
+        assert!(e.contains("como antes") && e.contains("a.txt"), "{e}");
+        assert_eq!(git(&["rev-parse", "HEAD"]), before);
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.txt")).unwrap(),
+            "da main\n"
+        );
+        assert_eq!(git(&["status", "--porcelain"]).trim(), "?? solto.txt");
+
+        // uma junção começada por fora não é desfeita por nós
+        run(root, &["merge", "ideia"]).unwrap_err();
+        assert!(
+            merge(root, &get("ideia"))
+                .unwrap_err()
+                .contains("pela metade")
+        );
+        assert!(merging(root));
     }
 }

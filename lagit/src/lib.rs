@@ -26,7 +26,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("2", view::Branches, Some("Git")),
         KeyBinding::new("3", view::History, Some("Git")),
         KeyBinding::new("n", view::NewBranch, Some("Git")),
-        KeyBinding::new("d", view::DeleteBranch, Some("Git")),
+        KeyBinding::new("m", view::Merge, Some("Git")),
+        KeyBinding::new("d", view::Delete, Some("Git")),
         KeyBinding::new("enter", view::Open, Some("Git")),
     ]);
 }

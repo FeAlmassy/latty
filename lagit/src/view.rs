@@ -13,6 +13,7 @@ use tpp_base::{
     Act, OpenFile, Tip,
     ask::{Answer, Ask},
     config, theme,
+    trash::trash,
 };
 
 use crate::git::{self, Branch, Change, Kind, Line, Status};
@@ -20,23 +21,8 @@ use crate::git::{self, Branch, Change, Kind, Line, Status};
 gpui::actions!(
     git,
     [
-        Up,
-        Down,
-        DiffUp,
-        DiffDown,
-        Toggle,
-        ToggleAll,
-        Commit,
-        Push,
-        Pull,
-        Open,
-        NextTab,
-        PrevTab,
-        Changes,
-        Branches,
-        History,
-        NewBranch,
-        DeleteBranch
+        Up, Down, DiffUp, DiffDown, Toggle, ToggleAll, Commit, Push, Pull, Open, NextTab, PrevTab,
+        Changes, Branches, History, NewBranch, Delete, Merge,
     ]
 );
 
@@ -319,12 +305,14 @@ impl GitView {
                 Tip::run("espaço", "marcar arquivo", Toggle),
                 Tip::run("a", "marcar tudo", ToggleAll),
                 Tip::run("c", "commit", Commit),
+                Tip::run("d", "descartar mudanças", Delete),
                 Tip::run("Enter", "abrir arquivo", Open),
             ],
             Tab::Branches => vec![
                 Tip::run("Enter", "trocar para a branch", Open),
                 Tip::run("n", "nova branch", NewBranch),
-                Tip::run("d", "apagar branch", DeleteBranch),
+                Tip::run("m", "juntar na atual", Merge),
+                Tip::run("d", "apagar branch", Delete),
             ],
             Tab::History => vec![Tip::show("↑ ↓", "escolher commit")],
         };
@@ -360,12 +348,22 @@ impl GitView {
         cx: &mut Context<Self>,
         f: impl FnOnce(PathBuf, Status) -> Result<(), String> + Send + 'static,
     ) {
+        let done = done.to_string();
+        self.work_saying(doing, cx, move |root, status| f(root, status).map(|_| done));
+    }
+
+    /// Igual, mas quem faz o trabalho diz o que contar no final.
+    fn work_saying(
+        &mut self,
+        doing: &str,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(PathBuf, Status) -> Result<String, String> + Send + 'static,
+    ) {
         let Some(root) = self.root.clone().filter(|_| self.busy.is_none()) else {
             return;
         };
         self.busy = Some(doing.to_string().into());
         self.message = None;
-        let done: SharedString = done.to_string().into();
         let status = self.status.clone();
         let job = cx
             .background_executor()
@@ -375,8 +373,8 @@ impl GitView {
             this.update(cx, |this, cx| {
                 this.busy = None;
                 this.message = match result {
-                    Ok(()) if done.is_empty() => None,
-                    Ok(()) => Some((done, false)),
+                    Ok(done) if done.is_empty() => None,
+                    Ok(done) => Some((done.into(), false)),
                     Err(e) => Some((e.into(), true)),
                 };
                 cx.emit(Worked);
@@ -468,34 +466,84 @@ impl GitView {
         });
     }
 
-    fn delete_branch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Target::Branch(b)) = self.current() else {
-            return;
+    /// Pergunta antes; só faz se a pessoa escolher `yes`.
+    fn confirm(
+        &mut self,
+        title: String,
+        detail: &str,
+        yes: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+    ) {
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &title,
+            Some(detail),
+            &["Cancelar", yes],
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            if answer.await == Ok(1) {
+                this.update(cx, f).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// `d`: descarta as mudanças do arquivo ou apaga a branch.
+    fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.current() {
+            Some(Target::Change(c)) => self.discard(c, window, cx),
+            Some(Target::Branch(b)) => self.delete_branch(b, window, cx),
+            _ => {}
+        }
+    }
+
+    fn discard(&mut self, c: Change, window: &mut Window, cx: &mut Context<Self>) {
+        let detail = if c.unstaged == '?' {
+            "É um arquivo novo: ele vai para a Lixeira."
+        } else {
+            "O arquivo volta a ser como no último commit. A versão de agora vai para a Lixeira."
         };
+        let title = format!("Descartar as mudanças de {}?", c.path);
+        self.confirm(title, detail, "Descartar", window, cx, |this, cx| {
+            this.work("descartando…", "Descartado.", cx, move |root, _| {
+                git::discard(&root, &c, trash)
+            })
+        });
+    }
+
+    fn delete_branch(&mut self, b: Branch, window: &mut Window, cx: &mut Context<Self>) {
         if b.current {
             return self.fail("Você está nesta branch. Vá para outra antes de apagar.", cx);
         }
         if b.remote {
             return self.fail("Esta branch só existe no servidor; não apago de lá.", cx);
         }
-        let answer = window.prompt(
-            PromptLevel::Warning,
-            &format!("Apagar a branch {}?", b.name),
-            Some("Só apaga se os commits dela também estiverem em outro lugar."),
-            &["Cancelar", "Apagar"],
-            cx,
-        );
-        cx.spawn(async move |this, cx| {
-            if answer.await == Ok(1) {
-                this.update(cx, |this, cx| {
-                    this.work("apagando…", "Branch apagada.", cx, move |root, _| {
-                        git::delete_branch(&root, &b)
-                    })
-                })
-                .ok();
-            }
-        })
-        .detach();
+        let title = format!("Apagar a branch {}?", b.name);
+        let detail = "Só apaga se os commits dela também estiverem em outro lugar.";
+        self.confirm(title, detail, "Apagar", window, cx, |this, cx| {
+            this.work("apagando…", "Branch apagada.", cx, move |root, _| {
+                git::delete_branch(&root, &b)
+            })
+        });
+    }
+
+    /// `m`: traz a branch escolhida para dentro da atual.
+    fn merge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Target::Branch(b)) = self.current() else {
+            return;
+        };
+        if b.current {
+            return self.fail("Escolha a outra branch, a que vai entrar nesta.", cx);
+        }
+        let title = format!("Juntar {} em {}?", b.name, self.status.branch);
+        let detail = "Os commits dela entram na branch em que você está. Se houver conflito, \
+                      eu desfaço e aviso.";
+        self.confirm(title, detail, "Juntar", window, cx, |this, cx| {
+            this.work_saying("juntando…", cx, move |root, _| git::merge(&root, &b))
+        });
     }
 
     /// Enter: abre o arquivo ou troca de branch.
@@ -812,6 +860,7 @@ impl Render for GitView {
                         this.work("baixando…", "Atualizado.", cx, |root, _| git::pull(&root))
                     }))
                     .on_action(cx.listener(|this, _: &Open, _, cx| this.open(cx)))
+                    .on_action(cx.listener(|this, _: &Merge, window, cx| this.merge(window, cx)))
                     .on_action(cx.listener(|this, _: &NextTab, _, cx| this.turn_tab(1, cx)))
                     .on_action(cx.listener(|this, _: &PrevTab, _, cx| this.turn_tab(2, cx)))
                     .on_action(
@@ -826,9 +875,7 @@ impl Render for GitView {
                     .on_action(
                         cx.listener(|this, _: &NewBranch, window, cx| this.new_branch(window, cx)),
                     )
-                    .on_action(cx.listener(|this, _: &DeleteBranch, window, cx| {
-                        this.delete_branch(window, cx)
-                    }))
+                    .on_action(cx.listener(|this, _: &Delete, window, cx| this.delete(window, cx)))
                     .child(body),
             )
             .child(
