@@ -7,18 +7,103 @@ use std::{
 };
 
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, Focusable, MouseButton, ScrollStrategy,
-    UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, PromptLevel,
+    ScrollStrategy, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
 };
 
-use crate::theme;
+use crate::{
+    ask::{Answer, Ask},
+    theme,
+};
 
 gpui::actions!(
     explorer,
-    [Up, Down, Open, Collapse, First, Last, ToggleHidden, Reload]
+    [
+        Up,
+        Down,
+        Open,
+        Collapse,
+        First,
+        Last,
+        ToggleHidden,
+        Reload,
+        Create,
+        Rename,
+        Delete,
+        GoUp,
+        Enter
+    ]
 );
 
-pub struct OpenFile(pub PathBuf);
+/// Abrir um arquivo, de preferência numa linha (a partir de 1).
+pub struct OpenFile(pub PathBuf, pub Option<u32>);
+
+/// Mudanças que interessam ao resto do tpp.
+pub enum ExplorerEvent {
+    Root(PathBuf),
+    Renamed(PathBuf, PathBuf),
+    Error(String),
+}
+
+/// Nome digitado pelo usuário, dentro de `dir`. Não deixa escapar da pasta.
+fn inside(dir: &Path, name: &str) -> Result<PathBuf, String> {
+    use std::path::Component;
+    if name.trim_matches('/').is_empty() {
+        return Err("Escreva um nome.".into());
+    }
+    let ok = |c| matches!(c, Component::Normal(_));
+    if !Path::new(name).components().all(ok) {
+        return Err("Use só o nome, sem / no começo nem ..".into());
+    }
+    Ok(dir.join(name))
+}
+
+/// Cria um arquivo vazio, ou uma pasta se o nome terminar com "/".
+fn create(dir: &Path, name: &str) -> Result<PathBuf, String> {
+    let path = inside(dir, name)?;
+    if path.symlink_metadata().is_ok() {
+        return Err("Já existe algo com esse nome.".into());
+    }
+    let made = if name.ends_with('/') {
+        std::fs::create_dir_all(&path)
+    } else {
+        std::fs::create_dir_all(path.parent().unwrap_or(dir))
+            .and_then(|_| std::fs::File::create_new(&path).map(drop))
+    };
+    made.map_err(|e| e.to_string())?;
+    // sem a barra do final, para bater com o que a lista mostra
+    Ok(path.components().collect())
+}
+
+fn rename(old: &Path, name: &str) -> Result<PathBuf, String> {
+    let new = inside(old.parent().ok_or("Não dá para renomear isto.")?, name)?;
+    // no Mac, "a.txt" e "A.txt" são o mesmo arquivo: isso pode
+    let same = new
+        .canonicalize()
+        .ok()
+        .is_some_and(|n| old.canonicalize().ok() == Some(n));
+    if !same && new.symlink_metadata().is_ok() {
+        return Err("Já existe algo com esse nome.".into());
+    }
+    std::fs::rename(old, &new).map_err(|e| e.to_string())?;
+    Ok(new)
+}
+
+/// Manda para a Lixeira. Se não der, não apaga nada.
+fn trash(path: &Path) -> Result<(), String> {
+    let mut cmd = if cfg!(target_os = "macos") {
+        std::process::Command::new("/usr/bin/trash")
+    } else {
+        let mut c = std::process::Command::new("gio");
+        c.args(["trash", "--"]);
+        c
+    };
+    match cmd.arg(path).output() {
+        Ok(out) if out.status.success() => Ok(()),
+        Ok(out) => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
+        Err(e) => Err(format!("não consegui usar a Lixeira: {e}")),
+    }
+}
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Entry {
@@ -77,10 +162,12 @@ pub struct Explorer {
     entries: Vec<Entry>,
     selected: usize,
     focus: FocusHandle,
+    ask: Option<Entity<Ask>>,
     scroll: UniformListScrollHandle,
 }
 
 impl EventEmitter<OpenFile> for Explorer {}
+impl EventEmitter<ExplorerEvent> for Explorer {}
 
 impl Explorer {
     pub fn new(root: PathBuf, cx: &mut Context<Self>) -> Self {
@@ -91,6 +178,7 @@ impl Explorer {
             entries: Vec::new(),
             selected: 0,
             focus: cx.focus_handle(),
+            ask: None,
             scroll: UniformListScrollHandle::new(),
         };
         this.refresh();
@@ -142,7 +230,7 @@ impl Explorer {
             return;
         };
         if !e.dir {
-            cx.emit(OpenFile(e.path));
+            cx.emit(OpenFile(e.path, None));
         } else {
             if !self.open.remove(&e.path) {
                 self.open.insert(e.path);
@@ -168,11 +256,130 @@ impl Explorer {
         }
         cx.notify();
     }
+
+    /// Leva a seleção até um caminho, abrindo as pastas no meio.
+    fn reveal(&mut self, path: &Path, cx: &mut Context<Self>) {
+        for dir in path.ancestors().skip(1).take_while(|d| *d != self.root) {
+            self.open.insert(dir.to_path_buf());
+        }
+        self.entries = list(&self.root, &self.open, self.hidden);
+        if let Some(i) = self.entries.iter().position(|e| e.path == path) {
+            self.select(i, cx);
+        }
+        cx.notify();
+    }
+
+    /// Faz a pergunta; `f` devolve `Err` para mostrar o erro e deixar corrigir.
+    fn question(
+        &mut self,
+        label: String,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl Fn(&mut Self, &str, &mut Context<Self>) -> Result<(), String> + 'static,
+    ) {
+        let ask = Ask::open(label, value, window, cx);
+        cx.subscribe_in(&ask, window, move |this, ask, answer, window, cx| {
+            this.focus.focus(window, cx);
+            if let Answer::Done(text) = answer
+                && let Err(e) = f(this, text, cx)
+            {
+                ask.focus_handle(cx).focus(window, cx);
+                return ask.update(cx, |a, cx| a.fail(e, cx));
+            }
+            this.ask = None;
+            cx.notify();
+        })
+        .detach();
+        self.ask = Some(ask);
+        cx.notify();
+    }
+
+    fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dir = match self.entries.get(self.selected) {
+            Some(e) if e.dir => e.path.clone(),
+            Some(e) => e.path.parent().unwrap_or(&self.root).to_path_buf(),
+            None => self.root.clone(),
+        };
+        let name = dir.file_name().unwrap_or_default().to_string_lossy();
+        let label = format!("Novo em {name}/ (termine com / para pasta)");
+        self.question(label, "", window, cx, move |this, text, cx| {
+            let path = create(&dir, text)?;
+            this.reveal(&path, cx);
+            if path.is_file() {
+                cx.emit(OpenFile(path, None));
+            }
+            Ok(())
+        });
+    }
+
+    fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(e) = self.entries.get(self.selected).cloned() else {
+            return;
+        };
+        let label = "Renomear para".to_string();
+        self.question(label, &e.name(), window, cx, move |this, text, cx| {
+            let new = rename(&e.path, text)?;
+            if this.open.remove(&e.path) {
+                this.open.insert(new.clone());
+            }
+            this.reveal(&new, cx);
+            cx.emit(ExplorerEvent::Renamed(e.path.clone(), new));
+            Ok(())
+        });
+    }
+
+    fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(e) = self.entries.get(self.selected).cloned() else {
+            return;
+        };
+        let what = if e.dir { "a pasta" } else { "o arquivo" };
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("Mandar {what} {} para a Lixeira?", e.name()),
+            None,
+            &["Cancelar", "Mandar para a Lixeira"],
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            if answer.await != Ok(1) {
+                return;
+            }
+            let job = cx
+                .background_executor()
+                .spawn(async move { trash(&e.path) });
+            let result = job.await;
+            this.update(cx, |this, cx| {
+                if let Err(e) = result {
+                    cx.emit(ExplorerEvent::Error(format!("Não apaguei: {e}")));
+                }
+                this.refresh();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn set_root(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+        let old = std::mem::replace(&mut self.root, root.clone());
+        self.selected = 0;
+        self.refresh();
+        if old.starts_with(&root) {
+            self.open.insert(old.clone());
+            self.reveal(&old, cx);
+        }
+        cx.emit(ExplorerEvent::Root(root));
+        cx.notify();
+    }
 }
 
 impl Focusable for Explorer {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        match &self.ask {
+            Some(ask) => ask.focus_handle(cx),
+            None => self.focus.clone(),
+        }
     }
 }
 
@@ -225,8 +432,11 @@ impl Render for Explorer {
                     .collect::<Vec<_>>()
             },
         );
-        div()
-            .size_full()
+        // o contexto fica só na lista: na pergunta, as letras são texto
+        let list = div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .key_context("Explorer")
             .track_focus(&self.focus)
             .on_action(
@@ -246,6 +456,19 @@ impl Render for Explorer {
                 this.refresh();
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &Create, window, cx| this.create(window, cx)))
+            .on_action(cx.listener(|this, _: &Rename, window, cx| this.rename(window, cx)))
+            .on_action(cx.listener(|this, _: &Delete, window, cx| this.delete(window, cx)))
+            .on_action(cx.listener(|this, _: &GoUp, _, cx| {
+                if let Some(up) = this.root.parent() {
+                    this.set_root(up.to_path_buf(), cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Enter, _, cx| {
+                if let Some(e) = this.entries.get(this.selected).filter(|e| e.dir) {
+                    this.set_root(e.path.clone(), cx);
+                }
+            }))
             .child(if self.entries.is_empty() {
                 div()
                     .p_2()
@@ -257,7 +480,13 @@ impl Render for Explorer {
                     .size_full()
                     .track_scroll(&self.scroll)
                     .into_any_element()
-            })
+            });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .children(Ask::view(&self.ask))
+            .child(list)
     }
 }
 
@@ -287,5 +516,25 @@ mod tests {
         assert_eq!(names(&HashSet::new(), true).len(), 4);
         let open = HashSet::from([root.join("zeta")]);
         assert_eq!(names(&open, false)[1], n("dentro.rs", 1));
+    }
+
+    #[test]
+    fn criar_e_renomear_nunca_passam_por_cima() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let a = create(root, "sub/a.txt").unwrap();
+        std::fs::write(&a, "importante").unwrap();
+        assert!(create(root, "sub/a.txt").is_err());
+        assert!(create(root, "pasta/").unwrap().is_dir());
+        for bad in ["", "/", "../fora", "/tmp/x"] {
+            assert!(create(root, bad).is_err(), "{bad}");
+        }
+        create(root, "sub/b.txt").unwrap();
+        assert!(rename(&a, "b.txt").is_err());
+        assert!(rename(&a, "A.txt").is_ok());
+        assert_eq!(
+            std::fs::read_to_string(root.join("sub/A.txt")).unwrap(),
+            "importante"
+        );
     }
 }

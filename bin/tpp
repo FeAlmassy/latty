@@ -1,0 +1,9 @@
+#!/bin/sh
+# tpp [pasta|arquivo]   abre o tpp sem prender o terminal
+APP="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/target/release/tpp"
+if [ ! -x "$APP" ]; then
+  echo "Falta compilar. Rode: cd ~/tpp && cargo build --release" >&2
+  exit 1
+fi
+case "$1" in -*) exec "$APP" "$1" ;; esac
+nohup "$APP" "$@" >/dev/null 2>&1 &

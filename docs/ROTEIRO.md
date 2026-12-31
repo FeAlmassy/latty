@@ -6,21 +6,25 @@
 - [x] Editor sem modos, cores, busca, salvar, recarregar do disco
 - [x] Explorador que se atualiza sozinho
 
+## Feito na v0.2.0
+- [x] Nome novo: tpp
+- [x] Tile de Git: ver mudanças, marcar, commit, enviar, baixar
+- [x] Criar, renomear e apagar no explorador; subir e entrar em pastas
+- [x] Barra de baixo, recuo do arquivo, preferências
+
 ## Próximo
 - [ ] Usar no dia a dia e corrigir o que incomodar
-- [ ] **Tile de Git** (`Cmd+G`): mudanças, marcar, commit, enviar e baixar;
-      depois branches, histórico e stash; por último conflitos
-- [ ] Criar, renomear e apagar arquivos no explorador
+- [ ] Git, parte 2: branches, histórico, descartar mudanças, stash; por último conflitos
 - [ ] Buscar arquivo pelo nome e paleta de comandos
 
 ## Depois
-- [ ] `Lide.app` com ícone
+- [ ] `tpp.app` com ícone
 - [ ] Auxílios do terminal embutidos, para funcionar em computador sem os plugins
       (hoje vêm do `~/.zshrc`)
 - [ ] Testar no Linux
 - [ ] Autocomplete e erros no editor (LSP)
 - [ ] Lembrar a sessão, workspaces, layouts prontos
-- [ ] Arquivo de preferências (cores, fonte, larguras)
+- [ ] Cores nas preferências
 
 ## Limitações conhecidas
 - Nunca foi aberta no Linux.

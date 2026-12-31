@@ -9,7 +9,10 @@ use std::{
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window, div, prelude::*, px,
 };
-use gpui_component::input::{Editor, EditorState, InputEvent};
+use gpui_component::{
+    RopeExt,
+    input::{Editor, EditorState, InputEvent, Position, TabSize},
+};
 
 /// Avisa que o título mudou (salvou, editou ou o arquivo mudou no disco).
 pub struct Changed;
@@ -92,6 +95,23 @@ pub fn language(path: &Path) -> &'static str {
     }
 }
 
+/// Recuo que o arquivo já usa; sem pistas, 2 espaços.
+fn indentation(text: &str) -> TabSize {
+    let lines = || text.lines().take(1000).filter(|l| !l.trim().is_empty());
+    let hard_tabs = lines().any(|l| l.starts_with('\t'));
+    let spaces = |l: &str| l.len() - l.trim_start_matches(' ').len();
+    // 1 espaço costuma ser só o alinhamento de um comentário
+    let size = lines().map(spaces).filter(|n| *n > 1).min();
+    TabSize {
+        tab_size: if hard_tabs {
+            4
+        } else {
+            size.unwrap_or(2).min(8)
+        },
+        hard_tabs,
+    }
+}
+
 impl FileEditor {
     pub fn open(path: PathBuf, window: &mut Window, cx: &mut App) -> io::Result<Entity<Self>> {
         // caminho que ainda não existe: começa vazio e nasce ao salvar
@@ -105,6 +125,8 @@ impl FileEditor {
                 .line_number(true)
                 .searchable(true)
                 .soft_wrap(false)
+                .tab_size(indentation(&saved))
+                .cursor_surrounding_lines(Some(6))
                 .default_value(saved.clone())
         });
         Ok(cx.new(|cx| {
@@ -159,6 +181,34 @@ impl FileEditor {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned()
+    }
+
+    /// O arquivo foi renomeado pelo explorador.
+    pub fn set_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.mtime = mtime(&path);
+        self.path = path;
+        cx.emit(Changed);
+    }
+
+    /// Vai para uma linha (a partir de 1).
+    pub fn go_to(&mut self, line: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.update(cx, |s, cx| {
+            s.set_cursor_position(Position::new(line.saturating_sub(1), 0), window, cx)
+        });
+    }
+
+    /// Para a barra de baixo: "rust  12:5  30%".
+    pub fn place(&self, cx: &App) -> String {
+        let s = self.state.read(cx);
+        let at = s.cursor_position();
+        let total = s.text().lines_len().max(1);
+        let percent = (at.line as usize + 1).min(total) * 100 / total;
+        format!(
+            "{}  {}:{}  {percent}%",
+            language(&self.path),
+            at.line + 1,
+            at.character + 1
+        )
     }
 
     fn update_dirty(&mut self, cx: &mut Context<Self>) {
@@ -269,6 +319,15 @@ mod tests {
         assert_eq!(check(b"a\r\nb\n"), None);
         assert_eq!(check(b"\xff\xfe"), None);
         assert_eq!(check(b"a\0b"), None);
+    }
+
+    #[test]
+    fn recuo_do_arquivo() {
+        let size = |t: &str| (indentation(t).tab_size, indentation(t).hard_tabs);
+        assert_eq!(size(""), (2, false));
+        assert_eq!(size("a\n    b\n        c"), (4, false));
+        assert_eq!(size("/*\n * x\n */\na\n  b"), (2, false));
+        assert_eq!(size("a\n\tb"), (4, true));
     }
 
     #[test]

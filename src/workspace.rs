@@ -1,4 +1,4 @@
-//! A janela da Lide: junta a fita de tiles, a barra do topo e os atalhos.
+//! A janela do tpp: junta a fita de tiles, a barra do topo e os atalhos.
 
 use std::{
     collections::HashMap,
@@ -12,15 +12,17 @@ use gpui::{
 };
 
 use crate::{
+    ask, config,
     editor::{Changed, FileEditor},
-    explorer::{self, Explorer, OpenFile},
-    strip::{Dir, Rect, STEP, Strip, TileId},
+    explorer::{self, Explorer, ExplorerEvent, OpenFile},
+    git_view::{self, GitView},
+    strip::{Dir, Rect, Strip, TileId},
     terminal::{self, Terminal, TerminalEvent},
     theme,
 };
 
 gpui::actions!(
-    lide,
+    tpp,
     [
         FocusLeft,
         FocusRight,
@@ -39,6 +41,7 @@ gpui::actions!(
         StackTerminal,
         OpenClaude,
         ToggleExplorer,
+        ToggleGit,
         Save,
         ToggleHelp,
         Quit
@@ -48,33 +51,23 @@ gpui::actions!(
 const BAR: f32 = 40.0;
 const PAD: f32 = 8.0;
 const TITLE: f32 = 28.0;
-const SLIDE: Duration = Duration::from_millis(180);
+const FOOT: f32 = 26.0;
 
-const EXPLORER_W: f32 = 0.18;
-const EDITOR_W: f32 = 0.50;
-const TERMINAL_W: f32 = 0.32;
-
-/// Junta a tecla principal: Cmd no Mac, Alt no Linux (onde a Super costuma ser
-/// do gerenciador de janelas).
-macro_rules! with_mod {
-    ($key:literal) => {
-        if cfg!(target_os = "macos") {
-            concat!("cmd-", $key)
-        } else {
-            concat!("alt-", $key)
-        }
-    };
+/// Junta a tecla principal das preferências. O GPUI só aceita texto que dure o
+/// programa todo; são poucos, e montados uma vez só.
+fn with_mod(key: &str) -> &'static str {
+    format!("{}-{key}", config::get().tecla).leak()
 }
 
 pub fn bind_keys(cx: &mut App) {
     let mut keys = Vec::new();
     macro_rules! bind {
         ($($key:literal => $action:expr),* $(,)?) => {$(
-            let key = with_mod!($key);
-            keys.push(KeyBinding::new(key, $action, Some("Lide")));
+            let key = with_mod($key);
+            keys.push(KeyBinding::new(key, $action, Some("Tpp")));
             // O editor tem atalhos próprios (Cmd+setas, Cmd+F...) e o contexto
-            // mais de dentro ganha. Repetir aqui faz os da Lide valerem lá também.
-            keys.push(KeyBinding::new(key, $action, Some("Lide > Input")));
+            // mais de dentro ganha. Repetir aqui faz os do tpp valerem lá também.
+            keys.push(KeyBinding::new(key, $action, Some("Tpp > Input")));
         )*};
     }
     bind! {
@@ -84,13 +77,13 @@ pub fn bind_keys(cx: &mut App) {
         "=" => Grow, "+" => Grow, "-" => Shrink, "0" => ResetSizes,
         "f" => ToggleZoom, "w" => CloseTile,
         "enter" => NewTerminal, "shift-enter" => StackTerminal,
-        "shift-c" => OpenClaude, "e" => ToggleExplorer,
+        "shift-c" => OpenClaude, "e" => ToggleExplorer, "g" => ToggleGit,
         "s" => Save, "k" => ToggleHelp, "q" => Quit,
     }
     keys.push(KeyBinding::new(
-        with_mod!("shift-f"),
+        with_mod("shift-f"),
         gpui_component::input::Search,
-        Some("Lide > Input"),
+        Some("Tpp > Input"),
     ));
 
     let (copy, paste) = if cfg!(target_os = "macos") {
@@ -111,7 +104,25 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("home", explorer::First, Some("Explorer")),
         KeyBinding::new("end", explorer::Last, Some("Explorer")),
         KeyBinding::new(".", explorer::ToggleHidden, Some("Explorer")),
-        KeyBinding::new("r", explorer::Reload, Some("Explorer")),
+        KeyBinding::new("shift-r", explorer::Reload, Some("Explorer")),
+        KeyBinding::new("a", explorer::Create, Some("Explorer")),
+        KeyBinding::new("r", explorer::Rename, Some("Explorer")),
+        KeyBinding::new("d", explorer::Delete, Some("Explorer")),
+        KeyBinding::new("-", explorer::GoUp, Some("Explorer")),
+        KeyBinding::new("shift-c", explorer::Enter, Some("Explorer")),
+        KeyBinding::new("up", git_view::Up, Some("Git")),
+        KeyBinding::new("down", git_view::Down, Some("Git")),
+        KeyBinding::new("shift-up", git_view::DiffUp, Some("Git")),
+        KeyBinding::new("shift-down", git_view::DiffDown, Some("Git")),
+        KeyBinding::new("pageup", git_view::DiffUp, Some("Git")),
+        KeyBinding::new("pagedown", git_view::DiffDown, Some("Git")),
+        KeyBinding::new("space", git_view::Toggle, Some("Git")),
+        KeyBinding::new("a", git_view::ToggleAll, Some("Git")),
+        KeyBinding::new("c", git_view::Commit, Some("Git")),
+        KeyBinding::new("p", git_view::Push, Some("Git")),
+        KeyBinding::new("b", git_view::Pull, Some("Git")),
+        KeyBinding::new("enter", git_view::Open, Some("Git")),
+        KeyBinding::new("escape", ask::Cancel, Some("Ask > Input")),
         KeyBinding::new("escape", ToggleHelp, Some("Help")),
     ]);
     // O gpui-component registra estes para a janela toda (trocar de campo,
@@ -127,6 +138,7 @@ enum Tile {
     Explorer(Entity<Explorer>),
     Editor(Entity<FileEditor>),
     Terminal(Entity<Terminal>),
+    Git(Entity<GitView>),
 }
 
 impl Tile {
@@ -135,6 +147,7 @@ impl Tile {
             Tile::Explorer(e) => e.focus_handle(cx),
             Tile::Editor(e) => e.focus_handle(cx),
             Tile::Terminal(t) => t.focus_handle(cx),
+            Tile::Git(g) => g.focus_handle(cx),
         }
     }
 
@@ -143,6 +156,7 @@ impl Tile {
             Tile::Explorer(e) => e.clone().into_any_element(),
             Tile::Editor(e) => e.clone().into_any_element(),
             Tile::Terminal(t) => t.clone().into_any_element(),
+            Tile::Git(g) => g.clone().into_any_element(),
         }
     }
 }
@@ -155,6 +169,10 @@ pub enum Start {
     File(PathBuf),
 }
 
+fn slide_time() -> Duration {
+    Duration::from_millis(config::get().animacao_ms)
+}
+
 struct Slide {
     from: (f32, f32),
     to: (f32, f32),
@@ -164,14 +182,15 @@ struct Slide {
 impl Slide {
     /// Posição agora: começa rápido e freia no final.
     fn at(&self) -> (f32, f32) {
-        let p = (self.start.elapsed().as_secs_f32() / SLIDE.as_secs_f32()).min(1.0);
+        let p =
+            (self.start.elapsed().as_secs_f32() / slide_time().as_secs_f32().max(0.001)).min(1.0);
         let e = 1.0 - (1.0 - p).powi(3);
         let mix = |a: f32, b: f32| a + (b - a) * e;
         (mix(self.from.0, self.to.0), mix(self.from.1, self.to.1))
     }
 
     fn moving(&self) -> bool {
-        self.start.elapsed() < SLIDE && self.from != self.to
+        self.start.elapsed() < slide_time() && self.from != self.to
     }
 }
 
@@ -187,6 +206,7 @@ pub struct Workspace {
     terminals: usize,
     explorer: Option<TileId>,
     claude: Option<TileId>,
+    git: Option<TileId>,
     help: bool,
     help_focus: FocusHandle,
     notice: Option<SharedString>,
@@ -206,6 +226,7 @@ impl Workspace {
             terminals: 0,
             explorer: None,
             claude: None,
+            git: None,
             help: false,
             help_focus: cx.focus_handle(),
             notice: None,
@@ -216,8 +237,11 @@ impl Workspace {
             Start::Folder => this.toggle_explorer(window, cx),
             Start::File(path) => {
                 this.toggle_explorer(window, cx);
-                this.open_file(path, window, cx);
+                this.open_file(path, None, window, cx);
             }
+        }
+        if let Some(problem) = config::problem() {
+            this.say(problem, cx);
         }
         this
     }
@@ -263,19 +287,78 @@ impl Workspace {
                 let root = self.root.clone();
                 let view = cx.new(|cx| Explorer::new(root, cx));
                 cx.subscribe_in(&view, window, |this, _, e: &OpenFile, window, cx| {
-                    this.open_file(e.0.clone(), window, cx)
+                    this.open_file(e.0.clone(), e.1, window, cx)
+                })
+                .detach();
+                cx.subscribe(&view, |this, _, e: &ExplorerEvent, cx| {
+                    this.on_explorer(e, cx)
                 })
                 .detach();
                 let id = self.add(Tile::Explorer(view));
                 self.explorer = Some(id);
-                self.strip.insert(id, None, EXPLORER_W, false);
+                self.strip
+                    .insert(id, None, config::get().largura_explorador, false);
+            }
+        }
+        self.sync(window, cx);
+    }
+
+    fn on_explorer(&mut self, e: &ExplorerEvent, cx: &mut Context<Self>) {
+        match e {
+            ExplorerEvent::Error(text) => self.say(text.clone(), cx),
+            ExplorerEvent::Root(root) => {
+                self.root = root.clone();
+                if let Some(Tile::Git(g)) = self.git.and_then(|id| self.tiles.get(&id)) {
+                    g.update(cx, |g, cx| g.set_dir(root.clone(), cx));
+                }
+            }
+            // arquivos abertos (ou dentro da pasta renomeada) seguem o nome novo
+            ExplorerEvent::Renamed(old, new) => {
+                for tile in self.tiles.values() {
+                    let Tile::Editor(editor) = tile else { continue };
+                    let path = editor.read(cx).path().to_path_buf();
+                    if let Ok(rest) = path.strip_prefix(old) {
+                        let path = if rest.as_os_str().is_empty() {
+                            new.clone()
+                        } else {
+                            new.join(rest)
+                        };
+                        editor.update(cx, |e, cx| e.set_path(path, cx));
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn toggle_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.git {
+            Some(id) if self.strip.focused() == Some(id) => return self.remove(id, window, cx),
+            Some(id) => self.strip.focus_id(id),
+            None => {
+                let root = self.root.clone();
+                let view = cx.new(|cx| GitView::new(root, window, cx));
+                cx.subscribe_in(&view, window, |this, _, e: &OpenFile, window, cx| {
+                    this.open_file(e.0.clone(), e.1, window, cx)
+                })
+                .detach();
+                let id = self.add(Tile::Git(view));
+                self.git = Some(id);
+                self.strip
+                    .insert(id, self.strip.focused(), config::get().largura_git, false);
             }
         }
         self.sync(window, cx);
     }
 
     /// Cada arquivo tem o seu tile. Se já estiver aberto, só leva o foco.
-    fn open_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_file(
+        &mut self,
+        path: PathBuf,
+        line: Option<u32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let path = path.canonicalize().unwrap_or(path);
         let already = self.tiles.iter().find_map(|(id, t)| match t {
             Tile::Editor(e) if e.read(cx).path() == path => Some(*id),
@@ -283,6 +366,9 @@ impl Workspace {
         });
         if let Some(id) = already {
             self.strip.focus_id(id);
+            if let (Some(line), Some(Tile::Editor(e))) = (line, self.tiles.get(&id)) {
+                e.update(cx, |e, cx| e.go_to(line, window, cx));
+            }
             return self.sync(window, cx);
         }
         let view = match FileEditor::open(path.clone(), window, cx) {
@@ -298,6 +384,9 @@ impl Workspace {
         };
         cx.subscribe(&view, |_, _, _: &Changed, cx| cx.notify())
             .detach();
+        if let Some(line) = line {
+            view.update(cx, |e, cx| e.go_to(line, window, cx));
+        }
         // à direita do último editor, ou do explorador se for o primeiro
         let last_editor = self
             .strip
@@ -306,7 +395,8 @@ impl Workspace {
             .last();
         let after = last_editor.or(self.explorer).or(self.strip.focused());
         let id = self.add(Tile::Editor(view));
-        self.strip.insert(id, after, EDITOR_W, true);
+        self.strip
+            .insert(id, after, config::get().largura_editor, true);
         self.sync(window, cx);
     }
 
@@ -340,10 +430,14 @@ impl Workspace {
             self.claude = Some(id);
         }
         if stack {
-            self.strip.stack(id, TERMINAL_W);
+            self.strip.stack(id, config::get().largura_terminal);
         } else {
-            self.strip
-                .insert(id, self.strip.focused(), TERMINAL_W, false);
+            self.strip.insert(
+                id,
+                self.strip.focused(),
+                config::get().largura_terminal,
+                false,
+            );
         }
         self.sync(window, cx);
     }
@@ -354,7 +448,7 @@ impl Workspace {
         }
         self.strip.remove(id);
         self.slides.remove(&id);
-        for slot in [&mut self.explorer, &mut self.claude] {
+        for slot in [&mut self.explorer, &mut self.claude, &mut self.git] {
             if *slot == Some(id) {
                 *slot = None;
             }
@@ -492,6 +586,11 @@ impl Workspace {
                 };
                 ("\u{f044}", format!("{}{mark}", e.name()).into())
             }
+            Tile::Git(g) => {
+                let branch = g.read(cx).branch();
+                let sep = if branch.is_empty() { "" } else { ": " };
+                ("\u{e702}", format!("git{sep}{branch}").into())
+            }
             Tile::Terminal(t) if self.claude == Some(id) => ("\u{f06a9}", t.read(cx).title()),
             Tile::Terminal(t) => ("\u{f120}", t.read(cx).title()),
         }
@@ -594,54 +693,103 @@ impl Workspace {
             .into_any_element()
     }
 
+    fn render_pill(&self, id: TileId, cx: &mut Context<Self>) -> AnyElement {
+        let (icon, title) = self.title(id, cx);
+        div()
+            .id(("pill", id as usize))
+            .flex()
+            .flex_shrink(1.0)
+            .min_w(px(36.0))
+            .max_w(px(200.0))
+            .items_center()
+            .gap_2()
+            .px_3()
+            .h(px(24.0))
+            .rounded_full()
+            .overflow_hidden()
+            .when(self.strip.focused() == Some(id), |d| {
+                d.bg(theme::c(theme::BLUE))
+                    .text_color(theme::c(theme::CRUST))
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.strip.focus_id(id);
+                this.sync(window, cx);
+            }))
+            .child(div().flex_none().child(icon))
+            .child(div().truncate().child(title))
+            .into_any_element()
+    }
+
+    /// Barra de baixo: onde você está.
+    fn render_foot(&self, cx: &App) -> AnyElement {
+        let home = std::env::home_dir().unwrap_or_default();
+        let short = |p: &std::path::Path| match p.strip_prefix(&home) {
+            Ok(rest) => format!("~/{}", rest.display()),
+            _ => p.display().to_string(),
+        };
+        let (left, right) = match self.strip.focused().and_then(|id| self.tiles.get(&id)) {
+            Some(Tile::Editor(e)) => {
+                let e = e.read(cx);
+                let path = e.path();
+                let left = path
+                    .strip_prefix(&self.root)
+                    .map_or_else(|_| short(path), |p| p.display().to_string());
+                (left, e.place(cx))
+            }
+            _ => (short(&self.root), String::new()),
+        };
+        div()
+            .h(px(FOOT))
+            .flex_none()
+            .px_4()
+            .flex()
+            .items_center()
+            .gap_4()
+            .text_size(px(12.0))
+            .text_color(theme::c(theme::SUBTEXT))
+            .child(div().flex_1().truncate().child(left))
+            .child(div().flex_none().child(right))
+            .into_any_element()
+    }
+
     fn render_bar(&self, layout: &[(TileId, Rect)], w: f32, cx: &mut Context<Self>) -> AnyElement {
-        let pills = layout.iter().map(|(id, r)| {
-            let id = *id;
-            let focused = self.strip.focused() == Some(id);
-            let on_screen = r.x + r.w > 1.0 && r.x < w - 1.0 && (focused || !self.strip.zoomed());
-            let (icon, title) = self.title(id, cx);
-            div()
-                .id(("pill", id as usize))
-                .flex()
-                .flex_shrink(1.0)
-                .min_w(px(36.0))
-                .max_w(px(200.0))
-                .items_center()
-                .gap_2()
-                .px_3()
-                .h(px(24.0))
-                .rounded_full()
-                .overflow_hidden()
-                .map(|d| match (focused, on_screen) {
-                    (true, _) => d
-                        .bg(theme::c(theme::BLUE))
-                        .text_color(theme::c(theme::CRUST)),
-                    (_, true) => d
-                        .bg(theme::c(theme::SURFACE0))
-                        .text_color(theme::c(theme::TEXT)),
-                    _ => d.text_color(theme::c(theme::OVERLAY0)),
-                })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.strip.focus_id(id);
-                    this.sync(window, cx);
-                }))
-                .child(div().flex_none().child(icon))
-                .child(div().truncate().child(title))
-        });
+        let on_screen = |id: TileId| {
+            let r = layout.iter().find(|(i, _)| *i == id).map(|(_, r)| *r);
+            r.is_some_and(|r| r.x + r.w > 1.0 && r.x < w - 1.0) && !self.strip.zoomed()
+        };
+        // tiles empilhados dividem a mesma pílula
+        let columns: Vec<_> = self
+            .strip
+            .columns()
+            .map(|ids| {
+                let pills = ids
+                    .iter()
+                    .map(|id| self.render_pill(*id, cx))
+                    .collect::<Vec<_>>();
+                div()
+                    .flex()
+                    .flex_shrink(1.0)
+                    .min_w(px(36.0))
+                    .rounded_full()
+                    .overflow_hidden()
+                    .text_color(theme::c(theme::OVERLAY0))
+                    .when(on_screen(ids[0]), |d| {
+                        d.bg(theme::c(theme::SURFACE0))
+                            .text_color(theme::c(theme::TEXT))
+                    })
+                    .children(pills)
+            })
+            .collect();
         let status = match &self.notice {
             Some(text) => div().text_color(theme::c(theme::PEACH)).child(text.clone()),
             None if self.strip.zoomed() => {
                 div().text_color(theme::c(theme::PEACH)).child("tela cheia")
             }
             None => {
-                let key = if cfg!(target_os = "macos") {
-                    "⌘K"
-                } else {
-                    "Alt+K"
-                };
+                let key = config::key_name();
                 div()
                     .text_color(theme::c(theme::OVERLAY0))
-                    .child(format!("{key} atalhos"))
+                    .child(format!("{key}+K atalhos"))
             }
         };
         div()
@@ -666,18 +814,14 @@ impl Workspace {
                     .min_w_0()
                     .gap_1()
                     .overflow_hidden()
-                    .children(pills),
+                    .children(columns),
             )
             .child(status.flex_none().max_w(gpui::relative(0.5)).truncate())
             .into_any_element()
     }
 
     fn render_help(&self) -> AnyElement {
-        let m = if cfg!(target_os = "macos") {
-            "Cmd"
-        } else {
-            "Alt"
-        };
+        let m = config::key_name();
         let rows = [
             ("setas", "mudar de tile"),
             ("Shift setas", "mover o tile"),
@@ -689,6 +833,7 @@ impl Workspace {
             ("Shift Enter", "terminal embaixo"),
             ("Shift C", "Claude Code"),
             ("E", "explorador de arquivos"),
+            ("G", "Git"),
             ("S", "salvar"),
             ("Shift F", "buscar no arquivo"),
             ("Q", "sair"),
@@ -734,7 +879,10 @@ impl Workspace {
                             .pt_3()
                             .text_size(px(12.0))
                             .text_color(theme::c(theme::SUBTEXT))
-                            .child("No explorador: setas, Enter abre, . mostra ocultos. Esc fecha esta janela."),
+                            .child(
+                                "Explorador: Enter abre, a cria, r renomeia, d apaga, - sobe uma \
+                                 pasta, Shift C entra nela, . mostra ocultos. Esc fecha esta janela.",
+                            ),
                     ),
             )
             .into_any_element()
@@ -745,7 +893,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = window.viewport_size();
         let w = (f32::from(view.width) - 2.0 * PAD).max(1.0);
-        let h = (f32::from(view.height) - BAR - PAD).max(1.0);
+        let h = (f32::from(view.height) - BAR - FOOT).max(1.0);
         let (layout, moving) = self.animate(w, h);
         if moving {
             window.request_animation_frame();
@@ -759,6 +907,7 @@ impl Render for Workspace {
             .map(|(id, r)| self.render_tile(*id, *r, cx))
             .collect();
         let bar = self.render_bar(&layout, w, cx);
+        let foot = self.render_foot(cx);
 
         macro_rules! on {
             ($d:expr, $($action:ident => |$this:ident, $window:ident, $cx:ident| $body:expr),* $(,)?) => {
@@ -767,10 +916,10 @@ impl Render for Workspace {
         }
         let root = div()
             .size_full()
-            .key_context("Lide")
+            .key_context("Tpp")
             .flex()
             .flex_col()
-            .bg(theme::c(theme::BASE).opacity(theme::OPACITY))
+            .bg(theme::c(theme::BASE).opacity(config::get().opacidade))
             .font(theme::mono())
             .text_size(px(14.0))
             .text_color(theme::c(theme::TEXT));
@@ -783,8 +932,8 @@ impl Render for Workspace {
             MoveRight => |this, window, cx| { this.strip.move_tile(Dir::Right); this.sync(window, cx) },
             MoveUp => |this, window, cx| { this.strip.move_tile(Dir::Up); this.sync(window, cx) },
             MoveDown => |this, window, cx| { this.strip.move_tile(Dir::Down); this.sync(window, cx) },
-            Grow => |this, _w, cx| { this.strip.resize(STEP); this.snap = true; cx.notify() },
-            Shrink => |this, _w, cx| { this.strip.resize(-STEP); this.snap = true; cx.notify() },
+            Grow => |this, _w, cx| { this.strip.resize(config::get().passo); this.snap = true; cx.notify() },
+            Shrink => |this, _w, cx| { this.strip.resize(-config::get().passo); this.snap = true; cx.notify() },
             ResetSizes => |this, _w, cx| { this.strip.reset_sizes(); this.snap = true; cx.notify() },
             ToggleZoom => |this, _w, cx| { this.strip.toggle_zoom(); this.snap = true; cx.notify() },
             CloseTile => |this, window, cx| this.close_focused(window, cx),
@@ -792,17 +941,19 @@ impl Render for Workspace {
             StackTerminal => |this, window, cx| this.new_terminal(None, true, window, cx),
             OpenClaude => |this, window, cx| match this.claude {
                 Some(id) => { this.strip.focus_id(id); this.sync(window, cx) }
-                None => this.new_terminal(Some("claude"), false, window, cx),
+                None => this.new_terminal(Some(config::get().claude.as_str()), false, window, cx),
             },
             ToggleExplorer => |this, window, cx| this.toggle_explorer(window, cx),
+            ToggleGit => |this, window, cx| this.toggle_git(window, cx),
             Save => |this, window, cx| if let Some(id) = this.strip.focused() { this.save(id, false, window, cx) },
             ToggleHelp => |this, window, cx| this.toggle_help(window, cx),
             Quit => |this, window, cx| if this.should_close(window, cx) { window.remove_window() },
         )
         .child(bar)
         .child(
-            div().relative().flex_1().mx(px(PAD)).mb(px(PAD)).overflow_hidden().children(tiles),
+            div().relative().flex_1().mx(px(PAD)).overflow_hidden().children(tiles),
         )
+        .child(foot)
         .when(self.help, |d| d.child(self.render_help()))
     }
 }

@@ -6,6 +6,8 @@ use gpui::{App, Font, FontFeatures, Hsla, Pixels, px, rgb};
 use gpui_component::{Theme, ThemeConfig, ThemeMode};
 use std::rc::Rc;
 
+use crate::config;
+
 pub const BASE: u32 = 0x1e1e2e;
 pub const MANTLE: u32 = 0x181825;
 pub const CRUST: u32 = 0x11111b;
@@ -14,18 +16,22 @@ pub const SURFACE1: u32 = 0x45475a;
 pub const OVERLAY0: u32 = 0x6c7086;
 pub const SUBTEXT: u32 = 0xa6adc8;
 pub const TEXT: u32 = 0xcdd6f4;
+pub const RED: u32 = 0xf38ba8;
+pub const GREEN: u32 = 0xa6e3a1;
 pub const BLUE: u32 = 0x89b4fa;
 pub const MAUVE: u32 = 0xcba6f7;
 pub const PEACH: u32 = 0xfab387;
 pub const YELLOW: u32 = 0xf9e2af;
 pub const CURSOR: u32 = 0xf5e0dc;
 
-/// Quanto do fundo aparece por cima do desfoque (1.0 = opaco).
-pub const OPACITY: f32 = 0.88;
+pub fn font_size() -> Pixels {
+    px(config::get().tamanho_fonte)
+}
 
-pub const FONT: &str = "JetBrainsMono Nerd Font";
-pub const FONT_SIZE: Pixels = px(15.0);
-pub const LINE_HEIGHT: Pixels = px(23.0);
+/// Altura da linha do terminal, em pixel inteiro para não borrar.
+pub fn line_height() -> Pixels {
+    px((config::get().tamanho_fonte * 1.53).round())
+}
 
 const ANSI: [u32; 16] = [
     0x45475a, 0xf38ba8, 0xa6e3a1, 0xf9e2af, 0x89b4fa, 0xf5c2e7, 0x94e2d5, 0xbac2de, //
@@ -39,15 +45,16 @@ pub fn c(hex: u32) -> Hsla {
 pub fn mono() -> Font {
     Font {
         features: FontFeatures::disable_ligatures(),
-        ..gpui::font(FONT)
+        ..gpui::font(config::get().fonte.clone())
     }
 }
 
 pub fn init(cx: &mut App) {
-    let config: ThemeConfig =
+    let mut theme: ThemeConfig =
         serde_json::from_str(include_str!("theme.json")).expect("theme.json inválido");
-    let config = Rc::new(config);
-    Theme::global_mut(cx).dark_theme = config;
+    theme.mono_font_family = Some(config::get().fonte.clone().into());
+    theme.mono_font_size = Some(config::get().tamanho_fonte);
+    Theme::global_mut(cx).dark_theme = Rc::new(theme);
     Theme::change(ThemeMode::Dark, None, cx);
 }
 

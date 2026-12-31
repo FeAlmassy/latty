@@ -1,4 +1,4 @@
-//! Testes da Lide inteira: abrem a janela (sem mostrar), apertam as mesmas
+//! Testes do tpp inteiro: abrem a janela (sem mostrar), apertam as mesmas
 //! teclas que você aperta e conferem o resultado.
 
 use std::{
@@ -97,7 +97,7 @@ fn abre_arquivos_edita_e_salva(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn atalhos_da_lide_valem_dentro_do_editor(cx: &mut TestAppContext) {
+fn atalhos_globais_valem_dentro_do_editor(cx: &mut TestAppContext) {
     let dir = project();
     let (w, cx) = open(dir.path(), Start::File(dir.path().join("a.txt")), cx);
     cx.simulate_keystrokes("cmd-shift-left");
@@ -195,7 +195,104 @@ fn terminal_mostra_recebe_e_fecha(cx: &mut TestAppContext) {
     });
 }
 
-/// Os auxílios do zsh do usuário precisam funcionar dentro da Lide.
+#[gpui::test]
+fn explorador_cria_renomeia_e_navega(cx: &mut TestAppContext) {
+    let dir = project();
+    let (w, cx) = open(dir.path(), Start::Folder, cx);
+    // "." e "a" são atalhos na lista, mas texto dentro da pergunta
+    cx.simulate_keystrokes("a");
+    cx.simulate_input("nova/arara.txt");
+    cx.simulate_keystrokes("enter");
+    assert!(dir.path().join("nova/arara.txt").is_file());
+    assert!(summary(&w, cx).ends_with("[arara.txt]"));
+
+    // o arquivo aberto segue o nome novo, sem perder a edição
+    cx.simulate_input("oi");
+    cx.simulate_keystrokes("cmd-e r cmd-a");
+    cx.simulate_input("b.txt");
+    cx.simulate_keystrokes("enter cmd-right");
+    assert!(summary(&w, cx).ends_with("[b.txt \u{25cf}]"));
+    cx.simulate_keystrokes("cmd-s");
+    cx.run_until_parked();
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("nova/b.txt")).unwrap(),
+        "oi"
+    );
+    assert!(!dir.path().join("nova/arara.txt").exists());
+
+    // nome repetido: mostra o erro, não apaga nada, e Esc desiste
+    cx.simulate_keystrokes("cmd-e a");
+    cx.simulate_input("b.txt");
+    cx.simulate_keystrokes("enter escape");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("nova/b.txt")).unwrap(),
+        "oi"
+    );
+
+    // entrar na pasta e subir de volta
+    cx.simulate_keystrokes("left shift-c");
+    assert!(summary(&w, cx).starts_with("[nova]"));
+    cx.simulate_keystrokes("-");
+    let name = dir
+        .path()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    assert!(summary(&w, cx).starts_with(&format!("[{name}]")));
+
+    // apagar pergunta antes; cancelar não apaga
+    cx.simulate_keystrokes("d");
+    cx.simulate_prompt_answer("Cancelar");
+    cx.run_until_parked();
+    assert!(dir.path().join("nova").is_dir());
+}
+
+#[gpui::test]
+fn git_marca_e_faz_commit(cx: &mut TestAppContext) {
+    let dir = crate::git::tests::repo();
+    let root = dir.path();
+    let git = |args: &[&str]| crate::git::run(root, args).unwrap();
+    std::fs::write(root.join("a.txt"), "1\n2\n3\n4\n5\n6\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "inicio"]);
+    std::fs::write(root.join("a.txt"), "1\n2\n3\n4\nCINCO\n6\n").unwrap();
+    std::fs::write(root.join("b.txt"), "novo\n").unwrap();
+
+    let (w, cx) = open(root, Start::Folder, cx);
+    cx.simulate_keystrokes("cmd-g");
+    assert!(summary(&w, cx).ends_with("[git: main]"));
+
+    // sem nada marcado, não há commit
+    cx.simulate_keystrokes("c");
+    cx.run_until_parked();
+    assert_eq!(git(&["rev-list", "--count", "HEAD"]).trim(), "1");
+
+    // marca só o a.txt; o b.txt fica de fora
+    cx.simulate_keystrokes("space");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("c");
+    cx.simulate_input("troca o cinco p a b");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        git(&["log", "-1", "--format=%s"]).trim(),
+        "troca o cinco p a b"
+    );
+    assert_eq!(git(&["status", "--porcelain"]).trim(), "?? b.txt");
+
+    // Enter abre o arquivo na linha que mudou
+    std::fs::write(root.join("a.txt"), "1\n2\n3\n4\nCINCO\nSEIS\n").unwrap();
+    cx.simulate_keystrokes("cmd-g cmd-g");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    assert!(summary(&w, cx).contains("[a.txt]"));
+    let e = w.read_with(cx, |w, _| w.focused_editor().unwrap());
+    let place = e.read_with(cx, |e, cx| e.place(cx));
+    assert!(place.starts_with("text  6:1"), "{place}");
+}
+
+/// Os auxílios do zsh do usuário precisam funcionar dentro do tpp.
 /// Só digita e aperta Tab, nunca Enter, para não sujar o histórico.
 #[gpui::test]
 fn auxilios_do_zsh(cx: &mut TestAppContext) {
@@ -225,7 +322,7 @@ fn auxilios_do_zsh(cx: &mut TestAppContext) {
     });
 }
 
-/// Gera fotos da Lide em target/fotos, para conferir o visual sem abrir nada:
+/// Gera fotos do tpp em target/fotos, para conferir o visual sem abrir nada:
 /// `cargo test foto -- --ignored`
 #[cfg(target_os = "macos")]
 #[test]
@@ -277,4 +374,7 @@ fn foto() {
     shot("4-menu-fechado", "escape");
     shot("4-erro", "ctrl-u c o m a n d o e r r a d o space \" o i \"");
     shot("5-ajuda", "cmd-shift-enter cmd-k");
+    shot("6-git", "escape cmd-g");
+    shot("7-explorador", "cmd-e");
+    shot("8-novo", "a");
 }

@@ -55,7 +55,7 @@ impl GridSize {
             num_lines: self.rows as u16,
             num_cols: self.cols as u16,
             cell_width: f32::from(self.cell_w).round() as u16,
-            cell_height: f32::from(theme::LINE_HEIGHT) as u16,
+            cell_height: f32::from(theme::line_height()) as u16,
         }
     }
 }
@@ -121,7 +121,7 @@ pub fn spawn(command: Option<&str>, cwd: PathBuf) -> std::io::Result<Session> {
         [
             ("TERM", "xterm-256color"),
             ("COLORTERM", "truecolor"),
-            ("TERM_PROGRAM", "lide"),
+            ("TERM_PROGRAM", "tpp"),
             ("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION")),
         ]
         .map(|(k, v)| (k.to_string(), v.to_string())),
@@ -292,7 +292,7 @@ impl Terminal {
     /// Célula embaixo do mouse: coluna, linha da tela e lado da célula.
     fn cell_at(&self, p: Point<Pixels>) -> (usize, usize, Side) {
         let x = ((p.x - self.origin.x) / self.size.cell_w).max(0.0);
-        let y = ((p.y - self.origin.y) / theme::LINE_HEIGHT).max(0.0);
+        let y = ((p.y - self.origin.y) / theme::line_height()).max(0.0);
         let side = if x.fract() < 0.5 {
             Side::Left
         } else {
@@ -340,7 +340,7 @@ impl Terminal {
     fn scroll(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.scroll_rest += match e.delta {
             ScrollDelta::Lines(l) => l.y * 3.0,
-            ScrollDelta::Pixels(p) => p.y / theme::LINE_HEIGHT,
+            ScrollDelta::Pixels(p) => p.y / theme::line_height(),
         };
         let lines = self.scroll_rest.trunc() as i32;
         if lines == 0 {
@@ -493,11 +493,11 @@ impl EntityInputHandler for Terminal {
         let p = self.term.lock().grid().cursor.point;
         let at = point(
             self.size.cell_w * p.column.0 as f32,
-            theme::LINE_HEIGHT * p.line.0.max(0) as f32,
+            theme::line_height() * p.line.0.max(0) as f32,
         );
         Some(Bounds::new(
             bounds.origin + at,
-            size(self.size.cell_w, theme::LINE_HEIGHT),
+            size(self.size.cell_w, theme::line_height()),
         ))
     }
 
@@ -570,11 +570,11 @@ impl Element for Screen {
         let text_system = window.text_system().clone();
         let font_id = text_system.resolve_font(&theme::mono());
         let cell_w = text_system
-            .ch_advance(font_id, theme::FONT_SIZE)
+            .ch_advance(font_id, theme::font_size())
             .unwrap_or(px(9.0));
         let grid = GridSize {
             cols: ((bounds.size.width / cell_w) as usize).max(2),
-            rows: ((bounds.size.height / theme::LINE_HEIGHT) as usize).max(1),
+            rows: ((bounds.size.height / theme::line_height()) as usize).max(1),
             cell_w,
         };
         self.0.update(cx, |t, _| {
@@ -618,7 +618,7 @@ impl Element for Screen {
                 };
             // largura fixa por célula, menos em caracteres largos e compostos
             let force = (run.cells == run.text.chars().count()).then_some(cell_w);
-            let line = text_system.shape_line(run.text.into(), theme::FONT_SIZE, &[style], force);
+            let line = text_system.shape_line(run.text.into(), theme::font_size(), &[style], force);
             frame.lines.push((run.row, run.col, line));
         }
         frame
@@ -640,7 +640,7 @@ impl Element for Screen {
         };
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.0.clone()), cx);
 
-        let (cw, lh) = (frame.cell_w, theme::LINE_HEIGHT);
+        let (cw, lh) = (frame.cell_w, theme::line_height());
         let cell = |row: usize, col: usize, cells: usize| {
             Bounds::new(
                 bounds.origin + point(cw * col as f32, lh * row as f32),
@@ -700,7 +700,7 @@ impl Element for Screen {
                 };
                 let line = window.text_system().shape_line(
                     composing.into(),
-                    theme::FONT_SIZE,
+                    theme::font_size(),
                     &[run],
                     None,
                 );

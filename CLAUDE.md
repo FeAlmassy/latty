@@ -1,6 +1,7 @@
-# Lide (app em Rust)
+# tpp (terminal plus plus)
 
-Terminal + IDE em tiles, para Mac e Linux. Quem usa não programa: o Claude
+Terminal + IDE + Git em tiles, para Mac e Linux, em Rust. **tpp** é o app; **Lide** é a
+parte de IDE dentro dele (editor e explorador). A Lide antiga, em Neovim, fica em `~/lide`. Quem usa não programa: o Claude
 escreve todo o código. Fale em português simples, sem jargão.
 
 ## Antes de começar
@@ -11,7 +12,7 @@ escreve todo o código. Fale em português simples, sem jargão.
 - `cargo test`: tudo, em menos de 1 s depois de compilado
 - `cargo test foto -- --ignored`: gera imagens em `target/fotos/`. Mexeu no visual, olhe as fotos.
 - `cargo clippy --all-targets` e `cargo fmt` antes de commitar
-- `cargo build --release`: é o que o comando `lide-app` abre
+- `cargo build --release`: é o que o comando `tpp` abre
 
 ## Ao terminar uma mudança
 1. Testes passando.

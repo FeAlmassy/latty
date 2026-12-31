@@ -4,7 +4,6 @@
 pub type TileId = u64;
 
 pub const GAP: f32 = 8.0;
-pub const STEP: f32 = 0.05;
 const MIN_WIDTH: f32 = 180.0;
 const MIN_FRAC: f32 = 0.08;
 
@@ -73,6 +72,11 @@ impl Strip {
     /// Todos os tiles, da esquerda para a direita e de cima para baixo.
     pub fn ids(&self) -> impl Iterator<Item = TileId> + '_ {
         self.cols.iter().flat_map(|c| c.tiles.iter().copied())
+    }
+
+    /// Os tiles de cada coluna, da esquerda para a direita.
+    pub fn columns(&self) -> impl Iterator<Item = &[TileId]> {
+        self.cols.iter().map(|c| c.tiles.as_slice())
     }
 
     pub fn focused(&self) -> Option<TileId> {
@@ -297,6 +301,7 @@ impl Strip {
 mod tests {
     use super::*;
 
+    const STEP: f32 = 0.05;
     const W: f32 = 1400.0;
     const H: f32 = 800.0;
 

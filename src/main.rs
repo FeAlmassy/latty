@@ -1,7 +1,11 @@
-//! Lide: terminal e IDE em tiles, tudo no teclado. Leia docs/ARQUITETURA.md.
+//! tpp (terminal plus plus): terminal, IDE (a Lide) e Git em tiles, tudo no teclado. Leia docs/ARQUITETURA.md.
 
+mod ask;
+mod config;
 mod editor;
 mod explorer;
+mod git;
+mod git_view;
 mod keys;
 mod strip;
 mod terminal;
@@ -21,9 +25,9 @@ use gpui_component::Root;
 use workspace::{Start, Workspace};
 
 const HELP: &str = "\
-lide                abre com um terminal na pasta atual
-lide <pasta>        abre a pasta no explorador
-lide <arquivo>      abre o arquivo no editor";
+tpp                abre com um terminal na pasta atual
+tpp <pasta>        abre a pasta no explorador
+tpp <arquivo>      abre o arquivo no editor";
 
 /// Pasta do projeto e o que mostrar, a partir do que foi digitado.
 fn parse(arg: Option<PathBuf>, cwd: PathBuf, home: PathBuf) -> (PathBuf, Start) {
@@ -79,13 +83,13 @@ fn main() {
                 cx,
             ))),
             titlebar: Some(TitlebarOptions {
-                title: Some("Lide".into()),
+                title: Some("tpp".into()),
                 appears_transparent: true,
                 traffic_light_position: Some(point(px(14.0), px(13.0))),
             }),
             window_background: WindowBackgroundAppearance::Blurred,
             window_min_size: Some(size(px(480.0), px(320.0))),
-            app_id: Some("lide".into()),
+            app_id: Some("tpp".into()),
             ..Default::default()
         };
         cx.open_window(options, |window, cx| {

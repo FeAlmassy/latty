@@ -1,22 +1,23 @@
-# LIDE (app próprio)
+# tpp (terminal plus plus)
 
-**L**azy **IDE**: terminal e IDE na mesma janela, em tiles, tudo no teclado.
-Feita em Rust, para Mac e Linux.
+Terminal, IDE e Git na mesma janela, em tiles, tudo no teclado.
+Feito em Rust, para Mac e Linux. O nome é provisório.
 
-É a sucessora da [Lide em Neovim](https://github.com/FeAlmassy/lide) (`~/lide`),
-que continua funcionando até esta ficar melhor.
+- **tpp** é o app inteiro.
+- **Lide** (Lazy IDE) é a parte de IDE dentro dele: editor e explorador. Ela nasceu
+  como um projeto em Neovim (`~/lide`), que continua funcionando com o comando `lide`.
 
-> Status: **v0.1.0, primeiro protótipo** (31/12/2026). Usada só no Mac até agora.
+> Status: **v0.2.0, protótipo** (31/12/2026). Usado só no Mac até agora.
 
 ## Como abrir
 
 ```sh
-lide-app                 # terminal na pasta atual
-lide-app ~/meu-projeto   # abre a pasta no explorador
-lide-app arquivo.txt     # abre o arquivo no editor
+tpp                 # terminal na pasta atual
+tpp ~/meu-projeto   # abre a pasta no explorador
+tpp arquivo.txt     # abre o arquivo no editor
 ```
 
-Depois de mudar o código: `cd ~/lide-app && cargo build --release`.
+Depois de mudar o código: `cd ~/tpp && cargo build --release`.
 
 ## Atalhos
 
@@ -32,6 +33,7 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + Enter` / `Cmd + Shift + Enter` | terminal ao lado / embaixo |
 | `Cmd + Shift + C` | Claude Code (abre ou foca) |
 | `Cmd + E` | explorador (mostra, foca, esconde) |
+| `Cmd + G` | Git (mostra, foca, esconde) |
 | `Cmd + S` | salvar |
 | `Cmd + Shift + F` | buscar no arquivo |
 | `Cmd + K` | todos os atalhos |
@@ -40,10 +42,21 @@ No Linux, troque `Cmd` por `Alt`.
 **Editor:** sem modos, é só digitar. `Cmd+Z` desfaz, `Cmd+C/X/V`, `Shift+setas`
 seleciona, `Alt+setas` anda por palavra, `Ctrl+A` / `Ctrl+E` vão ao começo / fim da linha.
 
-**Explorador:** setas, `Enter` abre, `←` fecha a pasta, `.` mostra ocultos.
+**Explorador:** setas, `Enter` abre, `←` fecha a pasta, `a` cria (termine com `/` para
+pasta), `r` renomeia, `d` manda para a Lixeira, `-` sobe uma pasta, `Shift+C` entra na
+pasta, `.` mostra ocultos.
+
+**Git:** `espaço` marca o arquivo para o commit, `a` marca tudo, `c` faz o commit, `p` envia,
+`b` baixa, `Enter` abre o arquivo na linha que mudou, `Shift+↑↓` rola as mudanças.
+Verde = marcado, vermelho = ainda não.
 
 **Terminal:** é o seu zsh de sempre, com tudo do `~/.zshrc` (menu no Tab, sugestões,
 cores, starship). `Shift+PageUp/PageDown` rola, `Cmd+C/V` copia e cola.
+
+## Preferências
+
+Fonte, tecla principal, transparência, larguras e animação: copie o
+`config.exemplo.toml` para `~/.config/tpp/config.toml` e mude o que quiser.
 
 ## Documentos
 

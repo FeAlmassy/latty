@@ -3435,20 +3435,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lide"
-version = "0.1.0"
-dependencies = [
- "alacritty_terminal",
- "futures",
- "gpui",
- "gpui-component",
- "gpui_platform",
- "gpui_platform_apple",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
 name = "linebender_resource_handle"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6285,6 +6271,22 @@ name = "toml_writer"
 version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
+
+[[package]]
+name = "tpp"
+version = "0.2.0"
+dependencies = [
+ "alacritty_terminal",
+ "futures",
+ "gpui",
+ "gpui-component",
+ "gpui_platform",
+ "gpui_platform_apple",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+]
 
 [[package]]
 name = "tracing"

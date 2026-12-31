@@ -1,0 +1,14 @@
+# Preferências do tpp. Copie para ~/.config/tpp/config.toml, tire o "# " da
+# linha que quiser mudar e abra o tpp de novo.
+
+# tecla = "cmd"
+# fonte = "JetBrainsMono Nerd Font"
+# tamanho_fonte = 15.0
+# opacidade = 0.88
+# animacao_ms = 180
+# passo = 0.05
+# largura_explorador = 0.18
+# largura_editor = 0.5
+# largura_terminal = 0.32
+# largura_git = 0.6
+# claude = "claude"
