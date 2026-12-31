@@ -7,12 +7,14 @@ use std::{
 };
 
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window, div, prelude::*, px,
+    App, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton,
+    MouseDownEvent, Window, div, prelude::*, px,
 };
 use gpui_component::{
     RopeExt,
     input::{Editor, EditorState, InputEvent, Position, TabSize},
 };
+use tpp_base::config;
 
 /// Avisa que o título mudou (salvou, editou ou o arquivo mudou no disco).
 pub struct Changed;
@@ -26,6 +28,8 @@ pub struct FileEditor {
     saved: String,
     crlf: bool,
     dirty: bool,
+    /// O botão do mouse desceu aqui e ainda não subiu.
+    selecting: bool,
     /// O arquivo mudou no disco enquanto havia edição não salva.
     conflict: bool,
     mtime: Option<SystemTime>,
@@ -158,6 +162,7 @@ impl FileEditor {
                 saved,
                 crlf,
                 dirty: false,
+                selecting: false,
                 conflict: false,
             }
         }))
@@ -209,6 +214,17 @@ impl FileEditor {
             at.line + 1,
             at.character + 1
         )
+    }
+
+    /// Soltou o botão do mouse: copia o que ficou selecionado.
+    fn copy_selection(&mut self, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.selecting) || config::get().copiar_ao_selecionar != "tudo" {
+            return;
+        }
+        let text = self.state.read(cx).selected_value();
+        if !text.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+        }
     }
 
     fn update_dirty(&mut self, cx: &mut Context<Self>) {
@@ -290,14 +306,24 @@ impl Focusable for FileEditor {
 }
 
 impl Render for FileEditor {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(
-            Editor::new(&self.state)
-                .appearance(false)
-                .bordered(false)
-                .p(px(0.0))
-                .h(gpui::relative(1.0)),
-        )
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
+                this.selecting = e.button == MouseButton::Left;
+            }))
+            .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.copy_selection(cx)))
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.copy_selection(cx)),
+            )
+            .child(
+                Editor::new(&self.state)
+                    .appearance(false)
+                    .bordered(false)
+                    .p(px(0.0))
+                    .h(gpui::relative(1.0)),
+            )
     }
 }
 

@@ -5,6 +5,21 @@ pub mod explorer;
 pub mod files;
 
 use gpui::{App, KeyBinding};
+use tpp_base::Tip;
+
+/// Os principais atalhos do explorador.
+pub fn explorer_tips() -> Vec<Tip> {
+    vec![
+        Tip::run("Enter", "abrir", explorer::Open),
+        Tip::run("a", "criar", explorer::Create),
+        Tip::run("r", "renomear", explorer::Rename),
+        Tip::run("d", "mandar para a Lixeira", explorer::Delete),
+        Tip::run("-", "subir uma pasta", explorer::GoUp),
+        Tip::run("Shift C", "entrar na pasta", explorer::Enter),
+        Tip::run(".", "mostrar ocultos", explorer::ToggleHidden),
+        Tip::run("←", "fechar a pasta", explorer::Collapse),
+    ]
+}
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
