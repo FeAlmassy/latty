@@ -2,6 +2,8 @@
 
 mod ansi;
 mod keys;
+#[cfg(target_os = "macos")]
+mod mac;
 mod menu;
 mod strip;
 mod terminal;
@@ -71,6 +73,9 @@ fn main() {
     let cwd = std::env::current_dir().unwrap_or_else(|_| home.clone());
     let (root, start) = parse(arg, cwd, home);
 
+    #[cfg(target_os = "macos")]
+    mac::install();
+
     gpui_platform::application().run(move |cx| {
         init(cx);
         cx.on_window_closed(|cx, _| {
@@ -98,6 +103,24 @@ fn main() {
         cx.open_window(options, |window, cx| {
             let workspace = cx.new(|cx| Workspace::new(root, start, window, cx));
             let weak = workspace.downgrade();
+            #[cfg(target_os = "macos")]
+            {
+                let (weak, window, cx) = (weak.clone(), window.window_handle(), cx.to_async());
+                mac::on_quit(move || {
+                    let mut cx = cx.clone();
+                    let ask = window.update(&mut cx, |_, window, cx| {
+                        let ok = weak.update(cx, |w, cx| w.should_close(window, cx));
+                        if matches!(ok, Ok(false)) {
+                            // a pergunta precisa aparecer na frente
+                            cx.activate(true);
+                            window.activate_window();
+                        }
+                        ok.unwrap_or(true)
+                    });
+                    // janela já fechada: não há o que perguntar
+                    ask.unwrap_or(true)
+                });
+            }
             window.on_window_should_close(cx, move |window, cx| {
                 weak.update(cx, |w, cx| w.should_close(window, cx))
                     .unwrap_or(true)

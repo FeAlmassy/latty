@@ -18,7 +18,8 @@ escreve todo o código. Fale em português simples, sem jargão.
 - `cargo test --workspace`: as três partes, em menos de 1 s depois de compilado
 - `cargo test -p tpp foto -- --ignored`: gera imagens em `target/fotos/`. Mexeu no visual, olhe as fotos.
 - `cargo clippy --workspace --all-targets`, e `cargo fmt` em cada uma das três pastas, antes de commitar
-- `cargo build --release`: é o que o comando `tpp` abre
+- `bin/instalar`: compila e põe o `tpp.app` em `~/Applications`, que é o que o Dock e o comando `tpp`
+  abrem. **Só `cargo build --release` não atualiza o app do usuário.**
 
 ## Ao terminar uma mudança
 1. Testes passando.

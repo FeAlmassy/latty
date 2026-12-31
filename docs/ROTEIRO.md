@@ -31,15 +31,17 @@
 ## Feito na v0.6.0
 - [x] Buscar texto no projeto inteiro
 
+## Feito na v0.7.0
+- [x] `tpp.app` com ícone
+
 ## Próximo
 - [ ] Usar no dia a dia e corrigir o que incomodar
 - [ ] Git, parte 4: tela para resolver conflitos, stash
 
 ## Depois
-- [ ] `tpp.app` com ícone
 - [ ] Auxílios do terminal embutidos, para funcionar em computador sem os plugins
       (hoje vêm do `~/.zshrc`)
-- [ ] Testar no Linux
+- [ ] Testar no Linux, com atalho no menu de programas
 - [ ] Autocomplete e erros no editor (LSP)
 - [ ] Lembrar a sessão, workspaces, layouts prontos
 - [ ] Cores nas preferências

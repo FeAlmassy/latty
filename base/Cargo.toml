@@ -1,6 +1,6 @@
 [package]
 name = "tpp-base"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 description = "O que o tpp, a Lide e o lagit dividem: cores, preferências, perguntas e listas de busca"
 publish = false

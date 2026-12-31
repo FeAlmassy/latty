@@ -6295,7 +6295,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tpp"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "alacritty_terminal",
  "futures",
@@ -6306,13 +6306,14 @@ dependencies = [
  "lagit",
  "libc",
  "lide",
+ "objc2 0.6.5",
  "tempfile",
  "tpp-base",
 ]
 
 [[package]]
 name = "tpp-base"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gpui",
  "gpui-component",

@@ -14,7 +14,7 @@ tempfile = "3"
 
 [package]
 name = "tpp"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 description = "tpp (terminal plus plus): terminal, IDE (Lide) e Git (lagit) em tiles, no teclado"
 publish = false
@@ -47,6 +47,10 @@ debug = "line-tables-only"
 [profile.release]
 lto = "thin"
 strip = true
+
+# a mesma versão que o gpui usa
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 gpui_platform_apple = "0.3.0"

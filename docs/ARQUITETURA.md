@@ -69,7 +69,15 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
   plano, um por vez, e nunca pedem senha (falham com erro). `--no-optional-locks` evita
   atrapalhar o Claude usando o git ao mesmo tempo.
 
+## O app do Mac
+- `bin/instalar` monta o `tpp.app` com `assets/Info.plist` e `assets/tpp.icns`. O ícone é desenhado
+  por `assets/icone.swift`; mudou o desenho, gere o `.icns` de novo (`sips` e `iconutil`).
+- `src/mac.rs` faz o "Encerrar" do Dock perguntar sobre arquivos não salvos.
+- Aberto pelo Dock não há `LANG` nem o PATH do usuário: o terminal define o idioma, e o PATH vem do
+  shell (`-l -i`). O lagit roda fora do shell, só com o PATH básico do Mac.
+
 ## Armadilhas
+- **`mac.rs` depende do nome de uma classe interna do gpui.** Se mudar numa atualização, um teste falha.
 - **`on_mouse_move` só vale com o mouse em cima do elemento.** Para arrastar para fora, registre
   com `window.on_mouse_event` no `paint` (veja o terminal).
 - **`cfg!(test)` só vale na parte que está sendo testada:** a `base` não sabe que o tpp está em teste.

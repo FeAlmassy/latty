@@ -13,9 +13,11 @@ São três partes, cada uma no seu repositório:
 
 As três pastas precisam ficar lado a lado: o tpp usa as outras duas para compilar.
 
-> Status: **v0.6.0, protótipo** (31/12/2026). Usado só no Mac até agora.
+> Status: **v0.7.0, protótipo** (31/12/2026). Usado só no Mac até agora.
 
 ## Como abrir
+
+No Mac, pelo Spotlight (`Cmd + espaço`, escreva `tpp`), pelo Launchpad ou pelo Dock. Ou num terminal:
 
 ```sh
 tpp                 # terminal na pasta atual, com o menu iniciar por cima
@@ -23,7 +25,8 @@ tpp ~/meu-projeto   # abre a pasta no explorador
 tpp arquivo.txt     # abre o arquivo no editor
 ```
 
-Depois de mudar o código: `cd ~/tpp && cargo build --release`.
+Para instalar, ou depois de mudar o código: `~/tpp/bin/instalar`. Ele compila e põe o `tpp.app` em
+`~/Applications`; o comando `tpp` abre esse mesmo app.
 
 ## Atalhos
 

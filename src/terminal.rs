@@ -188,6 +188,18 @@ pub fn spawn(command: Option<&str>, cwd: PathBuf) -> std::io::Result<Session> {
         ]
         .map(|(k, v)| (k.to_string(), v.to_string())),
     );
+    // aberto pelo Dock não há idioma definido, e os acentos sairiam errados
+    if ["LANG", "LC_ALL", "LC_CTYPE"]
+        .iter()
+        .all(|k| std::env::var_os(k).is_none_or(|v| v.is_empty()))
+    {
+        let lang = if cfg!(target_os = "macos") {
+            "en_US.UTF-8"
+        } else {
+            "C.UTF-8"
+        };
+        env.insert("LANG".into(), lang.into());
+    }
     if config::get().prompt_minimo
         && let Some(path) = prompt_file()
     {
@@ -1048,4 +1060,25 @@ fn paint_box(b: Bounds<Pixels>, c: char, color: Hsla, window: &mut Window) {
             BorderStyle::Solid,
         ));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_sempre_tem_idioma() {
+        // para valer pelo Dock, rode também com `env -u LANG`
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("lang");
+        let cmd = format!("sh -c 'printenv LANG LC_ALL LC_CTYPE > {}'", out.display());
+        let _session = spawn(Some(&cmd), dir.path().into()).unwrap();
+        for _ in 0..200 {
+            if std::fs::read_to_string(&out).is_ok_and(|s| s.contains("UTF-8")) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("sem idioma: {:?}", std::fs::read_to_string(&out));
+    }
 }
