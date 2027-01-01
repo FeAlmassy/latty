@@ -144,7 +144,8 @@ arquivo aberto.
 **Telas de início:** o latty abre com o nome em letras grandes e o que dá para fazer: a letra da linha escolhe, as setas e
 o `Enter` também, `u` começa o tutorial, `,` leva às preferências e `Esc` vai direto ao terminal. Ao abrir uma pasta, a lacode se apresenta
 ao lado do explorador até você abrir um arquivo ou outro tile. O lagit se apresenta na primeira vez que abre em cada janela, e sai
-na primeira tecla, que já faz o que sempre faz. A lanotes faz o mesmo. Para desligar todas: "Telas de início ao abrir", no menu iniciar.
+na primeira tecla, que já faz o que sempre faz. A lanotes faz o mesmo. Nas telas de início e no menu iniciar, cada parte
+aparece pelo nome: `e` lacode (abre o explorador), `g` lagit e `n` lanotes. Para desligar todas: "Telas de início ao abrir", no menu iniciar.
 
 **Tutorial:** letra `u` na tela de início ou no menu iniciar, ou "Tutorial" em todos os comandos. Um cartão embaixo dos
 tiles pede um atalho por vez, e avança quando você o usa na janela de verdade: abrir, trocar de tile, mover, empilhar,

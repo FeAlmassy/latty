@@ -412,9 +412,9 @@ fn home_rows(session: bool) -> Vec<Row> {
         session.then(|| Row::new("r", "\u{f1da}", "Continuar de onde parei", RestoreSession));
     let rest = [
         Row::new("t", "\u{f120}", "Terminal", FocusTerminal),
-        Row::new("e", "\u{f07b}", "Explorador", ShowExplorer),
-        Row::new("g", "\u{e702}", "Git", ShowGit),
-        Row::new("n", "\u{f249}", "Notas", ShowNotes),
+        Row::new("e", "\u{f07b}", "lacode", ShowExplorer),
+        Row::new("g", "\u{e702}", "lagit", ShowGit),
+        Row::new("n", "\u{f249}", "lanotes", ShowNotes),
         Row::new("c", "\u{f06a9}", "Claude Code", OpenClaude),
         Row::new("u", "\u{f19d}", "Tutorial", Learn).apart(),
         Row::new("p", "\u{f0e7}", "Todos os comandos", Palette),
@@ -434,7 +434,7 @@ fn lacode_rows() -> Vec<Row> {
         Row::new(key("P"), "\u{f002}", "Buscar arquivo", FindFile),
         Row::new(key("T"), "\u{f0f6}", "Buscar texto no projeto", FindText),
         Row::new(key("Enter"), "\u{f120}", "Terminal", NewTerminal),
-        Row::new(key("G"), "\u{e702}", "Git", ShowGit),
+        Row::new(key("G"), "\u{e702}", "lagit", ShowGit),
         Row::new(key("Shift C"), "\u{f06a9}", "Claude Code", OpenClaude),
         Row::new(key("K"), "\u{f11c}", "Menu de atalhos", ToggleHelp),
     ]
