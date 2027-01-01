@@ -36,6 +36,7 @@ use latty_base::{
 };
 
 use crate::{
+    links,
     menu::{Menu, MenuEvent},
     session::{self, Saved, Session, SessionFile},
     shortcuts::{self, Keys, Page},
@@ -388,6 +389,8 @@ pub struct Workspace {
     trail: Vec<Jump>,
     /// O Shift está segurado: no editor, as letras andam.
     shift: bool,
+    /// A tecla de abrir links está segurada.
+    links: bool,
     overlay: Overlay,
     notice: Option<SharedString>,
     notice_n: usize,
@@ -419,6 +422,7 @@ impl Workspace {
             runner: None,
             trail: Vec::new(),
             shift: false,
+            links: false,
             overlay: Overlay::None,
             notice: None,
             notice_n: 0,
@@ -2268,6 +2272,12 @@ impl Render for Workspace {
             .size_full()
             .key_context("Latty")
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, cx| {
+                // o link embaixo do mouse aparece e some com a tecla, em qualquer terminal
+                let links = links::key_held(&e.modifiers);
+                if this.links != links {
+                    this.links = links;
+                    cx.notify();
+                }
                 let on = walk::on(&e.modifiers).is_some();
                 if this.shift != on {
                     this.shift = on;

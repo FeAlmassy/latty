@@ -2,6 +2,7 @@
 
 mod ansi;
 mod keys;
+mod links;
 #[cfg(target_os = "macos")]
 mod mac;
 mod menu;

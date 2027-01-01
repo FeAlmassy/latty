@@ -3,6 +3,16 @@
 use gpui_component::input;
 use latty_base::{Act, Tip, config};
 
+/// Vale em todo terminal, inclusive no do Claude.
+fn open_link() -> Tip {
+    let key = match config::get().tecla.as_str() {
+        "cmd" => "Cmd clique",
+        "ctrl" => "Ctrl clique",
+        _ => "Alt clique",
+    };
+    Tip::show(key, "abrir o link")
+}
+
 /// Comandos do terminal. Escolher um só escreve; quem aperta Enter é a pessoa.
 pub fn terminal() -> Vec<Tip> {
     let cmd = |key: &'static str, what, text| Tip {
@@ -27,6 +37,7 @@ pub fn terminal() -> Vec<Tip> {
         Tip::show("↑", "comando anterior"),
         Tip::show("Ctrl R", "buscar no histórico"),
         Tip::show("Ctrl C", "parar o programa"),
+        open_link(),
     ]
 }
 
@@ -39,6 +50,7 @@ pub fn claude() -> Vec<Tip> {
     vec![
         Tip::show("Shift Enter", "pular linha"),
         Tip::show("Esc", "interromper"),
+        open_link(),
         cmd("/clear", "conversa nova"),
         cmd("/resume", "voltar a uma conversa"),
         cmd("/usage", "quanto já usei"),
@@ -56,6 +68,7 @@ pub fn gemini() -> Vec<Tip> {
     vec![
         Tip::show("Shift Enter", "pular linha"),
         Tip::show("Esc", "interromper"),
+        open_link(),
         cmd("/clear", "conversa nova"),
         cmd("/resume", "voltar a uma conversa"),
         cmd("/usage", "quanto já usei"),

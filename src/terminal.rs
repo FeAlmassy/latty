@@ -15,18 +15,21 @@ use alacritty_terminal::{
 };
 use futures::{StreamExt, channel::mpsc};
 use gpui::{
-    App, BorderStyle, Bounds, ClipboardItem, ContentMask, Context, DispatchPhase, Element,
-    ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle,
-    Focusable, FontStyle, FontWeight, GlobalElementId, Hsla, InspectorElementId, KeyDownEvent,
-    LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    ScrollDelta, ScrollEvent, ShapedLine, SharedString, StrikethroughStyle, Style, TextAlign,
-    TextRun, UTF16Selection, UnderlineStyle, Window, div, fill, point, prelude::*, px, quad,
-    relative, size,
+    App, BorderStyle, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, DispatchPhase,
+    Element, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle,
+    Focusable, FontStyle, FontWeight, GlobalElementId, Hitbox, HitboxBehavior, Hsla,
+    InspectorElementId, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, ShapedLine, SharedString,
+    StrikethroughStyle, Style, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, div,
+    fill, point, prelude::*, px, quad, relative, size,
 };
 
 use latty_base::{config, theme};
 
-use crate::{ansi, keys};
+use crate::{
+    ansi, keys,
+    links::{self, Link},
+};
 
 gpui::actions!(terminal, [Copy, Paste, PageUp, PageDown]);
 
@@ -86,6 +89,10 @@ pub struct Terminal {
     composing: String,
     /// O botão do mouse desceu aqui e ainda não subiu.
     selecting: bool,
+    /// Onde o mouse está, se estiver em cima deste terminal.
+    mouse: Option<Point<Pixels>>,
+    /// O link em que o botão desceu. Abre se subir no mesmo.
+    pressed: Option<Link>,
     /// Processo do shell, para saber em que pasta ele está.
     pid: u32,
     scroll_rest: f32,
@@ -264,6 +271,8 @@ impl Terminal {
             title: title.into(),
             composing: String::new(),
             selecting: false,
+            mouse: None,
+            pressed: None,
             pid,
             scroll_rest: 0.0,
             used: false,
@@ -411,7 +420,32 @@ impl Terminal {
         )
     }
 
+    /// O link embaixo do mouse, se houver.
+    fn link_at(&self, p: Point<Pixels>) -> Option<Link> {
+        let grid = size(
+            self.size.cell_w * self.size.cols as f32,
+            theme::line_height() * self.size.rows as f32,
+        );
+        if !Bounds::new(self.origin, grid).contains(&p) {
+            return None;
+        }
+        let (col, row, _) = self.cell_at(p);
+        let term = self.term.lock();
+        let at = viewport_to_point(
+            term.grid().display_offset(),
+            GridPoint::new(row, Column(col)),
+        );
+        links::link_at(&term, at)
+    }
+
     fn mouse_down(&mut self, e: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.pressed = None;
+        if links::key_held(&e.modifiers) {
+            self.pressed = self.link_at(e.position);
+            if self.pressed.is_some() {
+                return;
+            }
+        }
         self.selecting = true;
         let (col, row, side) = self.cell_at(e.position);
         let kind = match e.click_count {
@@ -429,13 +463,25 @@ impl Terminal {
     }
 
     /// Soltou o botão, dentro ou fora do tile: o que ficou selecionado é copiado.
-    fn mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn mouse_up(&mut self, e: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(link) = self.pressed.take() {
+            if self.link_at(e.position).is_some_and(|l| l.url == link.url) {
+                cx.open_url(&link.url);
+            }
+            return;
+        }
         if std::mem::take(&mut self.selecting) && config::get().copiar_ao_selecionar != "nao" {
             self.copy_selection(cx);
         }
     }
 
-    fn mouse_move(&mut self, e: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn mouse_move(&mut self, e: &MouseMoveEvent, over: bool, cx: &mut Context<Self>) {
+        let was = self.mouse;
+        self.mouse = over.then_some(e.position);
+        // o sublinhado do link acompanha o mouse
+        if was != self.mouse && links::key_held(&e.modifiers) {
+            cx.notify();
+        }
         if !self.selecting || e.pressed_button != Some(MouseButton::Left) {
             return;
         }
@@ -644,6 +690,9 @@ struct Frame {
     boxes: Vec<(usize, usize, char, Hsla)>,
     cursor: Option<(usize, usize, usize, CursorShape)>,
     cell_w: Pixels,
+    /// Células do link embaixo do mouse, com a tecla de abrir apertada.
+    link: Vec<(usize, usize)>,
+    hitbox: Option<Hitbox>,
 }
 
 struct Screen(Entity<Terminal>);
@@ -736,6 +785,18 @@ impl Element for Screen {
             let line = text_system.shape_line(run.text.into(), theme::font_size(), &[style], force);
             frame.lines.push((run.row, run.col, line));
         }
+        if links::key_held(&window.modifiers())
+            && let Some(link) = terminal.mouse.and_then(|p| terminal.link_at(p))
+        {
+            let offset = terminal.term.lock().grid().display_offset() as i32;
+            let rows = 0..grid.rows as i32;
+            let cells = link.cells.iter().map(|p| (p.line.0 + offset, p.column.0));
+            frame.link = cells
+                .filter(|(row, _)| rows.contains(row))
+                .map(|(row, col)| (row as usize, col))
+                .collect();
+        }
+        frame.hitbox = Some(window.insert_hitbox(bounds, HitboxBehavior::Normal));
         frame
     }
 
@@ -755,9 +816,14 @@ impl Element for Screen {
         };
         // na janela toda, para a seleção seguir o mouse mesmo fora do tile
         let terminal = self.0.clone();
+        let hitbox = frame.hitbox.clone();
+        if let Some(hitbox) = hitbox.as_ref().filter(|_| !frame.link.is_empty()) {
+            window.set_cursor_style(CursorStyle::PointingHand, hitbox);
+        }
         window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble {
-                terminal.update(cx, |t, cx| t.mouse_move(e, window, cx));
+                let over = hitbox.as_ref().is_some_and(|h| h.is_hovered(window));
+                terminal.update(cx, |t, cx| t.mouse_move(e, over, cx));
             }
         });
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.0.clone()), cx);
@@ -805,6 +871,12 @@ impl Element for Screen {
             for (row, col, line) in &frame.lines {
                 let at = cell(*row, *col, 1).origin;
                 line.paint(at, lh, TextAlign::Left, None, window, cx).ok();
+            }
+            for (row, col) in &frame.link {
+                let b = cell(*row, *col, 1);
+                let at = b.origin + point(px(0.0), lh - px(2.0));
+                let line = Bounds::new(at, size(b.size.width, px(1.0)));
+                window.paint_quad(fill(line, theme::c(theme::BLUE)));
             }
             if let (false, Some((row, col, ..))) = (composing.is_empty(), frame.cursor) {
                 let color = theme::c(theme::YELLOW);
@@ -942,6 +1014,8 @@ fn snapshot<T: EventListener>(term: &Term<T>, cell_w: Pixels) -> (Vec<Run>, Fram
             boxes,
             cursor,
             cell_w,
+            link: Vec::new(),
+            hitbox: None,
         },
     )
 }

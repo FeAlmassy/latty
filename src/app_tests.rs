@@ -292,6 +292,101 @@ fn selecionar_com_o_mouse_copia(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn clicar_no_link_abre_o_navegador(cx: &mut TestAppContext) {
+    let dir = project();
+    cx.executor().allow_parking();
+    cx.update(crate::init);
+    // um link comum, um escondido num texto, um perigoso e um que quebra de linha
+    let long = format!("https://a.com/{}fim", "x".repeat(400));
+    let script = format!(
+        "printf 'https://a.com/um.\\n\\033]8;;https://b.com/dois\\033\\\\aqui\\033]8;;\\033\\\\\\n\
+         \\033]8;;file:///etc\\033\\\\mau\\033]8;;\\033\\\\\\n{long}\\n'; exec cat"
+    );
+    let file = dir.path().join("links.sh");
+    std::fs::write(&file, script).unwrap();
+    let command = format!("sh '{}'", file.display());
+    let session = terminal::spawn(Some(&command), dir.path().into()).unwrap();
+    let (t, cx) = cx.add_window_view(|_, cx| Terminal::new("t", session, cx));
+    wait(&t, cx, "os links", |s| s.contains("fim"));
+    let line = f32::from(latty_base::theme::line_height());
+    let at = |row: f32, x: f32| point(px(x), px(line * (row + 0.5)));
+    let key = Modifiers {
+        platform: cfg!(target_os = "macos"),
+        alt: cfg!(not(target_os = "macos")),
+        ..Default::default()
+    };
+    let none = Modifiers::default();
+
+    // sem a tecla, com a tecla fora do link, e num link que não é de página: nada abre
+    cx.simulate_click(at(0.0, 20.0), none);
+    cx.simulate_click(at(0.0, 600.0), key);
+    cx.simulate_click(at(2.0, 12.0), key);
+    // desceu no link e soltou fora: desistiu
+    cx.simulate_mouse_down(at(0.0, 20.0), MouseButton::Left, key);
+    cx.simulate_mouse_up(at(0.0, 600.0), MouseButton::Left, key);
+    assert_eq!(cx.opened_url(), None);
+
+    cx.write_to_clipboard(ClipboardItem::new_string("antes".into()));
+    cx.simulate_mouse_move(at(0.0, 20.0), None, key);
+    cx.simulate_click(at(0.0, 20.0), key);
+    assert_eq!(cx.opened_url().as_deref(), Some("https://a.com/um"));
+    cx.simulate_click(at(1.0, 12.0), key);
+    assert_eq!(cx.opened_url().as_deref(), Some("https://b.com/dois"));
+    // na segunda linha do link comprido, abre ele inteiro
+    cx.simulate_click(at(4.0, 12.0), key);
+    assert_eq!(cx.opened_url(), Some(long));
+    assert_eq!(clipboard(cx).as_deref(), Some("antes"));
+}
+
+/// O link sublinhado, com o Cmd segurado.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore]
+fn foto_link() {
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let command = "sh -c 'echo veja https://a.com/pagina, e depois volte; exec cat'";
+    let session = terminal::spawn(Some(command), "/".into()).unwrap();
+    let window = cx
+        .open_window(size(px(600.0), px(120.0)), |_, cx| {
+            cx.new(|cx| Terminal::new("t", session, cx))
+        })
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    cx.run_until_parked();
+    let modifiers = Modifiers {
+        platform: true,
+        ..Default::default()
+    };
+    // a primeira vez só desenha; a segunda já sabe onde está o mouse
+    for _ in 0..2 {
+        cx.update_window(window.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            let event = gpui::MouseMoveEvent {
+                position: point(px(120.0), px(10.0)),
+                modifiers,
+                pressed_button: None,
+            };
+            window.dispatch_event(gpui::PlatformInput::MouseMove(event), cx);
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+    }
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    cx.capture_screenshot(window.into())
+        .unwrap()
+        .save(out.join("36-link.png"))
+        .unwrap();
+}
+
+#[gpui::test]
 fn selecionar_no_editor_copia(cx: &mut TestAppContext) {
     let dir = project();
     let file = dir.path().join("b.rs");

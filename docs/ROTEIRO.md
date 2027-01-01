@@ -61,9 +61,13 @@
 ## Feito na v0.16.0
 - [x] GPT no `Cmd+Shift+O`
 
+## Feito na v0.17.0
+- [x] Abrir links do terminal com `Cmd+clique`
+
 ## Próximo
 - [ ] Avisar quando um comando demorado termina ou o Claude espera resposta
-- [ ] Buscar no que já passou no terminal; abrir links e arquivos com `Cmd+clique`
+- [ ] Buscar no que já passou no terminal; abrir arquivos com `Cmd+clique`
+- [ ] Links também no editor e nos notebooks
 - [ ] Notebooks: sugestões e erros dentro das células, busca, fórmulas
 - [ ] Usar no dia a dia e corrigir o que incomodar
 - [ ] Git, parte 4: tela para resolver conflitos, stash
@@ -86,5 +90,6 @@
 - Precisa da fonte JetBrainsMono Nerd Font instalada.
 - Notebook: sem sugestões nem erros nas células, sem busca, sem `input()`, sem fórmulas (LaTeX) e sem
   gráficos interativos (plotly, widgets). Só Python.
+- Link comprido que o próprio programa quebra em linhas (e não o terminal) abre só até a quebra.
 - Clique do mouse não é enviado a programas do terminal (a rolagem é).
 - Recarregar um arquivo do disco apaga o histórico de desfazer dele.

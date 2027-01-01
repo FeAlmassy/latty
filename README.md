@@ -150,6 +150,9 @@ Verde = marcado, vermelho = ainda não.
 cores). O prompt é só um `❯`: verde se deu certo, vermelho se deu erro. O do seu
 Starship volta desligando "Prompt minimalista" no menu iniciar. `Shift+PageUp/PageDown` rola, `Cmd+C/V` copia e cola.
 
+**Links no terminal:** segure o `Cmd` e clique para abrir no navegador. Com o `Cmd` segurado, o link embaixo
+do mouse fica sublinhado. Vale também no Claude, no Gemini e no GPT.
+
 ## Notebooks Python
 
 Abra um `.ipynb` como qualquer arquivo. Para começar um novo, crie no explorador um arquivo que termine

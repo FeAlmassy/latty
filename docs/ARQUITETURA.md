@@ -20,6 +20,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/session.rs` | o que estava aberto, guardado em `~/.local/state/latty/sessao.json` |
 | `src/strip.rs` | a fita de tiles, só matemática, sem tela |
 | `src/terminal.rs` | tile de terminal: processo, texto/acentos, mouse, desenho |
+| `src/links.rs` | acha o link embaixo do mouse no terminal |
 | `src/walk.rs` | o que cada letra faz com o Shift segurado |
 | `src/shortcuts.rs` | menu de atalhos, em abas |
 | `src/tips.rs` | dicas do terminal, do Claude, do Gemini, do GPT e do editor (as do Git e do explorador vêm de lá) |
@@ -59,6 +60,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   avisos e redesenha uma vez. `snapshot` copia a tela, agrupando letras do mesmo estilo.
 - **Digitação no terminal:** teclas especiais passam por `keys.rs`. Texto comum vem do
   sistema (`EntityInputHandler`), por isso acentos funcionam.
+- **Links:** com a tecla principal segurada, `links::link_at` procura na hora o link embaixo do mouse: o que o
+  programa marcou (OSC 8) ou um endereço escrito, mesmo quebrado em linhas pelo terminal. Abre ao soltar o
+  botão no mesmo link (`cx.open_url`). O `Workspace` redesenha quando a tecla muda, porque só o tile em uso recebe teclas.
 - **Arquivos:** a cada 700 ms o editor olha se o arquivo mudou no disco. Sem edição
   pendente, recarrega. Com edição, avisa no título e pergunta antes de salvar por cima.
 - **Por cima dos tiles:** só uma coisa por vez, em `Overlay`. `sync` fecha o que estiver aberto e
