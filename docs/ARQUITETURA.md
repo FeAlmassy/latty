@@ -43,7 +43,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `base/src/theme.rs` | temas (Mocha, Tokyo Night, Gruvbox, Latte e Papel), cores, fonte e cantos |
 | `base/src/links.rs` | o que é um link, e a camada que os abre por cima de um texto |
 | `base/src/picker.rs` | lista com campo de busca (arquivos, comandos, fontes) |
-| `base/src/welcome.rs` | telas de início: o nome em letras grandes e a lista de ações |
+| `base/src/welcome.rs` | tela de início: o nome em letras grandes e a lista de ações |
 | `base/src/fuzzy.rs` | dá nota a cada resultado da busca |
 | `base/src/trash.rs` | manda para a Lixeira |
 | `base/src/ask.rs` | pergunta de uma linha dentro de um tile |
@@ -198,11 +198,14 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   `Worked` quando termina um comando.
 - **Aparência:** `config::set` + `theme::init` + redesenhar. Só o programa de verdade chama
   `config::load`; sem isso (nos testes) nada é lido nem gravado na pasta do usuário.
-- **Telas de início** (`menu_ao_abrir`): as três usam `welcome::card`; o nome é desenhado em quadradinhos (`letter`), não
-  com a fonte. A do latty é um `Overlay::Home`: os tiles ficam invisíveis, mas continuam sendo medidos, para o terminal
-  nascer no tamanho certo. A da lacode é um tile (`Tile::Welcome`), que `sync` tira quando algo mais novo abre e que não
-  entra na sessão. A do lagit fica no lugar do detalhe, e `Workspace::intercept` a tira na primeira tecla, sem gastá-la.
-- **Os z das telas de início** (`breathe`, em `welcome.rs`): um relógio só, global. Quem desenha os z pede o próximo passo,
+- **Tela de início** (`menu_ao_abrir`): `welcome::Welcome`, num `Overlay::Home`. O nome é desenhado em quadradinhos (`letter`), não
+  com a fonte. Os tiles ficam invisíveis, mas continuam sendo medidos, para o terminal nascer no tamanho certo. Só o terminal já
+  vai carregando: `open_fresh` põe o explorador ao lado, e `open_code` troca o terminal sem uso pelo explorador.
+- **Explorador e terminal na pasta do projeto é sessão trivial** (`Session::trivial`): é como o latty abre, e gravar isso apagaria
+  a sessão de antes. Se o terminal foi para outra pasta, já vale guardar.
+- **Terminal pelo explorador:** `new_terminal` sem comando usa `Explorer::folder`; o `t` e o ícone mandam `ExplorerEvent::Terminal`.
+  O Claude e os outros agentes continuam abrindo na pasta do projeto.
+- **Os z da tela de início** (`breathe`, em `welcome.rs`): um relógio só, global. Quem desenha os z pede o próximo passo,
   33 ms depois, e cada passo redesenha a janela. Fora da tela ou com a janela parada ninguém pede, e o relógio para.
 - **Menu iniciar:** três abas (`tabs`), com a altura da maior, para não pular. Nunca passa do tamanho da janela; a lista
   rola até a linha escolhida. Linha nova: `ACTIONS`, `LOOK` ou `BEHAVIOR`, em `menu.rs`. `HIDDEN` são letras que

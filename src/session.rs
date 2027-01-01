@@ -38,13 +38,17 @@ pub struct Session {
 }
 
 impl Session {
-    /// Só um terminal, ou só o explorador, é como o latty abre: não vale guardar
-    /// por cima da sessão de antes.
+    /// Um terminal, o explorador, ou os dois na mesma pasta, é como o latty abre: não vale
+    /// guardar por cima da sessão de antes.
     pub fn trivial(&self) -> bool {
-        let mut all = self.columns.iter().flat_map(|c| &c.tiles);
-        match (all.next(), all.next()) {
-            (None, _) => true,
-            (Some(one), None) => matches!(one, Saved::Terminal(_) | Saved::Explorer),
+        let all: Vec<_> = self.columns.iter().flat_map(|c| &c.tiles).collect();
+        match all[..] {
+            [] | [Saved::Terminal(_) | Saved::Explorer] => true,
+            [Saved::Explorer, Saved::Terminal(dir)] | [Saved::Terminal(dir), Saved::Explorer] => {
+                // o shell diz o caminho sem atalhos, e a pasta do projeto pode ter um
+                let real = |p: &Path| p.canonicalize().ok();
+                *dir == self.root || real(dir).is_some_and(|d| Some(d) == real(&self.root))
+            }
             _ => false,
         }
     }
@@ -94,6 +98,11 @@ mod tests {
             columns: vec![column(vec![Saved::Terminal("/x/y".into())])],
             focus: (0, 0),
         };
+        assert!(s.trivial());
+        // com o explorador, só se o terminal não saiu da pasta do projeto
+        s.columns.insert(0, column(vec![Saved::Explorer]));
+        assert!(!s.trivial());
+        s.root = "/x/y".into();
         assert!(s.trivial());
         s.columns.push(column(vec![Saved::File("/x/a.rs".into())]));
         s.write(&file).unwrap();

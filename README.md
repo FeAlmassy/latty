@@ -44,7 +44,7 @@ O nome é lazy + tty, o nome clássico do terminal no Unix, como em kitty e ghos
 No Mac, pelo Spotlight (`Cmd + espaço`, escreva `latty`), pelo Launchpad ou pelo Dock. Ou num terminal:
 
 ```sh
-latty                 # terminal na pasta atual, com a tela de início por cima
+latty                 # a tela de início; dela, um terminal na pasta atual, com o explorador ao lado
 latty ~/meu-projeto   # abre o explorador já nessa pasta
 latty arquivo.txt     # abre o arquivo no editor
 ```
@@ -54,13 +54,6 @@ Já dentro do latty, vá até a pasta com `cd` e use `lacode`, como se usa o `nv
 ```sh
 lacode .              # abre o explorador já nesta pasta, com o teclado nele
 lacode arquivo.rs     # abre o arquivo no editor (se não existir, é criado ao salvar)
-```
-
-Para pôr vários agentes para trabalhar, `overkill` abre uma janela só deles (veja [Overkill](#overkill)):
-
-```sh
-overkill              # na pasta atual
-overkill ~/projeto    # em outra pasta
 ```
 
 E `lagit` abre o Git, também na mesma janela:
@@ -102,50 +95,6 @@ Depois, abra pelo menu de programas ou com `latty`. Para atualizar: `git pull` n
 - A força do desfoque é a do Hyprland, na configuração dele.
 - Os terminais usam o shell do sistema (no Omarchy, o bash). O menu do `Tab`, as sugestões e as cores do Mac vêm do zsh
   de lá, e não aparecem.
-
-## Overkill
-
-Uma janela só de agentes, para brainstorm e para construir muita coisa de uma vez. Abre com o comando `overkill`, ou com `k` na tela
-de início. Primeiro você escolhe quantos terminais quer de cada agente (Claude, Gemini, GPT), de 0 a 4; `espaço` desmarca um que
-você não usa. A escolha fica guardada, e também está nas preferências (`Cmd + ,`, aba Comportamento). O GPT começa desmarcado.
-
-Os terminais ficam soltos num mapa:
-
-| Atalho | Ação |
-|---|---|
-| `Cmd + setas` | andar pelos terminais |
-| `Cmd + +` / `Cmd + -` | aproximar / afastar |
-| `Cmd + 0` | ver tudo |
-| `Cmd + F` | chegar perto do terminal em uso; de novo, ver tudo |
-| `Cmd + Shift + setas` | empurrar o terminal |
-| `Cmd + Shift + C` / `G` / `O` | mais um Claude / Gemini / GPT |
-| `Cmd + Enter` | um terminal comum |
-| `Cmd + W` / `Cmd + Q` | fechar o terminal / o overkill |
-| `Cmd + Shift + W` | tirar da tela os subagentes que terminaram |
-| `Cmd + L` | ligar o agente em uso a outro |
-| `Cmd + Shift + L` | mandar agora a última resposta dele |
-| `Cmd + J` | trazer para o projeto o que ele fez na cópia |
-
-Com o mouse: arraste o fundo para andar, e o título para mudar um terminal de lugar. Dois dedos andam pelo mapa (em cima do
-terminal em uso, rolam o texto dele), e a pinça ou `Cmd` + rolagem dá zoom. Quem espera você fica com a borda laranja e um sino.
-
-**Subagentes:** quando o Claude ou o Gemini chama um subagente, aparece um painel embaixo dele, ligado por uma linha, com o que ele
-está fazendo. É para ler: não dá para escrever nele. Ao terminar, encolhe e mostra a resposta; `Enter` (ou a setinha no título)
-abre de novo, e `↑ ↓` rolam. `Cmd + setas` também andam por eles. Fechar um painel só o tira da tela: o trabalho continua.
-
-**Ligações:** `Cmd + L` mostra os outros agentes; `Enter` liga, e a linha aparece. Com o mouse, arraste o elo do título até o outro
-terminal. Quando o primeiro termina, a resposta dele chega **escrita** no outro, e você aperta `Enter` (ou edita antes). Se o outro
-estiver trabalhando, ela espera, e a etiqueta da linha vira uma ampulheta. Para irem e voltarem, ligue um de cada lado. Um subagente
-também pode ser ligado a outro agente. Cada ligação pode ser "sozinho, até 5 vezes": aí ela aperta o `Enter`, menos se você já tiver
-algo escrito ali, e na quinta vez volta a ser com você. O GPT recebe, mas não manda.
-
-**Cópias:** sem elas, todos trabalham na mesma pasta: cuidado ao pedir a dois que mexam no mesmo arquivo. Marque "Uma cópia do projeto
-para cada um" no menu, e cada agente ganha uma pasta ao lado do projeto (`projeto-claude-1`). Precisa de Git, e as mudanças ainda sem
-commit não vão junto. `Cmd + J` mostra o que ele mudou, e `Enter` traz: um commit na cópia e a junção no projeto. Se dois mexeram no
-mesmo lugar, abre o lagit para você escolher. Ao fechar, a cópia sem nada de novo some; com trabalho, fica, e o próximo agente
-continua nela.
-
-Fechar a janela fecha os agentes, sem perguntar.
 
 ## Atalhos
 
@@ -192,11 +141,11 @@ No Linux, troque `Cmd` por `Alt`.
 **Terminal novo, Claude Code, Gemini e GPT:** abrem na pasta em que você está: a do terminal em uso (acompanha o `cd`) ou a do
 arquivo aberto.
 
-**Telas de início:** o latty abre com o nome em letras grandes e o que dá para fazer: a letra da linha escolhe, as setas e
-o `Enter` também, `u` começa o tutorial, `,` leva às preferências e `Esc` vai direto ao terminal. Ao lado do nome sobem uns z, como no LazyVim, em todas as telas de início. Ao abrir uma pasta, a lacode se apresenta
-ao lado do explorador até você abrir um arquivo ou outro tile. O lagit se apresenta na primeira vez que abre em cada janela, e sai
-na primeira tecla, que já faz o que sempre faz. A lanotes faz o mesmo. Nas telas de início e no menu iniciar, cada parte
-aparece pelo nome: `e` lacode (abre o explorador), `g` lagit e `n` lanotes. Para desligar todas: "Telas de início ao abrir", no menu iniciar.
+**Tela de início:** o nome em letras grandes, com os z subindo ao lado, e um quadradinho para cada coisa que dá para abrir, nas
+cores do tema. A letra da linha escolhe; as setas e o `Enter` também. A primeira, `t`, abre o explorador ao lado de um terminal, e o
+`Esc` faz o mesmo. Depois vêm `r` continuar de onde parei, `e` lacode (só o explorador), `g` lagit, `n` lanotes e `c` Claude Code. Embaixo
+do risco, `u` tutorial, `p` todos os comandos e `,` preferências. A lacode, o lagit e a lanotes abrem direto, sem tela própria. Para ir
+direto ao terminal com o explorador: "Tela de início ao abrir", no menu iniciar.
 
 **Tutorial:** letra `u` na tela de início ou no menu iniciar, ou "Tutorial" em todos os comandos. Um cartão embaixo dos
 tiles pede um atalho por vez, e avança quando você o usa na janela de verdade: abrir, trocar de tile, mover, empilhar,
@@ -206,7 +155,7 @@ largura, tela cheia, fechar, explorador, busca, Git e a lista de atalhos.
 curtas, algumas letras não aparecem, mas funcionam: `b` busca arquivo, `m` Gemini e `o` GPT (nas duas telas), e `x`
 busca texto (só no menu).
 
-**Continuar de onde parei:** primeiro item da tela de início e do menu iniciar (letra `r`). Traz de volta os tiles da última
+**Continuar de onde parei:** letra `r`, na tela de início (apagado se não houver o que continuar) e no menu iniciar. Traz de volta os tiles da última
 vez, com as larguras, a pasta de cada terminal, os arquivos, o Git e o Claude na última conversa. Não
 voltam os programas que estavam rodando, o texto dos terminais nem as variáveis dos notebooks.
 
@@ -278,10 +227,14 @@ projeto, se houver.
 No Mac, as teclas `F1` a `F12` podem precisar do `fn` junto.
 
 **Explorador:** setas, `Enter` abre, `←` fecha a pasta, `a` cria (termine com `/` para
-pasta), `r` renomeia, `d` manda para a Lixeira, `.` mostra ocultos.
+pasta), `t` abre um terminal na pasta escolhida, `r` renomeia, `d` manda para a Lixeira, `.` mostra ocultos.
 A árvore mostra a sua pasta pessoal inteira (ou o disco, se a pasta estiver fora dela), já aberta na pasta do projeto, que
-tem o nome em negrito. A busca, o Git e os terminais novos seguem essa pasta. `Shift+C` faz da pasta escolhida a do projeto
+tem o nome em negrito. A busca e o Git seguem essa pasta. `Shift+C` faz da pasta escolhida a do projeto
 e `-` passa para a de cima; a árvore continua inteira. `lacode .` de novo volta a ela.
+
+**Terminal a partir do explorador:** com a pasta escolhida, `Cmd + Enter` ou `t` abrem um terminal nela. Com o mouse, o ícone de
+terminal na ponta da linha. Num arquivo, abre na pasta onde ele está.
+
 Ícone laranja é a raiz de um repositório git; metade laranja, uma pasta dentro dele; azul, uma pasta sem git.
 
 **Git:** `1` mudanças, `2` branches, `3` histórico, `4` guardadas, `5` Claude (ou `← →`). Nas branches, `Enter` troca, `n` cria,

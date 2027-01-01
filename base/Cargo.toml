@@ -1,6 +1,6 @@
 [package]
 name = "latty-base"
-version = "0.13.0"
+version = "0.14.0"
 edition = "2024"
 description = "O que o latty, a lacode, o lagit e a lanotes dividem: cores, preferências, perguntas e listas de busca"
 publish = false

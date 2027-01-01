@@ -1,6 +1,6 @@
-//! Telas de boas-vindas: o nome da parte em letras grandes e o que dá para fazer dali.
+//! A tela de início: o nome em letras grandes e o que dá para fazer dali.
 
-use std::{rc::Rc, time::Duration};
+use std::time::Duration;
 
 use gpui::{
     Action, App, Bounds, Context, Div, EntityId, EventEmitter, FocusHandle, Focusable, Global,
@@ -15,7 +15,9 @@ const DOT: f32 = 12.0;
 const LINES: usize = 8;
 /// Numa janela mais baixa que isto, só a lista.
 const LOW: f32 = 600.0;
-const WIDTH: f32 = 380.0;
+const WIDTH: f32 = 480.0;
+/// Lado do quadradinho de cada linha.
+const SQUARE: f32 = 12.0;
 
 /// Os z que sobem ao lado do nome: de quanto em quanto tempo andam, quanto andam e quantos são.
 const TICK: Duration = Duration::from_millis(33);
@@ -104,7 +106,7 @@ fn mix(a: u32, b: u32, t: f32) -> u32 {
     })
 }
 
-/// O relógio dos z, um só para todas as telas de início.
+/// O relógio dos z, um só para todas as janelas.
 struct Sleep {
     /// Em que ponto da subida estão, de 0 a 1.
     phase: f32,
@@ -244,7 +246,6 @@ pub fn logo(name: &'static str, colors: (u32, u32), sleepy: bool) -> impl IntoEl
 }
 
 /// O que vai no alto da tela.
-#[derive(Clone)]
 pub struct Banner {
     /// Em maiúsculas. Letra nova: desenhe em `letter`.
     pub name: &'static str,
@@ -254,12 +255,19 @@ pub struct Banner {
 }
 
 pub struct Row {
-    pub key: SharedString,
-    pub icon: &'static str,
-    pub label: &'static str,
-    pub action: Box<dyn Action>,
+    key: SharedString,
+    label: &'static str,
+    /// O que abre, em poucas palavras.
+    hint: &'static str,
+    action: Box<dyn Action>,
     /// Começa um grupo: fica um espaço acima.
     apart: bool,
+    /// Começa a parte de baixo: fica um risco acima.
+    divided: bool,
+    /// Quadradinho só com o contorno: não é algo para abrir.
+    quiet: bool,
+    /// Aparece apagada, e não faz nada.
+    off: bool,
     /// Não aparece, mas a letra funciona. Ponha no fim da lista.
     hidden: bool,
 }
@@ -267,16 +275,19 @@ pub struct Row {
 impl Row {
     pub fn new(
         key: impl Into<SharedString>,
-        icon: &'static str,
         label: &'static str,
+        hint: &'static str,
         action: impl Action,
     ) -> Self {
         Self {
             key: key.into(),
-            icon,
             label,
+            hint,
             action: Box::new(action),
             apart: false,
+            divided: false,
+            quiet: false,
+            off: false,
             hidden: false,
         }
     }
@@ -286,102 +297,35 @@ impl Row {
         self
     }
 
+    pub fn divided(mut self) -> Self {
+        self.divided = true;
+        self
+    }
+
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
+
+    pub fn off(mut self, off: bool) -> Self {
+        self.off = off;
+        self
+    }
+
     pub fn hidden(mut self) -> Self {
         self.hidden = true;
         self
     }
-}
 
-/// A tela pronta. `click` recebe o número da linha.
-pub fn card(
-    banner: &Banner,
-    rows: &[Row],
-    selected: Option<usize>,
-    scroll: &ScrollHandle,
-    window: &Window,
-    click: impl Fn(usize, &mut Window, &mut App) + 'static,
-) -> Div {
-    let p = theme::palette();
-    let click = Rc::new(click);
-    let small = |text: &SharedString| {
-        div()
-            .flex_none()
-            .max_w_full()
-            .text_center()
-            .text_size(px(13.0))
-            .text_color(theme::c(p.overlay0))
-            .child(text.clone())
-    };
-    let shown = rows.iter().filter(|r| !r.hidden);
-    let lines = shown.enumerate().map(|(i, row)| {
-        let click = click.clone();
-        div()
-            .id(i)
-            .h(px(32.0))
-            .flex_none()
-            .px_3()
-            .flex()
-            .items_center()
-            .gap_3()
-            .rounded(theme::small_radius())
-            .when(row.apart, |d| d.mt_3())
-            .hover(|d| d.bg(theme::c(p.surface0)))
-            .when(selected == Some(i), |d| {
-                d.bg(theme::c(p.surface1))
-                    .debug_selector(|| "inicio-linha".into())
-            })
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                cx.stop_propagation();
-                click(i, window, cx)
-            })
-            .child(
-                div()
-                    .w(px(20.0))
-                    .flex_none()
-                    .text_color(theme::c(banner.colors.0))
-                    .child(row.icon),
-            )
-            .child(div().flex_1().min_w_0().truncate().child(row.label))
-            .child(
-                div()
-                    .flex_none()
-                    .text_color(theme::c(p.peach))
-                    .child(row.key.clone()),
-            )
-    });
-    let tall = f32::from(window.viewport_size().height) >= LOW;
-    div()
-        .size_full()
-        .p_3()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap_4()
-        .overflow_hidden()
-        .text_size(px(14.0))
-        .when(tall, |d| {
-            d.child(
-                div()
-                    .w_full()
-                    .flex_none()
-                    .child(logo(banner.name, banner.colors, true)),
-            )
-        })
-        .child(small(&banner.about))
-        .child(
-            div()
-                .id("linhas")
-                .w(px(WIDTH))
-                .max_w_full()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .overflow_y_scroll()
-                .track_scroll(scroll)
-                .children(lines),
-        )
-        .when(!banner.foot.is_empty(), |d| d.child(small(&banner.foot)))
+    fn square(&self) -> Div {
+        let p = theme::palette();
+        let d = div().size(px(SQUARE)).flex_none();
+        match (self.quiet, self.off) {
+            (true, _) => d.border_1().border_color(theme::c(p.overlay0)),
+            (_, true) => d.bg(theme::c(p.surface1)),
+            _ => d.bg(theme::c(p.peach)),
+        }
+    }
 }
 
 pub enum WelcomeEvent {
@@ -413,6 +357,9 @@ impl Welcome {
     }
 
     fn run(&mut self, i: usize, cx: &mut Context<Self>) {
+        if self.rows[i].off {
+            return;
+        }
         if !self.rows[i].hidden {
             self.selected = i;
         }
@@ -420,14 +367,21 @@ impl Welcome {
         cx.notify();
     }
 
+    /// A linha seguinte, ou a anterior, pulando as apagadas.
+    fn step(&self, down: bool) -> usize {
+        let n = self.rows.iter().filter(|r| !r.hidden).count();
+        let by = if down { 1 } else { n - 1 };
+        let mut next = (1..=n).map(|i| (self.selected + i * by) % n);
+        next.find(|i| !self.rows[*i].off).unwrap_or(self.selected)
+    }
+
     fn key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
         if e.keystroke.modifiers.modified() {
             return;
         }
-        let n = self.rows.iter().filter(|r| !r.hidden).count();
         match e.keystroke.key.as_str() {
-            "up" => self.selected = (self.selected + n - 1) % n,
-            "down" => self.selected = (self.selected + 1) % n,
+            "up" => self.selected = self.step(false),
+            "down" => self.selected = self.step(true),
             "enter" | "space" => self.run(self.selected, cx),
             "escape" => cx.emit(WelcomeEvent::Close),
             key => match self.rows.iter().position(|r| r.key == key) {
@@ -447,27 +401,121 @@ impl Focusable for Welcome {
     }
 }
 
+impl Welcome {
+    fn render_row(
+        &self,
+        i: usize,
+        row: &Row,
+        focused: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let p = theme::palette();
+        let text = if row.off { p.overlay0 } else { p.text };
+        let chosen = focused && self.selected == i;
+        let line = div()
+            .id(i)
+            .h(px(32.0))
+            .w_full()
+            .px_3()
+            .flex()
+            .items_center()
+            .gap_3()
+            .rounded(theme::small_radius())
+            .text_color(theme::c(text))
+            .when(!row.off, |d| d.hover(|d| d.bg(theme::c(p.surface0))))
+            .when(chosen, |d| {
+                d.bg(theme::c(p.surface1))
+                    .debug_selector(|| "inicio-linha".into())
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.run(i, cx)
+                }),
+            )
+            .child(row.square())
+            .child(
+                div()
+                    .w(px(12.0))
+                    .flex_none()
+                    .text_color(theme::c(if row.off { p.overlay0 } else { p.peach }))
+                    .child(row.key.clone()),
+            )
+            .child(div().flex_none().child(row.label))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_right()
+                    .text_size(px(13.0))
+                    .text_color(theme::c(if chosen { p.subtext } else { p.overlay0 }))
+                    .child(row.hint),
+            );
+        // o espaço e o risco vão junto da linha: a rolagem conta os filhos da lista
+        div()
+            .flex_none()
+            .w_full()
+            .when(row.apart, |d| d.pt_4())
+            .when(row.divided, |d| {
+                let rule = div().h(px(1.0)).w_full().bg(theme::c(p.surface1));
+                d.child(div().py_4().px_3().child(rule))
+            })
+            .child(line)
+    }
+}
+
 impl Render for Welcome {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let selected = self.focus.is_focused(window).then_some(self.selected);
-        let this = cx.weak_entity();
-        let click = move |i: usize, _: &mut Window, cx: &mut App| {
-            this.update(cx, |this, cx| this.run(i, cx)).ok();
-        };
+        let p = theme::palette();
+        let focused = self.focus.is_focused(window);
         let banner = (self.banner)();
+        let small = |text: SharedString| {
+            div()
+                .flex_none()
+                .max_w_full()
+                .text_center()
+                .text_size(px(13.0))
+                .text_color(theme::c(p.overlay0))
+                .child(text)
+        };
+        let shown = self.rows.iter().enumerate().filter(|(_, r)| !r.hidden);
+        let lines: Vec<_> = shown
+            .map(|(i, row)| self.render_row(i, row, focused, cx).into_any_element())
+            .collect();
+        let tall = f32::from(window.viewport_size().height) >= LOW;
         div()
             .key_context("Welcome")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key(e, cx)))
             .size_full()
-            .child(card(
-                &banner,
-                &self.rows,
-                selected,
-                &self.scroll,
-                window,
-                click,
-            ))
+            .p_3()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_4()
+            .overflow_hidden()
+            .text_size(px(14.0))
+            .when(tall, |d| {
+                let logo = logo(banner.name, banner.colors, true);
+                d.child(div().w_full().flex_none().child(logo))
+            })
+            .child(small(banner.about))
+            .child(
+                div()
+                    .id("linhas")
+                    .w(px(WIDTH))
+                    .max_w_full()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .children(lines),
+            )
+            .child(small(banner.foot))
     }
 }
 
@@ -477,7 +525,7 @@ mod tests {
 
     #[test]
     fn letras_dos_nomes() {
-        for name in ["LATTY", "LACODE", "LAGIT", "LANOTES", "OVERKILL"] {
+        for name in ["LATTY", "OVERKILL"] {
             for c in name.chars() {
                 let rows = letter(c);
                 assert!(rows.iter().any(|r| r.contains('#')), "falta desenhar {c}");

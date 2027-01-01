@@ -149,6 +149,8 @@
 - [ ] Notebooks: sugestões e erros dentro das células, busca, fórmulas
 - [ ] Conferir com a mão: arrastar a miniatura do print direto para o Claude
 - [ ] Usar no dia a dia e corrigir o que incomodar
+- [x] Tela de início com quadradinhos, só no latty, e terminal novo com o explorador ao lado
+- [x] Terminal na pasta escolhida no explorador
 
 ## Depois
 - [ ] No Mac, um terminal aberto no mesmo instante em que o Git responde pode segurar a saída dele, e a resposta nunca chega. Visto só

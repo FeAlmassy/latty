@@ -793,7 +793,8 @@ fn clicar_no_arquivo_abre_na_linha(cx: &mut TestAppContext) {
     let dir = project();
     std::fs::write(dir.path().join("c.txt"), "1\n2\n3\n4\n").unwrap();
     let (w, cx) = open(dir.path(), Start::Terminal, cx);
-    cx.simulate_keystrokes("escape");
+    // sem o explorador, que também abriria o arquivo com um clique
+    cx.simulate_keystrokes("escape cmd-e cmd-e");
     w.update_in(cx, |w, window, cx| {
         let command = "sh -c 'echo nada.txt:1 c.txt:3; exec cat'";
         w.new_terminal(Some(command), false, window, cx)
@@ -2957,7 +2958,7 @@ fn foto_menu() {
     cx.update(crate::init);
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("sessao.json");
-    let tiles = vec![Saved::Explorer, Saved::Terminal("/".into())];
+    let tiles = vec![Saved::Explorer, Saved::Notes];
     let column = Column {
         tiles,
         width: 0.3,
@@ -3329,52 +3330,102 @@ fn foto_codigo() {
     shot("26-rodar", "escape cmd-z cmd-z cmd-z cmd-z f5");
 }
 
-/// Cada parte se apresenta ao abrir, sem atrapalhar quem já sabe o que quer.
+/// A tela de início e o que cada linha abre. As outras partes abrem direto.
 #[gpui::test]
-fn telas_de_inicio(cx: &mut TestAppContext) {
+fn tela_de_inicio(cx: &mut TestAppContext) {
+    use crate::session::Saved;
     let dir = project();
+    let root = dir.path().canonicalize().unwrap();
     let mode = |w: &Entity<Workspace>, cx: &mut VisualTestContext| {
         cx.run_until_parked();
         w.read_with(cx, |w, _| w.mode_name())
     };
-    {
-        // latty: Esc vai ao terminal; a vírgula abre as preferências
+    let tiles = |w: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        let now = w.read_with(cx, |w, cx| w.session_now(cx));
+        now.columns
+            .into_iter()
+            .flat_map(|c| c.tiles)
+            .collect::<Vec<_>>()
+    };
+    let fresh = [Saved::Explorer, Saved::Terminal(root.clone())];
+    // a primeira linha já vem escolhida; a letra e o Esc fazem o mesmo
+    for key in ["enter", "t", "escape"] {
         let (w, cx) = open(dir.path(), Start::Terminal, cx);
         assert_eq!(mode(&w, cx), "INÍCIO");
+        cx.simulate_keystrokes(key);
+        assert_eq!(mode(&w, cx), "TERMINAL", "{key}");
+        assert_eq!(tiles(&w, cx), fresh, "{key}");
+    }
+    {
+        // a vírgula abre as preferências, já na aparência
+        let (w, cx) = open(dir.path(), Start::Terminal, cx);
         cx.simulate_keystrokes(",");
         assert_eq!(mode(&w, cx), "MENU");
-        // já na aparência: as setas não mudam de aba
-        cx.run_until_parked();
         assert_eq!(w.read_with(cx, |w, cx| w.menu_tab(cx)), Some(1));
         cx.simulate_keystrokes("escape");
         assert_eq!(mode(&w, cx), "TERMINAL");
     }
     {
-        // as setas e o Enter: a segunda linha é o explorador
+        // sem sessão guardada, continuar está apagado: a letra não faz nada, e a seta o pula
         let (w, cx) = open(dir.path(), Start::Terminal, cx);
+        cx.simulate_keystrokes("r");
+        assert_eq!(mode(&w, cx), "INÍCIO");
         cx.simulate_keystrokes("down enter");
         assert_eq!(mode(&w, cx), "EXPLORADOR");
-        assert!(!summary(&w, cx).contains("lacode"));
+        assert_eq!(tiles(&w, cx), [Saved::Explorer], "lacode é só o explorador");
     }
-    // lacode: o teclado fica no explorador, e o primeiro arquivo toma o lugar dela
-    let (w, cx) = open(dir.path(), Start::Folder, cx);
-    assert!(summary(&w, cx).ends_with("] lacode"));
-    let saved = w.read_with(cx, |w, cx| w.session_now(cx));
-    assert_eq!(saved.columns.len(), 1, "as boas-vindas não são guardadas");
-    cx.simulate_keystrokes("enter");
-    assert!(summary(&w, cx).ends_with(" [a.txt]"));
+    {
+        // sem a tela de início, abre direto no mesmo lugar
+        let before = (*latty_base::config::get()).clone();
+        let mut c = before.clone();
+        c.menu_ao_abrir = false;
+        latty_base::config::set(c);
+        let (w, cx) = open(dir.path(), Start::Terminal, cx);
+        latty_base::config::set(before);
+        assert_eq!(mode(&w, cx), "TERMINAL");
+        assert_eq!(tiles(&w, cx), fresh);
+    }
+}
 
-    // lagit: some na primeira tecla, que também faz o que sempre faz
-    lagit::git::run(dir.path(), &["init", "-q"]).unwrap();
-    cx.simulate_keystrokes("cmd-g");
+/// Um terminal na pasta escolhida no explorador: `t`, `Cmd+Enter` e o ícone da linha.
+#[gpui::test]
+fn terminal_pelo_explorador(cx: &mut TestAppContext) {
+    use crate::session::Saved;
+    let dir = project();
+    let root = dir.path().canonicalize().unwrap();
+    let sub = root.join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    std::fs::write(sub.join("c.txt"), "").unwrap();
+    // a lista: sub, a.txt, b.rs
+    let (w, cx) = open(&root, Start::Folder, cx);
+    let opened = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        let now = w.read_with(cx, |w, cx| (w.mode_name(), w.session_now(cx)));
+        assert_eq!(now.0, "TERMINAL");
+        let (column, tile) = now.1.focus;
+        now.1.columns[column].tiles[tile].clone()
+    };
+    for keys in ["home t", "home cmd-enter", "home cmd-shift-enter"] {
+        cx.simulate_keystrokes(keys);
+        assert_eq!(opened(cx), Saved::Terminal(sub.clone()), "{keys}");
+        cx.simulate_keystrokes("cmd-e");
+    }
+    // num arquivo, a pasta onde ele está
+    cx.simulate_keystrokes("home enter down t");
+    assert_eq!(opened(cx), Saved::Terminal(sub.clone()));
+    cx.simulate_keystrokes("cmd-e end cmd-enter");
+    assert_eq!(opened(cx), Saved::Terminal(root.clone()));
+    // o ícone vale para a linha em que está, e não para a escolhida, e não fecha a pasta
+    cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    assert!(w.read_with(cx, |w, cx| w.git_welcoming(cx)));
-    cx.simulate_keystrokes("down");
-    assert!(!w.read_with(cx, |w, cx| w.git_welcoming(cx)));
-    // e só uma vez por janela
-    cx.simulate_keystrokes("cmd-g cmd-g");
-    assert_eq!(mode(&w, cx), "GIT");
-    assert!(!w.read_with(cx, |w, cx| w.git_welcoming(cx)));
+    let icon = cx.debug_bounds("terminal-aqui-0").unwrap();
+    // ele só aparece com o mouse na linha
+    cx.simulate_mouse_move(icon.center(), None, Modifiers::default());
+    cx.run_until_parked();
+    cx.simulate_click(icon.center(), Modifiers::default());
+    assert_eq!(opened(cx), Saved::Terminal(sub.clone()));
+    cx.simulate_keystrokes("cmd-e down t");
+    assert_eq!(opened(cx), Saved::Terminal(sub), "a pasta continua aberta");
 }
 
 /// As notas, só pelo teclado: escrever, tarefas, lista, busca e o que fica no disco.
@@ -3408,14 +3459,9 @@ fn notas(cx: &mut TestAppContext) {
         cx.run_until_parked();
     };
 
-    // boas-vindas: a primeira tecla já faz o que sempre faz
     cx.simulate_keystrokes("cmd-n");
-    cx.run_until_parked();
-    let n = w.read_with(cx, |w, _| w.notes_view().unwrap());
-    assert!(n.read_with(cx, |n, _| n.welcoming()));
     assert_eq!(mode(cx), ("NOTAS".into(), "LISTA"));
     cx.simulate_keystrokes("n");
-    assert!(!n.read_with(cx, |n, _| n.welcoming()));
     assert_eq!(mode(cx), ("NOTAS".into(), "ESCREVENDO"));
     assert!(files().is_empty(), "nota vazia não vira arquivo");
 
@@ -3487,6 +3533,7 @@ fn notas(cx: &mut TestAppContext) {
     // apagada por fora: o teclado volta para a lista
     cx.simulate_keystrokes("escape");
     cx.simulate_keystrokes("enter");
+    let n = w.read_with(cx, |w, _| w.notes_view().unwrap());
     let open = n.read_with(cx, |n, _| n.path().to_path_buf());
     std::fs::remove_file(open).unwrap();
     pause(cx, 1100);
@@ -3620,10 +3667,10 @@ fn tela_de_inicio_cabe(cx: &mut TestAppContext) {
     }
 }
 
-/// Os z ao lado do nome sobem em todas as telas de início, só com a janela em uso, e o relógio
+/// Os z ao lado do nome sobem na tela de início, só com a janela em uso, e o relógio
 /// para quando não há nenhum à vista.
 #[gpui::test]
-fn os_z_das_telas_de_inicio(cx: &mut TestAppContext) {
+fn os_z_da_tela_de_inicio(cx: &mut TestAppContext) {
     let dir = project();
     repository(dir.path());
     let moves = |cx: &mut VisualTestContext| {
@@ -3635,20 +3682,14 @@ fn os_z_das_telas_de_inicio(cx: &mut TestAppContext) {
         wait();
         wait() != wait()
     };
-    for (start, keys) in [
-        (Start::Terminal, ""),
-        (Start::Folder, ""),
-        (Start::Folder, "cmd-g"),
-        (Start::Folder, "cmd-n"),
-    ] {
-        let (_w, cx) = open(dir.path(), start, cx);
+    {
+        let (_w, cx) = open(dir.path(), Start::Terminal, cx);
         cx.simulate_resize(size(px(1440.0), px(900.0)));
         cx.update(|window, _| window.activate_window());
-        cx.simulate_keystrokes(keys);
         cx.run_until_parked();
-        assert!(moves(cx), "parados em {keys:?}");
+        assert!(moves(cx), "parados");
         cx.deactivate_window();
-        assert!(!moves(cx), "andam sem a janela em uso, em {keys:?}");
+        assert!(!moves(cx), "andam sem a janela em uso");
     }
     let (_w, cx) = open(dir.path(), Start::Terminal, cx);
     cx.update(|window, _| window.activate_window());
@@ -3718,9 +3759,10 @@ fn foto_inicio() {
             "u cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l",
             "mocha",
         ),
-        ("45-inicio-lacode", Start::Folder, wide, "", "mocha"),
-        ("46-inicio-lagit", Start::Folder, wide, "cmd-g", "mocha"),
-        ("50-inicio-lanotes", Start::Folder, wide, "cmd-n", "mocha"),
+        ("44-terminal-novo", Start::Terminal, wide, "enter", "mocha"),
+        ("45-lacode", Start::Terminal, wide, "e", "mocha"),
+        ("46-lagit", Start::Terminal, wide, "g", "mocha"),
+        ("50-lanotes", Start::Terminal, wide, "n", "mocha"),
         (
             "50-notas-ao-lado",
             Start::File(dir.path().join("b.rs")),

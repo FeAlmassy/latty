@@ -72,6 +72,8 @@ gpui::actions!(
         CloseTile,
         NewTerminal,
         RestoreSession,
+        OpenFresh,
+        OpenCode,
         StackTerminal,
         OpenClaude,
         OpenGemini,
@@ -219,8 +221,6 @@ enum Tile {
     Table(Entity<DataView>),
     Sql(Entity<SqlView>),
     Notes(Entity<NotesView>),
-    /// Boas-vindas da lacode, no lugar do primeiro arquivo.
-    Welcome(Entity<Welcome>),
 }
 
 impl Tile {
@@ -236,7 +236,6 @@ impl Tile {
             Tile::Table(t) => t.focus_handle(cx),
             Tile::Sql(v) => v.focus_handle(cx),
             Tile::Notes(n) => n.focus_handle(cx),
-            Tile::Welcome(w) => w.focus_handle(cx),
         }
     }
 
@@ -252,7 +251,6 @@ impl Tile {
             Tile::Table(t) => t.clone().into_any_element(),
             Tile::Sql(v) => v.clone().into_any_element(),
             Tile::Notes(n) => n.clone().into_any_element(),
-            Tile::Welcome(w) => w.clone().into_any_element(),
         }
     }
 
@@ -393,52 +391,38 @@ fn latty_banner() -> Banner {
         name: "LATTY",
         colors: (p.mauve, p.blue),
         about: concat!("terminal, IDE, Git e notas · v", env!("CARGO_PKG_VERSION")).into(),
-        foot: "↑↓ e Enter escolhem · Esc vai para o terminal".into(),
-    }
-}
-
-fn lacode_banner() -> Banner {
-    let p = theme::palette();
-    Banner {
-        name: "LACODE",
-        colors: (p.blue, p.teal),
-        about: "Escolha um arquivo no explorador e aperte Enter".into(),
-        foot: "".into(),
+        foot: "↑↓ e Enter escolhem · Esc abre um terminal novo".into(),
     }
 }
 
 /// As linhas da tela de início. `session`: há uma guardada para continuar.
 fn home_rows(session: bool) -> Vec<Row> {
-    let first =
-        session.then(|| Row::new("r", "\u{f1da}", "Continuar de onde parei", RestoreSession));
-    let rest = [
-        Row::new("t", "\u{f120}", "Terminal", FocusTerminal),
-        Row::new("e", "\u{f07b}", "lacode", ShowExplorer),
-        Row::new("g", "\u{e702}", "lagit", ShowGit),
-        Row::new("n", "\u{f249}", "lanotes", ShowNotes),
-        Row::new("c", "\u{f06a9}", "Claude Code", OpenClaude),
-        Row::new("k", "\u{f135}", "overkill", OpenOverkill),
-        Row::new("u", "\u{f19d}", "Tutorial", Learn).apart(),
-        Row::new("p", "\u{f0e7}", "Todos os comandos", Palette),
-        Row::new(",", "\u{f013}", "Preferências", Preferences),
-        // fora da lista, para ela ficar curta, mas quem já usava a letra não a perde
-        Row::new("b", "", "Buscar arquivo", FindFile).hidden(),
-        Row::new("m", "", "Gemini", OpenGemini).hidden(),
-        Row::new("o", "", "GPT", OpenGpt).hidden(),
-    ];
-    first.into_iter().chain(rest).collect()
-}
-
-/// Na lacode o teclado começa no explorador: só atalhos que valem de qualquer tile.
-fn lacode_rows() -> Vec<Row> {
-    let key = |k: &str| full_key(k);
     vec![
-        Row::new(key("P"), "\u{f002}", "Buscar arquivo", FindFile),
-        Row::new(key("T"), "\u{f0f6}", "Buscar texto no projeto", FindText),
-        Row::new(key("Enter"), "\u{f120}", "Terminal", NewTerminal),
-        Row::new(key("G"), "\u{e702}", "lagit", ShowGit),
-        Row::new(key("Shift C"), "\u{f06a9}", "Claude Code", OpenClaude),
-        Row::new(key("K"), "\u{f11c}", "Menu de atalhos", ToggleHelp),
+        Row::new(
+            "t",
+            "Abrir terminal novo",
+            "explorador e terminal",
+            OpenFresh,
+        ),
+        Row::new(
+            "r",
+            "Continuar de onde parei",
+            "a última sessão",
+            RestoreSession,
+        )
+        .off(!session),
+        Row::new("e", "lacode", "arquivos e código", OpenCode).apart(),
+        Row::new("g", "lagit", "Git", ShowGit),
+        Row::new("n", "lanotes", "notas", ShowNotes),
+        Row::new("c", "Claude Code", "agente no terminal", OpenClaude),
+        Row::new("u", "Tutorial", "", Learn).quiet().divided(),
+        Row::new("p", "Todos os comandos", "", Palette).quiet(),
+        Row::new(",", "Preferências", "", Preferences).quiet(),
+        // fora da lista, para ela ficar curta, mas quem já usava a letra não a perde
+        Row::new("k", "", "", OpenOverkill).hidden(),
+        Row::new("b", "", "", FindFile).hidden(),
+        Row::new("m", "", "", OpenGemini).hidden(),
+        Row::new("o", "", "", OpenGpt).hidden(),
     ]
 }
 
@@ -455,7 +439,6 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Claude Code", "Shift C", Box::new(OpenClaude)),
         ("Gemini", "Shift G", Box::new(OpenGemini)),
         ("GPT", "Shift O", Box::new(OpenGpt)),
-        ("Overkill: janela só de agentes", "", Box::new(OpenOverkill)),
         ("Explorador de arquivos", "E", Box::new(ToggleExplorer)),
         ("Git", "G", Box::new(ToggleGit)),
         ("Notas", "N", Box::new(ToggleNotes)),
@@ -553,8 +536,6 @@ pub struct Workspace {
     gemini: Option<TileId>,
     gpt: Option<TileId>,
     git: Option<TileId>,
-    /// O lagit já deu as boas-vindas nesta janela.
-    git_seen: bool,
     notes: Option<TileId>,
     /// As notas, mesmo com o tile fechado: ao voltar, é a mesma nota, no mesmo lugar.
     notes_view: Option<Entity<NotesView>>,
@@ -621,7 +602,6 @@ impl Workspace {
             git: None,
             notes: None,
             notes_view: None,
-            git_seen: false,
             runner: None,
             trail: Vec::new(),
             shift: false,
@@ -698,15 +678,18 @@ impl Workspace {
         .detach();
         match start {
             Start::Terminal => {
-                this.new_terminal(None, false, window, cx);
-                if config::get().menu_ao_abrir && !this.strip.is_empty() {
+                let terminal = this.new_terminal(None, false, window, cx);
+                if config::get().menu_ao_abrir && terminal.is_some() {
                     this.open_home(window, cx);
+                } else {
+                    this.toggle_explorer(window, cx);
+                    if let Some(id) = terminal {
+                        this.strip.focus_id(id);
+                        this.sync(window, cx);
+                    }
                 }
             }
-            Start::Folder => {
-                this.toggle_explorer(window, cx);
-                this.welcome_code(window, cx);
-            }
+            Start::Folder => this.toggle_explorer(window, cx),
             Start::Git => this.open_git(this.root.clone(), window, cx),
             Start::Notes => this.toggle_notes(window, cx),
             Start::File(path) => {
@@ -748,15 +731,6 @@ impl Workspace {
     /// Leva o teclado para o tile focado, fechando o que estiver por cima.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.overlay = Overlay::None;
-        // as boas-vindas da lacode saem quando algo mais novo abre (os números só crescem)
-        if let Some(welcome) = self.welcome_tile()
-            && self
-                .tiles
-                .keys()
-                .any(|id| *id > welcome && self.explorer != Some(*id))
-        {
-            return self.remove(welcome, window, cx);
-        }
         if let Some(tile) = self.strip.focused().and_then(|id| self.tiles.get(&id)) {
             tile.focus_handle(cx).focus(window, cx);
         }
@@ -911,7 +885,7 @@ impl Workspace {
             while let Some(what) = asked.next().await {
                 let alive = this.update_in(cx, |this, window, cx| match what {
                     Asked::Git(folder) => this.open_git(folder, window, cx),
-                    Asked::Notes => this.show_notes(true, window, cx),
+                    Asked::Notes => this.show_notes(window, cx),
                     Asked::Open(path) if path.is_dir() => this.open_folder(&path, window, cx),
                     Asked::Open(path) => this.open_file(path, None, window, cx),
                 });
@@ -931,38 +905,10 @@ impl Workspace {
         if let Some((id, Tile::Explorer(e))) = open {
             e.update(cx, |e, cx| e.set_project(folder.to_path_buf(), cx));
             self.strip.focus_id(id);
-            return self.welcome_code(window, cx);
+            return self.sync(window, cx);
         }
-        self.on_explorer(&ExplorerEvent::Root(folder.to_path_buf()), cx);
+        self.on_explorer(&ExplorerEvent::Root(folder.to_path_buf()), window, cx);
         self.toggle_explorer(window, cx);
-        self.welcome_code(window, cx);
-    }
-
-    fn welcome_tile(&self) -> Option<TileId> {
-        let mut all = self.tiles.iter();
-        all.find_map(|(id, t)| matches!(t, Tile::Welcome(_)).then_some(*id))
-    }
-
-    /// Sem nenhum arquivo aberto, a lacode se apresenta no lugar dele. O teclado
-    /// fica no explorador.
-    fn welcome_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let busy = |t: &Tile| matches!(t, Tile::Editor(_) | Tile::Notebook(_) | Tile::Welcome(_));
-        if config::get().menu_ao_abrir && !self.tiles.values().any(busy) {
-            let view = cx.new(|cx| Welcome::new(lacode_banner, lacode_rows(), cx));
-            cx.subscribe_in(&view, window, |_, _, e: &WelcomeEvent, window, cx| {
-                if let WelcomeEvent::Run(action) = e {
-                    window.dispatch_action(action.boxed_clone(), cx);
-                }
-            })
-            .detach();
-            let id = self.add(Tile::Welcome(view));
-            self.strip
-                .insert(id, self.explorer, config::get().largura_editor, true);
-            if let Some(explorer) = self.explorer {
-                self.strip.focus_id(explorer);
-            }
-        }
-        self.sync(window, cx);
     }
 
     fn toggle_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -976,8 +922,8 @@ impl Workspace {
                     this.open_file(e.0.clone(), e.1, window, cx)
                 })
                 .detach();
-                cx.subscribe(&view, |this, _, e: &ExplorerEvent, cx| {
-                    this.on_explorer(e, cx)
+                cx.subscribe_in(&view, window, |this, _, e: &ExplorerEvent, window, cx| {
+                    this.on_explorer(e, window, cx)
                 })
                 .detach();
                 let id = self.add(Tile::Explorer(view));
@@ -989,8 +935,11 @@ impl Workspace {
         self.sync(window, cx);
     }
 
-    fn on_explorer(&mut self, e: &ExplorerEvent, cx: &mut Context<Self>) {
+    fn on_explorer(&mut self, e: &ExplorerEvent, window: &mut Window, cx: &mut Context<Self>) {
         match e {
+            ExplorerEvent::Terminal(folder) => {
+                self.terminal_in(folder.clone(), None, false, window, cx);
+            }
             ExplorerEvent::Error(text) => self.say(text.clone(), cx),
             ExplorerEvent::Root(root) => {
                 self.root = root.clone();
@@ -1134,9 +1083,6 @@ impl Workspace {
                 .detach();
                 cx.subscribe(&view, |this, _, _: &Worked, cx| this.read_git(cx))
                     .detach();
-                if config::get().menu_ao_abrir && !std::mem::replace(&mut self.git_seen, true) {
-                    view.update(cx, |g, cx| g.set_welcome(true, cx));
-                }
                 let id = self.add(Tile::Git(view));
                 self.git = Some(id);
                 self.strip
@@ -1150,12 +1096,11 @@ impl Workspace {
     fn toggle_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.notes {
             Some(id) if self.strip.focused() == Some(id) => self.remove(id, window, cx),
-            _ => self.show_notes(true, window, cx),
+            _ => self.show_notes(window, cx),
         }
     }
 
-    /// `welcome`: pode dar as boas-vindas, se for a primeira vez.
-    fn show_notes(&mut self, welcome: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.notes {
             self.strip.focus_id(id);
             return self.sync(window, cx);
@@ -1170,9 +1115,6 @@ impl Workspace {
                     this.say(say.0.clone(), cx)
                 })
                 .detach();
-                if welcome && config::get().menu_ao_abrir {
-                    view.update(cx, |n, cx| n.set_welcome(true, cx));
-                }
                 self.notes_view = Some(view.clone());
                 view
             }
@@ -1186,7 +1128,7 @@ impl Workspace {
 
     /// Uma nota nova, pronta para escrever, de qualquer lugar.
     fn new_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_notes(false, window, cx);
+        self.show_notes(window, cx);
         if let Some(view) = self.notes_view.clone() {
             view.update(cx, |n, cx| n.new_note(window, cx));
         }
@@ -1597,8 +1539,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<TileId> {
-        // abre onde a pessoa está
-        let folder = self.folder(cx);
+        // abre onde a pessoa está; no explorador, na pasta escolhida
+        let folder = match self.strip.focused().and_then(|id| self.tiles.get(&id)) {
+            Some(Tile::Explorer(e)) if command.is_none() => e.read(cx).folder(),
+            _ => self.folder(cx),
+        };
         self.terminal_in(folder, command, stack, window, cx)
     }
 
@@ -1711,7 +1656,7 @@ impl Workspace {
                 Some(id)
             }
             Saved::Notes => {
-                self.show_notes(false, window, cx);
+                self.show_notes(window, cx);
                 self.notes
             }
             Saved::Terminal(dir) => self.terminal_in(dir, None, false, window, cx),
@@ -1750,7 +1695,7 @@ impl Workspace {
         // o que o latty abriu sozinho sai no final, a menos que já tenha sido usado
         let fresh = |id: &TileId| match self.tiles.get(id) {
             Some(Tile::Terminal(t)) => !t.read(cx).used(),
-            Some(Tile::Explorer(_) | Tile::Welcome(_)) => true,
+            Some(Tile::Explorer(_)) => true,
             _ => false,
         };
         let old: Vec<_> = self.strip.ids().filter(fresh).collect();
@@ -2023,20 +1968,6 @@ impl Workspace {
         if key.key.is_empty() {
             return false;
         }
-        // a primeira tecla no lagit tira as boas-vindas, e faz o que sempre faz
-        if let Some(Tile::Git(g)) = self.strip.focused().and_then(|id| self.tiles.get(&id))
-            && !key.modifiers.platform
-            && g.focus_handle(cx).is_focused(window)
-        {
-            g.update(cx, |g, cx| g.set_welcome(false, cx));
-        }
-        // na lanotes também
-        if let Some(Tile::Notes(n)) = self.strip.focused().and_then(|id| self.tiles.get(&id))
-            && !key.modifiers.platform
-            && n.focus_handle(cx).is_focused(window)
-        {
-            n.update(cx, |n, cx| n.set_welcome(false, cx));
-        }
         if let Some(n) = self.notebook() {
             let n = n.read(cx);
             let inside = n.editing() && n.focus_handle(cx).is_focused(window);
@@ -2168,7 +2099,7 @@ impl Workspace {
             Some(Tile::Table(_)) => 14,
             Some(Tile::Sql(_)) => 15,
             Some(Tile::Notes(_)) => 10,
-            Some(Tile::Welcome(_)) | None => 2,
+            None => 2,
         };
         let page = |name, tips: Vec<Tip>| Page {
             name,
@@ -2298,14 +2229,35 @@ impl Workspace {
         let home = cx.new(|cx| Welcome::new(latty_banner, rows, cx));
         cx.subscribe_in(&home, window, |this, _, e: &WelcomeEvent, window, cx| {
             this.sync(window, cx);
-            if let WelcomeEvent::Run(action) = e {
-                window.dispatch_action(action.boxed_clone(), cx);
+            match e {
+                WelcomeEvent::Run(action) => window.dispatch_action(action.boxed_clone(), cx),
+                WelcomeEvent::Close => this.open_fresh(window, cx),
             }
         })
         .detach();
         home.focus_handle(cx).focus(window, cx);
         self.overlay = Overlay::Home(home);
         cx.notify();
+    }
+
+    /// O começo de sempre: o explorador ao lado do terminal, com o teclado no terminal.
+    fn open_fresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.explorer.is_none() {
+            self.toggle_explorer(window, cx);
+        }
+        self.focus_terminal(window, cx);
+    }
+
+    /// Só o explorador: o terminal que já esperava atrás da tela de início sai.
+    fn open_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let idle = |id: &TileId| matches!(self.tiles.get(id), Some(Tile::Terminal(t)) if !t.read(cx).used());
+        let idle: Vec<_> = self.strip.ids().filter(idle).collect();
+        if self.explorer.is_none() {
+            self.toggle_explorer(window, cx);
+        }
+        for id in idle {
+            self.remove(id, window, cx);
+        }
     }
 
     fn open_menu(&mut self, look: bool, font: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -2443,7 +2395,7 @@ impl Workspace {
                 Some(Ai::Gpt) => tips::gpt(),
                 None => tips::terminal(),
             },
-            Some(Tile::Welcome(_)) | None => Vec::new(),
+            None => Vec::new(),
         }
     }
 
@@ -2709,7 +2661,6 @@ impl Workspace {
                 };
                 ("\u{f249}", name.into())
             }
-            Tile::Welcome(_) => ("\u{f121}", "lacode".into()),
             Tile::Terminal(t) => {
                 let icon = match self.ai(id) {
                     Some(Ai::Claude) => "\u{f06a9}",
@@ -2909,7 +2860,7 @@ impl Workspace {
         let id = self.strip.focused();
         match id.and_then(|id| self.tiles.get(&id)) {
             Some(Tile::Explorer(_)) => ("EXPLORADOR".into(), p.yellow),
-            Some(Tile::Editor(_) | Tile::Welcome(_)) => ("IDE".into(), p.blue),
+            Some(Tile::Editor(_)) => ("IDE".into(), p.blue),
             Some(Tile::Notebook(_)) => ("NOTEBOOK".into(), p.blue),
             Some(Tile::Pdf(_)) => ("PDF".into(), p.red),
             Some(Tile::Picture(_)) => ("IMAGEM".into(), p.pink),
@@ -3326,6 +3277,8 @@ impl Render for Workspace {
             ToggleZoom => |this, _w, cx| { this.strip.toggle_zoom(); this.snap = true; cx.notify() },
             CloseTile => |this, window, cx| this.close_focused(window, cx),
             RestoreSession => |this, window, cx| this.restore(window, cx),
+            OpenFresh => |this, window, cx| this.open_fresh(window, cx),
+            OpenCode => |this, window, cx| this.open_code(window, cx),
             NewTerminal => |this, window, cx| { this.new_terminal(None, false, window, cx); },
             StackTerminal => |this, window, cx| { this.new_terminal(None, true, window, cx); },
             OpenClaude => |this, window, cx| this.open_claude(window, cx),
@@ -3335,7 +3288,7 @@ impl Render for Workspace {
             ToggleExplorer => |this, window, cx| this.toggle_explorer(window, cx),
             ToggleGit => |this, window, cx| this.toggle_git(window, cx),
             ToggleNotes => |this, window, cx| this.toggle_notes(window, cx),
-            ShowNotes => |this, window, cx| this.show_notes(true, window, cx),
+            ShowNotes => |this, window, cx| this.show_notes(window, cx),
             NewNote => |this, window, cx| this.new_note(window, cx),
             ReviewClaude => |this, window, cx| this.review_claude(window, cx),
             ShowExplorer => |this, window, cx| if this.explorer.is_none() || this.strip.focused() != this.explorer { this.toggle_explorer(window, cx) },
@@ -3391,11 +3344,6 @@ impl Workspace {
             Tile::Terminal(t) => Some(t.clone()),
             _ => None,
         }
-    }
-
-    pub fn git_welcoming(&self, cx: &App) -> bool {
-        let git = self.git.and_then(|id| self.tiles.get(&id));
-        matches!(git, Some(Tile::Git(g)) if g.read(cx).welcoming())
     }
 
     pub fn notes_view(&self) -> Option<Entity<NotesView>> {

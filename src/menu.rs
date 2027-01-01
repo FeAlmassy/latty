@@ -51,11 +51,9 @@ enum Row {
 
 use Row::*;
 
-const ACTIONS: [Row; 8] = [
-    Terminal, Explorer, Git, Notes, Claude, Overkill, Learn, Commands,
-];
+const ACTIONS: [Row; 7] = [Terminal, Explorer, Git, Notes, Claude, Learn, Commands];
 /// Fora da lista, para ela ficar curta, mas a letra funciona.
-const HIDDEN: [Row; 4] = [Files, Text, Gemini, Gpt];
+const HIDDEN: [Row; 5] = [Files, Text, Gemini, Gpt, Overkill];
 const LOOK: [Row; 7] = [Theme, Opacity, Blur, Corners, Font, FontSize, Prompt];
 const BEHAVIOR: [Row; 8] = [
     CopySelection,
@@ -105,7 +103,7 @@ impl Row {
             Smart => "Sugestões e erros no código",
             Format => "Formatar ao salvar",
             Alerts => "Avisar quando algo terminar",
-            Startup => "Telas de início ao abrir",
+            Startup => "Tela de início ao abrir",
             ManyClaude => "Claude no overkill",
             ManyGemini => "Gemini no overkill",
             ManyGpt => "GPT no overkill",
