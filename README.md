@@ -80,7 +80,8 @@ comando (`ls`, `cd`, `mkdir`...), e o `Enter` é sempre seu.
 |---|---|
 | `W` `A` `S` `D` | andar |
 | `Q` / `E` ou `←` / `→` | palavra anterior / próxima |
-| `Option` + essas | selecionar (no Linux, `Ctrl`) |
+| `↑` / `↓` | começo / fim da linha |
+| `Option` + letras, ou + `←` `→` | selecionar (no Linux, `Ctrl`) |
 | `R` / `F` | mover a linha para cima / para baixo |
 | `C` / `X` | duplicar / apagar a linha |
 | `V` | selecionar o próximo igual, para mudar todos juntos |
@@ -98,7 +99,7 @@ nos arquivos salvos; `Enter` abre na linha. As duas olham o projeto da pasta em 
 `.gitignore` manda.
 
 **Editor:** sem modos, é só digitar. `Cmd+Z` desfaz, `Cmd+C/X/V`, `Shift+↑ ↓`
-seleciona linhas, `Alt+setas` anda por palavra, `Ctrl+A` / `Ctrl+E` vão ao começo / fim da linha.
+(ou `Ctrl+A` / `Ctrl+E`) vai ao começo / fim da linha, `Alt+setas` anda por palavra.
 
 **Ajuda no código:** sugestões enquanto digita (`↑ ↓` escolhe, `Enter` aceita), erros sublinhados,
 explicações, renomear e consertos. O erro da linha do cursor aparece na barra de baixo, no lugar do nome do arquivo, e

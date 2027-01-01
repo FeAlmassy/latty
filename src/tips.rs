@@ -101,6 +101,6 @@ pub fn editor() -> Vec<Tip> {
         Tip::show(sys("Cmd Z", "Ctrl Z"), "desfazer"),
         Tip::show(sys("Cmd C", "Ctrl C"), "copiar"),
         Tip::show(sys("Cmd V", "Ctrl V"), "colar"),
-        Tip::show("Shift ↑ ↓", "selecionar linhas"),
+        Tip::show("Shift ↑ ↓", "começo / fim da linha"),
     ]
 }

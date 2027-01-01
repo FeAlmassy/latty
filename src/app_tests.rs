@@ -933,6 +933,12 @@ fn shift_segurado(cx: &mut TestAppContext) {
     assert_eq!(place(&w, cx), word);
     walk(cx, "left");
     assert_eq!(place(&w, cx), "c.txt:1:1");
+    // para cima e para baixo: começo e fim da mesma linha, sem selecionar
+    walk(cx, "s down");
+    assert_eq!(place(&w, cx), "c.txt:2:5");
+    walk(cx, "up");
+    assert_eq!(place(&w, cx), "c.txt:2:1");
+    walk(cx, "w");
     walk(cx, "+right");
     cx.simulate_input("um");
     assert_eq!(text(cx), "um y\ntres\num fim\n");

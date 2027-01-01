@@ -4,9 +4,9 @@
 use gpui::{Action, Modifiers};
 use gpui_base::actions::{SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_component::input::{
-    CopyLineDown, DeleteLine, MoveDown, MoveLeft, MoveLineDown, MoveLineUp, MoveRight,
-    MoveToNextWord, MoveToPreviousWord, MoveUp, SelectNextOccurrence, SelectToNextWordEnd,
-    SelectToPreviousWordStart,
+    CopyLineDown, DeleteLine, MoveDown, MoveEnd, MoveHome, MoveLeft, MoveLineDown, MoveLineUp,
+    MoveRight, MoveToNextWord, MoveToPreviousWord, MoveUp, SelectNextOccurrence,
+    SelectToNextWordEnd, SelectToPreviousWordStart,
 };
 use tpp_base::config::{self, Walk};
 
@@ -45,6 +45,8 @@ pub fn find(key: &str, select: bool) -> Option<Do> {
         // as setas dos lados valem como Q e E; selecionando, o editor já vai de palavra em palavra
         "left" if !select => act(Box::new(MoveToPreviousWord)),
         "right" if !select => act(Box::new(MoveToNextWord)),
+        "up" if !select => act(Box::new(MoveHome)),
+        "down" if !select => act(Box::new(MoveEnd)),
         k if k == c.cima => pick(Box::new(MoveUp), Box::new(SelectUp)),
         k if k == c.baixo => pick(Box::new(MoveDown), Box::new(SelectDown)),
         k if k == c.esquerda => pick(Box::new(MoveLeft), Box::new(SelectLeft)),
@@ -106,6 +108,7 @@ pub fn list() -> Vec<(String, String)> {
     .map(|(k, what)| (format!("Shift {}", name(k)), what.to_string()))
     .into();
     all.push(("Shift ← →".into(), "palavra anterior / próxima".into()));
+    all.push(("Shift ↑ ↓".into(), "começo / fim da linha".into()));
     all.push((format!("Shift {SELECT}"), "andando, seleciona".into()));
     all.push(("Caps Lock".into(), "letras maiúsculas".into()));
     all
