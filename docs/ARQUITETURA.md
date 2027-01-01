@@ -67,7 +67,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `~/ladata/src/console.rs` | tile de SQL |
 | `~/lagit/src/git.rs` | conversa com o programa `git`, sem tela |
 | `~/lagit/src/conflict.rs`, `hunks.rs`, `stash.rs` | conflitos, trechos e mudanças guardadas, sem tela |
-| `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches, histórico, guardadas e Claude |
+| `~/lagit/src/commits.rs`, `graph.rs` | mexer em commits e tags, e o desenho das branches, sem tela |
+| `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches, histórico, guardadas e Claude; o desenho é em `view/paint.rs` |
 | `~/lagit/src/review.rs` | o que o Claude mudou desde um pedido, sem tela |
 | `~/lanotes/src/notes.rs` | as notas no disco, sem tela: ler, salvar sem perder nada, dar nome |
 | `~/lanotes/src/text.rs` | tarefas e listas no texto, sem tela |
@@ -220,6 +221,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   atrapalhar o Claude usando o git ao mesmo tempo.
 - **Trechos e conflitos no lagit:** `GitView::inside` diz qual trecho está escolhido. Toda ação leva junto o que estava na
   tela (`seen`) e só acontece se o arquivo ainda for aquele; senão, pede para conferir.
+- **Listas do lagit:** todas são lidas juntas (`Lists`), porque o histórico e outra aba ficam à vista ao mesmo tempo. `shown` diz
+  quais itens passam no filtro: a posição na tela não é a posição na lista. `side` é a última aba fora do histórico.
+- **Tamanho do tile no lagit:** `measure` anota a largura no desenho e pede outro se mudou; abaixo de `NARROW`, uma aba por vez.
 
 ## O app do Mac
 - `bin/instalar` monta o `latty.app` com `assets/Info.plist` e `assets/latty.icns`. O ícone é desenhado

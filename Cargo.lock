@@ -4045,7 +4045,7 @@ dependencies = [
 
 [[package]]
 name = "lagit"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gpui",
  "latty-base",
@@ -4080,7 +4080,7 @@ dependencies = [
 
 [[package]]
 name = "latty"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "alacritty_terminal",
  "futures",

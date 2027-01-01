@@ -140,6 +140,9 @@
 ## Feito na v0.42.0
 - [x] Overkill, etapa 3: ligações entre agentes, e uma cópia do projeto para cada um
 
+## Feito na v0.43.0
+- [x] lagit: desenho novo, mexer em commits, tags, filtro e o desenho das branches
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)

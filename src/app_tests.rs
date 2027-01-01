@@ -1476,7 +1476,7 @@ fn git_branches_e_historico(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(git(&["branch"]).trim(), "* nd1-x");
 
-    // no histórico as teclas de commit e de branch não fazem nada
+    // no histórico, c e d não fazem nada, e n cria uma branch a partir do commit
     // a barra de baixo mostra a branch
     assert_eq!(
         w.read_with(cx, |w, _| w.git_branch()).as_deref(),
@@ -1488,8 +1488,183 @@ fn git_branches_e_historico(cx: &mut TestAppContext) {
             cx.run_until_parked();
         }
     };
-    press("3 c n d space enter left right right");
-    assert!(summary(&w, cx).ends_with("[git: nd1-x]"));
+    press("3 c d n o u t r a enter left right right");
+    assert!(summary(&w, cx).ends_with("[git: outra]"));
+}
+
+/// Mexer em commits e tags, o filtro e os arquivos de um commit.
+#[gpui::test]
+fn git_acoes_novas(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let text = repository(root);
+    let git = |args: &[&str]| lagit::git::run(root, args).unwrap();
+    std::fs::write(root.join("a.txt"), text.replace("linha 5\n", "CINCO\n")).unwrap();
+    std::fs::write(root.join("b.txt"), "b\n").unwrap();
+    let (w, cx) = open(root, Start::Folder, cx);
+
+    // commit com descrição: duas perguntas
+    press(cx, "cmd-g space shift-c u m enter d o i s enter");
+    assert_eq!(git(&["log", "-1", "--format=%B"]).trim(), "um\n\ndois");
+    // o que faltou entra no mesmo commit
+    press(cx, "space shift-a");
+    cx.simulate_prompt_answer("Pôr");
+    cx.run_until_parked();
+    assert!(git(&["show", "--stat", "HEAD"]).contains("b.txt"));
+    assert_eq!(git(&["rev-list", "--count", "HEAD"]).trim(), "2");
+
+    // reescrever a mensagem, e uma tag no commit
+    press(cx, "3 w x enter shift-t v 1 enter");
+    assert_eq!(git(&["log", "-1", "--format=%s"]).trim(), "xum");
+    assert_eq!(git(&["tag"]).trim(), "v1");
+    // a tag aparece na outra página das branches, e sai de lá
+    press(cx, "2 ] d");
+    cx.simulate_prompt_answer("Apagar");
+    cx.run_until_parked();
+    assert!(git(&["tag"]).is_empty());
+
+    // filtro: o que não existe não some com a lista; Esc tira
+    press(cx, "[ 3 / i n i c enter y");
+    let copied = cx.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(
+        copied.as_deref(),
+        Some(git(&["rev-parse", "HEAD~1"]).trim())
+    );
+    press(cx, "escape up up i");
+    cx.simulate_prompt_answer("Inverter");
+    cx.run_until_parked();
+    assert!(!root.join("b.txt").exists());
+
+    // desfazer o último commit deixa os arquivos como estão
+    press(cx, "u");
+    cx.simulate_prompt_answer("Desfazer");
+    cx.run_until_parked();
+    assert_eq!(git(&["rev-list", "--count", "HEAD"]).trim(), "2");
+    assert!(!root.join("b.txt").exists());
+
+    // Enter num commit anda pelos arquivos dele, e abre o escolhido
+    press(cx, "3 ] ] [ [ enter enter");
+    let e = w.read_with(cx, |w, _| w.focused_editor().unwrap());
+    assert!(e.read_with(cx, |e, _| e.path().ends_with("a.txt")));
+}
+
+/// O lagit num projeto com branches, em janela larga e estreita.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; rode quando mexer no visual"]
+fn foto_lagit() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = &dir.path().join("receitas");
+    std::fs::create_dir(root).unwrap();
+    repository(root);
+    let git = |args: &[&str]| lagit::git::run(root, args).unwrap();
+    let write = |f: &str, t: &str| {
+        let path = root.join(f);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, t).unwrap();
+    };
+    let save = |f: &str, t: &str, m: &str| {
+        write(f, t);
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", m]);
+    };
+    let code = "fn massa(ovos: u32) -> u32 {\n    let farinha = ovos * 100;\n    farinha\n}\n";
+    save("src/massa.rs", code, "Receita da massa");
+    save("src/molho.rs", "fn molho() {}\n", "Molho de tomate");
+    git(&["tag", "v1.0"]);
+    git(&["switch", "-qc", "sobremesas"]);
+    save("src/pudim.rs", "fn pudim() {}\n", "Pudim de leite");
+    save("src/bolo.rs", "fn bolo() {}\n", "Bolo de cenoura");
+    git(&["switch", "-q", "main"]);
+    save("README.md", "# Receitas\n", "Explica o projeto no README");
+    git(&[
+        "merge",
+        "-q",
+        "--no-ff",
+        "-m",
+        "Junta as sobremesas",
+        "sobremesas",
+    ]);
+    git(&["tag", "v1.1"]);
+    git(&["switch", "-qc", "bebidas"]);
+    save("src/suco.rs", "fn suco() {}\n", "Suco de laranja");
+    git(&["switch", "-q", "main"]);
+    save(
+        "src/molho.rs",
+        "fn molho() {\n    tomate();\n}\n",
+        "Molho com tomate de verdade",
+    );
+    save("src/forno.rs", "fn forno() {}\n", "Liga o forno antes");
+    write("src/queijo.rs", "fn queijo() {}\n");
+    git(&[
+        "--no-literal-pathspecs",
+        "stash",
+        "push",
+        "-qu",
+        "-m",
+        "queijo pela metade",
+    ]);
+    let code = code.replace("* 100", "* 120").replace(
+        "    farinha\n",
+        "    let agua = farinha / 2;\n    farinha + agua\n",
+    );
+    write("src/massa.rs", &code);
+    write("src/forno.rs", "fn forno() {\n    aquece(180);\n}\n");
+    write("docs/fotos/pizza.txt", "foto\n");
+    git(&["add", "src/forno.rs"]);
+
+    let system = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(system, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    for (size_name, width, height) in [("", 1440.0, 900.0), ("-estreito", 700.0, 620.0)] {
+        let window = cx
+            .open_window(size(px(width), px(height)), |window, cx| {
+                let w = cx.new(|cx| new_workspace(root.clone(), Start::Folder, window, cx));
+                cx.new(|cx| crate::frame(w, window, cx))
+            })
+            .unwrap();
+        let mut shot = |name: &str, keys: &str| {
+            for key in keys.split_whitespace() {
+                let key = Keystroke::parse(key.to_string().leak()).unwrap();
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.draw(cx).clear(cx);
+                    window.dispatch_keystroke(key, cx)
+                })
+                .unwrap();
+                for _ in 0..12 {
+                    cx.advance_clock(Duration::from_millis(25));
+                    cx.run_until_parked();
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+            // o primeiro desenho mede o tile; o segundo já sai no tamanho certo
+            for _ in 0..2 {
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+            }
+            cx.capture_screenshot(window.into())
+                .unwrap()
+                .save(out.join(format!("70-lagit-{name}{size_name}.png")))
+                .unwrap();
+        };
+        let full = if size_name.is_empty() {
+            "cmd-g cmd-f down down"
+        } else {
+            "cmd-g down down"
+        };
+        shot("mudancas", full);
+        shot("historico", "3 down down down");
+        shot("branches", "2 down");
+    }
 }
 
 #[gpui::test]

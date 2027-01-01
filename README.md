@@ -285,9 +285,10 @@ e `-` passa para a de cima; a árvore continua inteira. `lacode .` de novo volta
 Ícone laranja é a raiz de um repositório git; metade laranja, uma pasta dentro dele; azul, uma pasta sem git.
 
 **Git:** `1` mudanças, `2` branches, `3` histórico, `4` guardadas, `5` Claude (ou `← →`). Nas branches, `Enter` troca, `n` cria,
-`m` junta a escolhida na atual e `d` apaga. No histórico, laranja = ainda não enviado. Nas mudanças, `espaço` marca o arquivo para o commit, `a` marca tudo, `d` descarta (a versão atual vai para a Lixeira), `c` faz o commit, `p` envia,
+`m` junta a escolhida na atual e `d` apaga. O histórico fica sempre à vista, com o desenho das branches; laranja = ainda não enviado. `u` desfaz o último
+commit, e `i` inverte o escolhido. Nas mudanças, `espaço` marca o arquivo para o commit, `a` marca tudo, `d` descarta (a versão atual vai para a Lixeira), `c` faz o commit, `p` envia,
 `b` baixa, `Enter` abre o arquivo na linha que mudou, `Shift+↑↓` rola as mudanças.
-Verde = marcado, vermelho = ainda não. `t` entra no arquivo para marcar ou descartar só um trecho, e é onde se resolvem
+Caixinha verde = marcado. `t` entra no arquivo para marcar ou descartar só um trecho, e é onde se resolvem
 conflitos: `e` fica com o desta branch, `o` com o da outra, `j` com os dois; `x` desiste da junção. `g` guarda tudo para
 depois. Mais no [README do lagit](https://github.com/FeAlmassy/lagit).
 
