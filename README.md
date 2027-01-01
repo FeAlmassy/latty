@@ -45,6 +45,28 @@ Fora do latty, o `lacode` e o `lagit` abrem um latty novo.
 Para instalar, ou depois de mudar o código: `~/latty/bin/instalar`. Ele compila e põe o `latty.app` em
 `~/Applications`; o comando `latty` abre esse mesmo app.
 
+### No Linux (Omarchy e Arch)
+
+> Ainda não foi aberto num Linux de verdade: o código passa na conferência para Linux, mas espere ajustes.
+
+O Omarchy já traz quase tudo. Num terminal:
+
+```sh
+gh auth login         # uma vez, porque os repositórios são privados
+cd ~
+gh repo clone FeAlmassy/latty
+gh repo clone FeAlmassy/lacode
+gh repo clone FeAlmassy/lagit
+~/latty/bin/instalar  # se faltar algum pacote, diz qual comando rodar
+```
+
+Depois, abra pelo menu de programas ou com `latty`. Para atualizar: `git pull` nas três pastas e `bin/instalar` de novo.
+
+- A tecla principal é `Alt`. O Omarchy usa a `Super`, então os dois não brigam.
+- A força do desfoque é a do Hyprland, na configuração dele.
+- Os terminais usam o shell do sistema (no Omarchy, o bash). O menu do `Tab`, as sugestões e as cores do Mac vêm do zsh
+  de lá, e não aparecem.
+
 ## Atalhos
 
 No Linux, troque `Cmd` por `Alt`.
@@ -107,7 +129,8 @@ voltam os programas que estavam rodando, o texto dos terminais nem as variáveis
 Instalar: `brew install --cask antigravity-cli`. Na primeira vez ele pede para entrar com a conta Google.
 Para usar outro programa, mude `gemini` nas preferências.
 
-**GPT:** usa o Codex CLI (comando `codex`), da OpenAI. Instalar: `brew install --cask codex`. Na primeira vez
+**GPT:** usa o Codex CLI (comando `codex`), da OpenAI. Instalar: `brew install --cask codex`, ou no Omarchy
+`sudo pacman -S openai-codex`. Na primeira vez
 ele pede para entrar com a conta do ChatGPT. Para usar outro programa, mude `gpt` nas preferências.
 
 **Barra de baixo:** mostra onde o teclado está (TERMINAL, IDE, EXPLORADOR, GIT, CLAUDE, GEMINI, GPT...). Num
@@ -154,11 +177,11 @@ nos arquivos salvos; `Enter` abre na linha. As duas olham o projeto da pasta em 
 explicações, renomear e consertos. O erro da linha do cursor aparece na barra de baixo, no lugar do nome do arquivo, e
 a barra de baixo conta erros e avisos. Precisa do programa de cada linguagem:
 
-| Linguagem | O que instalar |
-|---|---|
-| Rust | `rustup component add rust-analyzer` |
-| Python | `brew install ty ruff` |
-| C e C++ | `xcode-select --install` (traz o `clangd`) |
+| Linguagem | No Mac | No Omarchy |
+|---|---|---|
+| Rust | `rustup component add rust-analyzer` | `sudo pacman -S rust-analyzer` |
+| Python | `brew install ty ruff` | `sudo pacman -S ty ruff` |
+| C e C++ | `xcode-select --install` (traz o `clangd`) | já vem (`clang`) |
 
 Salvar também arruma a formatação. Em C e C++, só se o projeto tiver um `.clang-format`. Os dois se
 desligam no menu iniciar. Código de bibliotecas abre só para leitura.

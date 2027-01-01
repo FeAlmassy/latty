@@ -165,6 +165,13 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - Aberto pelo Dock não há `LANG` nem o PATH do usuário: o terminal define o idioma, e o PATH vem do
   shell (`-l -i`). O lagit roda fora do shell, só com o PATH básico do Mac.
 
+## No Linux
+- `bin/instalar` confere os pacotes (`pacman -T`), compila, cria o comando `latty` e a entrada no menu de programas, com
+  `assets/latty.png`. O nome `latty.desktop` precisa ser igual ao `app_id` da janela, senão o ícone não aparece.
+- **Conferir a partir do Mac:** `cargo check --workspace --all-targets --target x86_64-unknown-linux-gnu`, com outro
+  `CARGO_TARGET_DIR`. Pede `CC`, `AR` e `PKG_CONFIG` para Linux; como nada é montado, servem scripts que só criam
+  arquivos vazios. Acha erro de código, não de funcionamento.
+
 ## Armadilhas
 - **Olhar dentro da Mesa, dos Documentos ou dos Downloads faz o macOS pedir permissão.** O explorador só procura o `.git`
   delas depois de abertas.

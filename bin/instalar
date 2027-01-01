@@ -1,16 +1,52 @@
 #!/bin/sh
-# Compila e, no Mac, põe o latty.app em ~/Applications.
+# Compila e instala: no Mac, o latty.app em ~/Applications; no Linux, o comando e o menu de programas.
 set -e
 cd "$(dirname "$(readlink -f "$0")")/.."
+# no Arch e no Omarchy, diz o que falta antes de compilar; não instala nada sozinho
+if command -v pacman >/dev/null 2>&1; then
+  MISSING=$(pacman -T base-devel rust wayland libxcb libxkbcommon-x11 fontconfig freetype2 \
+    vulkan-icd-loader glib2 ttf-jetbrains-mono-nerd | tr '\n' ' ') || true
+  if [ -n "$MISSING" ]; then
+    echo "Faltam alguns pacotes. Rode isto e tente de novo:" >&2
+    echo "  sudo pacman -S --needed $MISSING" >&2
+    exit 1
+  fi
+fi
 cargo build --release -j5
 # os comandos `lacode` e `lagit`, ao lado do `latty`; nunca troca um que já exista
 BIN="$HOME/.local/bin"
+if [ "$(uname)" = Linux ] && [ ! -e "$BIN/latty" ] && [ ! -L "$BIN/latty" ]; then
+  mkdir -p "$BIN"
+  ln -s "$PWD/bin/latty" "$BIN/latty"
+fi
 for name in lacode lagit; do
   if [ -L "$BIN/latty" ] && [ ! -e "$BIN/$name" ] && [ ! -L "$BIN/$name" ]; then
     ln -s "$PWD/bin/$name" "$BIN/$name"
   fi
 done
-[ "$(uname)" = Darwin ] || exit 0
+if [ "$(uname)" != Darwin ]; then
+  DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+  mkdir -p "$DATA/applications" "$DATA/icons/hicolor/512x512/apps"
+  cp assets/latty.png "$DATA/icons/hicolor/512x512/apps/latty.png"
+  # o programa direto, e não o comando: quem abre pelo menu não pode perder o processo
+  cat >"$DATA/applications/latty.desktop" <<FIM
+[Desktop Entry]
+Type=Application
+Name=latty
+Comment=Terminal, IDE e Git
+Exec="$PWD/target/release/latty"
+Icon=latty
+Terminal=false
+Categories=System;TerminalEmulator;Development;
+StartupWMClass=latty
+FIM
+  echo "latty instalado. Abra pelo menu de programas ou com o comando latty."
+  case ":$PATH:" in
+  *":$BIN:"*) ;;
+  *) echo "Para o comando funcionar, ponha $BIN no PATH." ;;
+  esac
+  exit 0
+fi
 
 NEW=target/latty.app
 DEST="$HOME/Applications/latty.app"

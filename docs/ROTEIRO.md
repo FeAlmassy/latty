@@ -101,6 +101,7 @@
 
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
+- [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)
 - [ ] Buscar no que já passou no terminal
 - [ ] Notebooks: sugestões e erros dentro das células, busca, fórmulas
 - [ ] Usar no dia a dia e corrigir o que incomodar
@@ -109,13 +110,12 @@
 - [ ] Explorador: um pontinho no repositório com mudança sem commit ou commit sem enviar, se fizer falta
 - [ ] Auxílios do terminal embutidos, para funcionar em computador sem os plugins
       (hoje vêm do `~/.zshrc`)
-- [ ] Testar no Linux, com atalho no menu de programas
 - [ ] Ajuda no código em outras linguagens (JavaScript, Go...)
 - [ ] Depurador
 - [ ] Workspaces, layouts prontos
 
 ## Limitações conhecidas
-- Nunca foi aberta no Linux.
+- Nunca foi aberta no Linux; só se sabe que o código passa na conferência.
 - Ajuda no código só em Rust, Python e C/C++, e em arquivos de até 2 MB.
 - O `rust-analyzer` pode usar mais de 1 GB de memória em projeto grande.
 - Não renomeia quando seria preciso renomear também arquivos.

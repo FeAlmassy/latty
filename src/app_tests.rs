@@ -3,9 +3,11 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
     time::{Duration, Instant},
 };
+// só as fotos usam
+#[cfg(target_os = "macos")]
+use std::sync::Arc;
 
 use gpui::{
     ClipboardItem, Context, Entity, Focusable, Keystroke, Modifiers, MouseButton, TestAppContext,
@@ -2652,6 +2654,7 @@ fn foto_repos() {
 }
 
 /// Fotos do editor com o ty ligado.
+#[cfg(target_os = "macos")]
 #[test]
 #[ignore]
 fn foto_codigo() {
