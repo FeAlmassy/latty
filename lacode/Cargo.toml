@@ -1,6 +1,6 @@
 [package]
 name = "lacode"
-version = "0.13.0"
+version = "0.14.0"
 edition = "2024"
 description = "lacode: a IDE do latty (editor, explorador e busca de arquivos)"
 publish = false
@@ -14,6 +14,8 @@ ignore = "0.4"
 anyhow = "1"
 base64 = "0.22"
 libc = "0.2"
+# a mesma que o gpui-component já traz
+similar = "2.7"
 futures = "0.3"
 serde.workspace = true
 serde_json.workspace = true

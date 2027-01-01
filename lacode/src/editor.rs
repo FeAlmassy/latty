@@ -13,13 +13,17 @@ use gpui::{
 };
 use gpui_component::{
     RopeExt,
-    input::{Editor, EditorState, InputEvent, Position, Rope, TabSize},
+    input::{
+        Editor, EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Position,
+        Rope, TabSize,
+    },
 };
 use latty_base::{config, links, theme};
 use lsp_types::DiagnosticSeverity as Severity;
 
 use crate::{
     assist::{self, Assist},
+    changes::{self, Base},
     edits, hop, lsp, servers,
 };
 
@@ -72,6 +76,13 @@ pub struct FileEditor {
     problems: Vec<Problem>,
     connecting: Task<()>,
     syncing: Task<()>,
+    /// Como o arquivo está no último commit, e as marcas do que mudou desde então.
+    base: Base,
+    changes: GutterDecorationCollection,
+    /// Tema com que as marcas foram pintadas.
+    changes_theme: &'static str,
+    basing: Task<()>,
+    comparing: Task<()>,
     /// Pulando para um ponto da tela: o que já foi digitado.
     hop: Option<String>,
     /// A pessoa está escrevendo. Só informa: nenhuma tecla muda por causa disto.
@@ -231,12 +242,18 @@ impl FileEditor {
                 s.set_cursor_position(Position::new(1, 4), window, cx)
             });
         }
+        // criada já, mesmo sem marcas: o espaço delas fica guardado e o texto não pula depois
+        let changes = state.update(cx, |s, cx| {
+            s.set_gutter_decorations_width(px(4.0), cx);
+            s.create_gutter_decorations_collection(Vec::new(), cx)
+        });
         Ok(cx.new(|cx| {
             cx.subscribe(&state, |this: &mut Self, _, e: &InputEvent, cx| {
                 if matches!(e, InputEvent::Change) {
                     this.hop = None;
                     this.update_dirty(cx);
                     this.sync_soon(cx);
+                    this.compare_soon(cx);
                 }
             })
             .detach();
@@ -247,7 +264,12 @@ impl FileEditor {
                         .timer(Duration::from_millis(700))
                         .await;
                     if this
-                        .update_in(cx, |this, window, cx| this.check_disk(window, cx))
+                        .update_in(cx, |this, window, cx| {
+                            this.check_disk(window, cx);
+                            if this.base.stale() {
+                                this.read_base(cx);
+                            }
+                        })
                         .is_err()
                     {
                         break;
@@ -269,10 +291,16 @@ impl FileEditor {
                 problems: Vec::new(),
                 connecting: Task::ready(()),
                 syncing: Task::ready(()),
+                base: Base::default(),
+                changes,
+                changes_theme: theme::palette().id,
+                basing: Task::ready(()),
+                comparing: Task::ready(()),
                 hop: None,
                 writing: false,
             };
             this.connect(cx);
+            this.read_base(cx);
             this
         }))
     }
@@ -313,6 +341,7 @@ impl FileEditor {
         self.mtime = mtime(&path);
         self.path = path;
         self.connect(cx);
+        self.read_base(cx);
         cx.emit(Changed);
     }
 
@@ -424,6 +453,63 @@ impl FileEditor {
             })
             .ok();
         });
+    }
+
+    /// Lê de novo como o arquivo está no último commit.
+    fn read_base(&mut self, cx: &mut Context<Self>) {
+        if servers::is_library(&self.path) || self.state.read(cx).text().len() > MAX_ANALYSIS {
+            return;
+        }
+        let path = self.path.clone();
+        let read = cx.background_spawn(async move { Base::read(&path) });
+        self.basing = cx.spawn(async move |this, cx| {
+            let base = read.await;
+            this.update(cx, |this, cx| {
+                this.base = base;
+                this.compare(Duration::ZERO, cx);
+            })
+            .ok();
+        });
+    }
+
+    /// Enquanto isso, o editor mantém as marcas nas linhas certas.
+    fn compare_soon(&mut self, cx: &mut Context<Self>) {
+        if self.base.text.is_some() {
+            self.compare(Duration::from_millis(150), cx);
+        }
+    }
+
+    fn compare(&mut self, pause: Duration, cx: &mut Context<Self>) {
+        self.changes_theme = theme::palette().id;
+        let old = self.base.text.clone();
+        let Some(old) = old.filter(|_| self.state.read(cx).text().len() <= MAX_ANALYSIS) else {
+            self.comparing = Task::ready(());
+            return self.changes.clear(cx);
+        };
+        self.comparing = cx.spawn(async move |this, cx| {
+            if !pause.is_zero() {
+                cx.background_executor().timer(pause).await;
+            }
+            let Ok(text) = this.read_with(cx, |this, cx| this.state.read(cx).text().clone()) else {
+                return;
+            };
+            let marks = cx
+                .background_spawn(async move { changes::compare(&old, &text.to_string()) })
+                .await;
+            // se a pessoa digitou no meio, esta tarefa já foi trocada por outra
+            this.update(cx, |this, cx| {
+                let paint = |(range, kind): (_, changes::Kind)| {
+                    GutterDecoration::new(range).with_color(theme::c(kind.color()))
+                };
+                this.changes.set(marks.into_iter().map(paint).collect(), cx);
+            })
+            .ok();
+        });
+    }
+
+    /// Os trechos marcados como mudados, em bytes. Vazio = linhas apagadas ali.
+    pub fn changes(&self, cx: &App) -> Vec<std::ops::Range<usize>> {
+        self.changes.get_ranges(cx)
     }
 
     pub fn set_problems(
@@ -775,6 +861,7 @@ impl FileEditor {
                 s.set_value(text, window, cx);
                 s.set_cursor_position(at, window, cx);
             });
+            self.compare(Duration::ZERO, cx);
             // esta troca não avisa ninguém: conta ao programa da linguagem
             if let Some(doc) = &self.doc {
                 doc.sync(self.state.read(cx).text());
@@ -810,6 +897,10 @@ impl FileEditor {
         self.saved = text;
         self.dirty = false;
         self.conflict = false;
+        // a pasta pode ter ganhado um git depois de aberta
+        if !self.base.has_git() {
+            self.read_base(cx);
+        }
         if let Some(doc) = &self.doc {
             doc.sync(self.state.read(cx).text());
             doc.saved();
@@ -831,6 +922,9 @@ impl Focusable for FileEditor {
 
 impl Render for FileEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.changes_theme != theme::palette().id {
+            self.compare(Duration::ZERO, cx);
+        }
         let s = self.state.read(cx);
         let p = theme::palette();
         let marks: Vec<_> = self
