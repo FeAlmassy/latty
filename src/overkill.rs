@@ -899,7 +899,11 @@ impl Overkill {
         let command = command.and_then(|i| self.commands[i].clone());
         // só o programa de verdade guarda os pedidos, e só ele sabe responder
         let latty = cx.try_global::<review::Folder>();
-        let latty = latty.and_then(|_| std::env::current_exe().ok());
+        let latty = latty.and_then(|_| match cfg!(test) {
+            // o programa de testes não entende os ganchos
+            true => std::env::var_os("LATTY").map(PathBuf::from),
+            false => std::env::current_exe().ok(),
+        });
         let bell = config::get().avisos;
         let id = self.next_id;
         let notes = self.notes.as_ref().filter(|_| agent.has_helpers());
@@ -2149,6 +2153,16 @@ impl Overkill {
             format!("{} > {} {}{wait}", name(l.from), name(l.to), l.alone)
         };
         self.links.iter().map(show).collect()
+    }
+
+    /// Quantos Enters havia quando a última resposta foi escrita neste. `None`: nenhuma.
+    pub fn held(&self, i: usize) -> Option<u64> {
+        self.nodes[i].got.as_ref().map(|g| g.1)
+    }
+
+    /// Volta aos agentes de verdade.
+    pub fn real(&mut self) {
+        self.commands = AGENTS.map(Agent::command);
     }
 
     pub fn notice(&self) -> String {

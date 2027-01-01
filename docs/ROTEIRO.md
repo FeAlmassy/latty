@@ -141,7 +141,6 @@
 - [x] Overkill, etapa 3: ligações entre agentes, e uma cópia do projeto para cada um
 
 ## Próximo
-- [ ] Overkill: conferir as ligações no dia a dia com o Claude e o Gemini de verdade
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)
 - [ ] Notebooks: sugestões e erros dentro das células, busca, fórmulas

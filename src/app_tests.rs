@@ -4735,6 +4735,103 @@ fn overkill_com_copias(cx: &mut TestAppContext) {
     assert!(side("loja-gemini-1").exists());
 }
 
+/// O Claude e o Gemini de verdade, ligados um ao outro. Gasta a cota dos dois (uns três pedidos
+/// curtos). `PASTA` é uma pasta vazia, e `LATTY` o programa instalado, que atende os ganchos:
+/// `PASTA=… LATTY=… cargo test -p latty overkill_de_verdade -- --ignored --nocapture`
+#[gpui::test]
+#[ignore = "usa os agentes de verdade, e gasta a cota"]
+fn overkill_de_verdade(cx: &mut TestAppContext) {
+    let root = PathBuf::from(std::env::var("PASTA").unwrap());
+    let state = tempfile::tempdir().unwrap();
+    cx.update(|cx| cx.set_global(lagit::review::Folder(state.path().into())));
+    let (o, cx) = open_overkill(&root, "", cx);
+    o.update(cx, |o, _| o.real());
+    cx.simulate_keystrokes("enter");
+    let (one, two) = o.read_with(cx, |o, _| (o.terminal(0), o.terminal(1)));
+    let show = |cx: &mut VisualTestContext, t: &Entity<Terminal>| {
+        let screen = t.read_with(cx, |t, _| t.screen());
+        let lines = screen.lines().map(str::trim_end).filter(|l| !l.is_empty());
+        lines.collect::<Vec<_>>().join("\n")
+    };
+    let until = |cx: &mut VisualTestContext,
+                 what: &str,
+                 secs: u64,
+                 done: &dyn Fn(&str, &str, &Overkill) -> bool| {
+        let start = std::time::Instant::now();
+        loop {
+            cx.executor().advance_clock(Duration::from_millis(600));
+            cx.run_until_parked();
+            let (a, b) = (show(cx, &one), show(cx, &two));
+            let ok = o.read_with(cx, |o, _| done(&a, &b, o));
+            if ok || start.elapsed().as_secs() > secs {
+                println!(
+                    "=== {what}: {ok}, {:?}\n--- Claude\n{a}\n--- Gemini\n{b}",
+                    start.elapsed()
+                );
+                println!("--- ligações {:?}", o.read_with(cx, |o, _| o.wired()));
+                assert!(ok, "não aconteceu: {what}");
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    };
+    // a pasta é nossa e está vazia: pode confiar
+    until(cx, "abrir", 40, &|a, b, _| a.len() > 40 && b.len() > 40);
+    std::thread::sleep(Duration::from_secs(4));
+    cx.run_until_parked();
+    for (t, key) in [(&one, "cmd-left"), (&two, "cmd-right")] {
+        cx.simulate_keystrokes(key);
+        if show(cx, t).to_lowercase().contains("trust") {
+            println!("=== pergunta de confiança\n{}", show(cx, t));
+            // num deles, o "não" vem marcado
+            let no = show(cx, t).contains("❯ No");
+            cx.simulate_keystrokes(if no { "down enter" } else { "enter" });
+        }
+    }
+    until(cx, "prontos", 40, &|a, b, _| {
+        let asks = |s: &str| s.to_lowercase().contains("trust this") || s.contains("Do you trust");
+        !asks(a) && !asks(b)
+    });
+    std::thread::sleep(Duration::from_secs(3));
+
+    // Claude > Gemini, com o Enter da pessoa; Gemini > Claude, sozinho
+    cx.simulate_keystrokes("cmd-right cmd-l right right escape cmd-left cmd-l enter");
+    cx.simulate_input("Responda só com uma palavra, sem usar ferramentas: uma cor.");
+    std::thread::sleep(Duration::from_millis(500));
+    cx.simulate_keystrokes("enter");
+    until(
+        cx,
+        "a resposta do Claude escrita no Gemini",
+        90,
+        &|_, b, _| b.contains("O Claude 1 respondeu") || b.to_lowercase().contains("pasted"),
+    );
+    assert_eq!(two.read_with(cx, |t, _| t.enters()), 0);
+    cx.simulate_keystrokes("cmd-right");
+    cx.simulate_input(
+        " -- Responda só com uma palavra, sem usar ferramentas: uma fruta dessa cor.",
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    let before = one.read_with(cx, |t, _| t.enters());
+    cx.simulate_keystrokes("enter");
+    until(
+        cx,
+        "a do Gemini enviada sozinha no Claude",
+        120,
+        &|_, _, o| {
+            o.wired()
+                .iter()
+                .any(|l| l.starts_with("Gemini 1 > Claude 1 4"))
+        },
+    );
+    until(
+        cx,
+        "a nova resposta do Claude de volta no Gemini",
+        120,
+        &|_, _, o| o.held(1) == Some(1),
+    );
+    assert_eq!(one.read_with(cx, |t, _| t.enters()), before + 1);
+}
+
 /// Fotografa o overkill depois de cada grupo de teclas. `before` prepara o que os agentes de
 /// mentira fizeram até ali.
 #[cfg(target_os = "macos")]

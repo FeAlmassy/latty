@@ -239,7 +239,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 
 ## Armadilhas
 - **Os registros dos subagentes não são um formato prometido:** uma atualização do Claude ou do Antigravity pode mudá-los, e os
-  painéis param de aparecer, sem erro. Para conferir, `registros_de_verdade` em `helpers.rs`, com um registro que já exista.
+  painéis param de aparecer, sem erro. Para conferir, `registros_de_verdade` em `helpers.rs`, com um registro que já exista; ou
+  `overkill_de_verdade`, que liga o Claude ao Gemini de verdade numa janela escondida (gasta uns três pedidos da cota).
 - **Terminal com zoom:** use `Terminal::cell()` e `font_size()`, nunca `theme::line_height()` direto, senão o mouse e o desenho
   saem do lugar no overkill. O tamanho da letra anda de 1/4 em 1/4 de ponto, para não encher a placa de vídeo.
 - **Rodar o programa de testes sem o `cargo`** pede `DYLD_LIBRARY_PATH` com a pasta do DuckDB (em `target/duckdb-download`).
