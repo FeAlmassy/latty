@@ -3445,13 +3445,15 @@ dependencies = [
 
 [[package]]
 name = "lide"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "futures",
  "gpui",
  "gpui-component",
  "ignore",
+ "libc",
  "lsp-types",
  "serde",
  "serde_json",
@@ -6300,7 +6302,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tpp"
-version = "0.11.4"
+version = "0.12.0"
 dependencies = [
  "alacritty_terminal",
  "futures",

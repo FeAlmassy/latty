@@ -40,6 +40,10 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 | `~/lide/src/lsp.rs` | liga o programa e conversa com ele (protocolo LSP); mudanças em vários arquivos |
 | `~/lide/src/assist.rs` | liga o editor ao programa: sugestões, definição, renomear, consertos |
 | `~/lide/src/edits.rs` | posições e mudanças no texto, sem tela |
+| `~/lide/src/notebook/mod.rs` | tile de notebook: células, teclas, fila do que roda |
+| `~/lide/src/notebook/ipynb.rs` | o arquivo `.ipynb`, sem tela; tabelas em HTML e texto com `\r` |
+| `~/lide/src/notebook/output.rs` | resultados na tela |
+| `~/lide/src/notebook/kernel.rs`, `kernel.py`, `tpp_graficos.py` | o Python que roda as células |
 | `~/lide/src/run.rs` | o comando para rodar cada tipo de arquivo |
 | `~/lagit/src/git.rs` | conversa com o programa `git`, sem tela |
 | `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches e histórico |
@@ -69,6 +73,10 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
   (aviso); o `Workspace` abre o arquivo e guarda o caminho de volta em `trail`.
 - **Salvar:** se der para formatar, espera até 2 s; com erro no código, salva como está.
 - **Rodar:** `Workspace::run` abre um terminal com `/bin/sh -c`, que espera um Enter no final.
+- **Notebook:** `kernel.py` é um processo só nosso (não é o do Jupyter, e não precisa de nada instalado).
+  O tpp o grava em `~/.cache/tpp/notebook` e conversa com ele por linhas de JSON. Ele desvia os caminhos
+  1 e 2, para pegar também o que outros programas escrevem. Parar é um `SIGINT`; fechar mata o grupo.
+  Se o tpp cair, a entrada fecha e ele sai sozinho.
 - **Linguagem nova:** `Kind` em `servers.rs`; para só rodar, `run.rs`.
 - **Comando novo:** ação em `actions!`, tecla em `bind_keys`, linha em `commands()` (aparece
   sozinha na paleta e na ajuda) e o que fazer no `render`.
@@ -117,6 +125,11 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 - **`on_mouse_move` só vale com o mouse em cima do elemento.** Para arrastar para fora, registre
   com `window.on_mouse_event` no `paint` (veja o terminal).
 - **`cfg!(test)` só vale na parte que está sendo testada:** a `base` não sabe que o tpp está em teste.
+- **Notebook: as letras são comandos só com o contexto `Notebook`.** Dentro da célula ele vira
+  `NotebookEdit`. `notebook::bind_keys` vem por último, senão o `Shift+Enter` seria o do editor.
+- **`serde_json` com `preserve_order`:** sem isso, salvar um notebook embaralharia o arquivo. Para tirar
+  um campo, `shift_remove`.
+- **Testes com `simulate_input` e maiúscula:** no editor e nas células, `Shift+letra` anda e não escreve.
 - **Canto redondo não corta o conteúdo.** O espaço interno precisa crescer junto: `corner_pad`.
 - **Atalho de uma letra só** (`a`, `c`, `espaço`): o contexto (`Explorer`, `Git`) fica só na
   lista, nunca em volta de um campo de texto, senão a letra não chega no campo.

@@ -23,7 +23,9 @@ use lagit::{GitView, git::Status, view::Worked};
 use lide::{
     editor::{Changed, FileEditor, Found, Jump, Say, language},
     explorer::{Explorer, ExplorerEvent},
-    files, run,
+    files,
+    notebook::{self, Notebook},
+    run,
     search::{self, Hit},
 };
 use tpp_base::{
@@ -157,12 +159,15 @@ pub fn bind_keys(cx: &mut App) {
         keys.push(KeyBinding::new(key, NoAction, Some("Terminal")));
     }
     cx.bind_keys(keys);
+    // por último: nas células, Shift+Enter não é o "rodar" do editor
+    notebook::bind_keys(cx);
 }
 
 #[derive(Clone)]
 enum Tile {
     Explorer(Entity<Explorer>),
     Editor(Entity<FileEditor>),
+    Notebook(Entity<Notebook>),
     Terminal(Entity<Terminal>),
     Git(Entity<GitView>),
 }
@@ -172,6 +177,7 @@ impl Tile {
         match self {
             Tile::Explorer(e) => e.focus_handle(cx),
             Tile::Editor(e) => e.focus_handle(cx),
+            Tile::Notebook(n) => n.focus_handle(cx),
             Tile::Terminal(t) => t.focus_handle(cx),
             Tile::Git(g) => g.focus_handle(cx),
         }
@@ -181,10 +187,46 @@ impl Tile {
         match self {
             Tile::Explorer(e) => e.clone().into_any_element(),
             Tile::Editor(e) => e.clone().into_any_element(),
+            Tile::Notebook(n) => n.clone().into_any_element(),
             Tile::Terminal(t) => t.clone().into_any_element(),
             Tile::Git(g) => g.clone().into_any_element(),
         }
     }
+
+    /// O arquivo aberto neste tile, se ele for de um arquivo.
+    fn file(&self, cx: &App) -> Option<OpenedFile> {
+        macro_rules! file {
+            ($view:expr) => {{
+                let v = $view.read(cx);
+                OpenedFile {
+                    path: v.path().to_path_buf(),
+                    name: v.name(),
+                    dirty: v.dirty(),
+                    conflict: v.conflict(),
+                }
+            }};
+        }
+        match self {
+            Tile::Editor(e) => Some(file!(e)),
+            Tile::Notebook(n) => Some(file!(n)),
+            _ => None,
+        }
+    }
+
+    fn changed_on_disk(&self, cx: &App) -> bool {
+        match self {
+            Tile::Editor(e) => e.read(cx).changed_on_disk(),
+            Tile::Notebook(n) => n.read(cx).changed_on_disk(),
+            _ => false,
+        }
+    }
+}
+
+struct OpenedFile {
+    path: PathBuf,
+    name: String,
+    dirty: bool,
+    conflict: bool,
 }
 
 /// O que abrir junto com a janela.
@@ -487,15 +529,20 @@ impl Workspace {
             // arquivos abertos (ou dentro da pasta renomeada) seguem o nome novo
             ExplorerEvent::Renamed(old, new) => {
                 for tile in self.tiles.values() {
-                    let Tile::Editor(editor) = tile else { continue };
-                    let path = editor.read(cx).path().to_path_buf();
+                    let Some(path) = tile.file(cx).map(|f| f.path) else {
+                        continue;
+                    };
                     if let Ok(rest) = path.strip_prefix(old) {
                         let path = if rest.as_os_str().is_empty() {
                             new.clone()
                         } else {
                             new.join(rest)
                         };
-                        editor.update(cx, |e, cx| e.set_path(path, cx));
+                        match tile {
+                            Tile::Editor(e) => e.update(cx, |e, cx| e.set_path(path, cx)),
+                            Tile::Notebook(n) => n.update(cx, |n, cx| n.set_path(path, cx)),
+                            _ => {}
+                        }
                     }
                 }
             }
@@ -507,7 +554,9 @@ impl Workspace {
     fn folder(&self, cx: &App) -> PathBuf {
         let found = match self.strip.focused().and_then(|id| self.tiles.get(&id)) {
             Some(Tile::Terminal(t)) => t.read(cx).folder(),
-            Some(Tile::Editor(e)) => e.read(cx).path().parent().map(PathBuf::from),
+            Some(tile @ (Tile::Editor(_) | Tile::Notebook(_))) => tile
+                .file(cx)
+                .and_then(|f| f.path.parent().map(PathBuf::from)),
             Some(Tile::Git(g)) => Some(g.read(cx).dir().to_path_buf()),
             _ => None,
         };
@@ -592,9 +641,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let path = path.canonicalize().unwrap_or(path);
-        let already = self.tiles.iter().find_map(|(id, t)| match t {
-            Tile::Editor(e) if e.read(cx).path() == path => Some(*id),
-            _ => None,
+        let already = self.tiles.iter().find_map(|(id, t)| {
+            let same = t.file(cx).is_some_and(|f| f.path == path);
+            same.then_some(*id)
         });
         if let Some(id) = already {
             self.strip.focus_id(id);
@@ -602,6 +651,19 @@ impl Workspace {
                 e.update(cx, |e, cx| e.go_to(line, window, cx));
             }
             return self.sync(window, cx);
+        }
+        if Notebook::is(&path) {
+            match Notebook::open(path.clone(), window, cx) {
+                Ok(view) => {
+                    cx.subscribe(&view, |_, _, _: &Changed, cx| cx.notify())
+                        .detach();
+                    cx.subscribe(&view, |this, _, say: &Say, cx| this.say(say.0.clone(), cx))
+                        .detach();
+                    return self.show_file(Tile::Notebook(view), window, cx);
+                }
+                // com defeito: abre como texto, para dar para consertar
+                Err(e) => self.say(format!("Abri como texto: {e}"), cx),
+            }
         }
         let view = match FileEditor::open(path.clone(), window, cx) {
             Ok(view) => view,
@@ -631,14 +693,24 @@ impl Workspace {
         if let Some(line) = line {
             view.update(cx, |e, cx| e.go_to(line, window, cx));
         }
+        self.show_file(Tile::Editor(view), window, cx);
+    }
+
+    /// Põe um arquivo recém-aberto na fita.
+    fn show_file(&mut self, tile: Tile, window: &mut Window, cx: &mut Context<Self>) {
         // à direita do último editor, ou do explorador se for o primeiro
         let last_editor = self
             .strip
             .ids()
-            .filter(|id| matches!(self.tiles.get(id), Some(Tile::Editor(_))))
+            .filter(|id| {
+                matches!(
+                    self.tiles.get(id),
+                    Some(Tile::Editor(_) | Tile::Notebook(_))
+                )
+            })
             .last();
         let after = last_editor.or(self.explorer).or(self.strip.focused());
-        let id = self.add(Tile::Editor(view));
+        let id = self.add(tile);
         self.strip
             .insert(id, after, config::get().largura_editor, true);
         self.sync(window, cx);
@@ -720,8 +792,18 @@ impl Workspace {
         }
     }
 
+    fn notebook(&self) -> Option<Entity<Notebook>> {
+        match self.tiles.get(&self.strip.focused()?)? {
+            Tile::Notebook(n) => Some(n.clone()),
+            _ => None,
+        }
+    }
+
     /// Salva e roda o arquivo aberto, num terminal ao lado.
     fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.notebook().is_some() {
+            return window.dispatch_action(Box::new(notebook::RunAll), cx);
+        }
         let Some((id, editor)) = self.editor() else {
             return self.say("Abra um arquivo de código para rodar.", cx);
         };
@@ -845,15 +927,13 @@ impl Workspace {
         let Some(id) = self.strip.focused() else {
             return;
         };
-        let Some(Tile::Editor(editor)) = self.tiles.get(&id).cloned() else {
+        let file = self.tiles.get(&id).and_then(|t| t.file(cx));
+        let Some(file) = file.filter(|f| f.dirty) else {
             return self.remove(id, window, cx);
         };
-        if !editor.read(cx).dirty() {
-            return self.remove(id, window, cx);
-        }
         let answer = window.prompt(
             PromptLevel::Warning,
-            &format!("Salvar {} antes de fechar?", editor.read(cx).name()),
+            &format!("Salvar {} antes de fechar?", file.name),
             Some("Se não salvar, o que você mudou será perdido."),
             &["Salvar", "Cancelar", "Não salvar"],
             cx,
@@ -871,12 +951,15 @@ impl Workspace {
     }
 
     fn save(&mut self, id: TileId, close: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Tile::Editor(editor)) = self.tiles.get(&id).cloned() else {
+        let Some(tile) = self.tiles.get(&id).cloned() else {
             return;
         };
-        if editor.read(cx).changed_on_disk() {
+        if tile.changed_on_disk(cx) {
             return self.ask_overwrite(id, close, window, cx);
         }
+        let Tile::Editor(editor) = tile else {
+            return self.write(id, close, window, cx);
+        };
         let Some(format) = editor.update(cx, |e, cx| e.format(cx)) else {
             return self.write(id, close, window, cx);
         };
@@ -902,12 +985,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(Tile::Editor(editor)) = self.tiles.get(&id).cloned() else {
+        let Some(file) = self.tiles.get(&id).and_then(|t| t.file(cx)) else {
             return;
         };
         let answer = window.prompt(
             PromptLevel::Warning,
-            &format!("{} mudou no disco", editor.read(cx).name()),
+            &format!("{} mudou no disco", file.name),
             Some(
                 "Outro programa (talvez o Claude) mexeu neste arquivo depois que você abriu. \
                   Salvar agora apaga o que ele fez.",
@@ -925,13 +1008,19 @@ impl Workspace {
     }
 
     fn write(&mut self, id: TileId, close: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Tile::Editor(editor)) = self.tiles.get(&id).cloned() else {
+        let Some(tile) = self.tiles.get(&id).cloned() else {
             return;
         };
-        match editor.update(cx, |e, cx| e.save(cx)) {
+        let saved = match &tile {
+            Tile::Editor(e) => e.update(cx, |e, cx| e.save(cx)),
+            Tile::Notebook(n) => n.update(cx, |n, cx| n.save(cx)),
+            _ => return,
+        };
+        let name = || tile.file(cx).map(|f| f.name).unwrap_or_default();
+        match saved {
             Ok(()) if close => self.remove(id, window, cx),
             Ok(()) => {}
-            Err(e) => self.say(format!("Não salvei {}: {e}", editor.read(cx).name()), cx),
+            Err(e) => self.say(format!("Não salvei {}: {e}", name()), cx),
         }
     }
 
@@ -940,10 +1029,9 @@ impl Workspace {
         let names: Vec<String> = self
             .strip
             .ids()
-            .filter_map(|id| match self.tiles.get(&id) {
-                Some(Tile::Editor(e)) if e.read(cx).dirty() => Some(e.read(cx).name()),
-                _ => None,
-            })
+            .filter_map(|id| self.tiles.get(&id)?.file(cx))
+            .filter(|f| f.dirty)
+            .map(|f| f.name)
             .collect();
         if names.is_empty() {
             return true;
@@ -972,6 +1060,11 @@ impl Workspace {
         // vazia: um acento que ainda espera a letra
         if key.key.is_empty() {
             return false;
+        }
+        if let Some(n) = self.notebook() {
+            let n = n.read(cx);
+            let inside = n.editing() && n.focus_handle(cx).is_focused(window);
+            return inside && self.walk_in_cell(key, window, cx);
         }
         let editor = self.editor().map(|(_, e)| e.clone());
         let Some(editor) = editor.filter(|e| e.focus_handle(cx).is_focused(window)) else {
@@ -1033,6 +1126,29 @@ impl Workspace {
         false
     }
 
+    /// O Shift segurado anda nas células como no editor, menos o pulo por letras.
+    fn walk_in_cell(
+        &mut self,
+        key: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(select) = walk::on(&key.modifiers) else {
+            return false;
+        };
+        let mut chars = key.key.chars();
+        let letter = matches!((chars.next(), chars.next()), (Some(c), None) if c.is_alphabetic());
+        match walk::find(&key.key, select) {
+            Some(walk::Do::Act(action)) => window.dispatch_action(action, cx),
+            Some(walk::Do::Hop) => self.say("O pulo por letras só funciona no editor.", cx),
+            None if !letter => return false,
+            None => {}
+        }
+        self.shift = true;
+        cx.notify();
+        true
+    }
+
     /// O menu de atalhos, na aba do tile em uso.
     fn toggle_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.overlay, Overlay::Help(_)) {
@@ -1045,6 +1161,7 @@ impl Workspace {
             Some(Tile::Git(_)) => 4,
             Some(Tile::Terminal(_)) if self.claude == id => 6,
             Some(Tile::Terminal(_)) => 5,
+            Some(Tile::Notebook(_)) => 7,
             None => 2,
         };
         let page = |name, tips: Vec<Tip>| Page {
@@ -1078,6 +1195,7 @@ impl Workspace {
             page("Git", lagit::view::all_tips()),
             page("Terminal", tips::terminal()),
             page("Claude", tips::claude()),
+            page("Notebook", notebook::tips()),
         ];
         let keys = cx.new(|cx| Keys::new(pages, at, cx));
         keys.focus_handle(cx).focus(window, cx);
@@ -1211,6 +1329,7 @@ impl Workspace {
         match id.and_then(|id| self.tiles.get(&id)) {
             Some(Tile::Explorer(_)) => lide::explorer_tips(),
             Some(Tile::Editor(_)) => tips::editor(),
+            Some(Tile::Notebook(_)) => notebook::tips(),
             Some(Tile::Git(g)) => g.read(cx).tips(),
             Some(Tile::Terminal(_)) if self.claude == id => tips::claude(),
             Some(Tile::Terminal(_)) => tips::terminal(),
@@ -1438,14 +1557,20 @@ impl Workspace {
                     .map(|n| n.to_string_lossy().into_owned());
                 ("\u{f07b}", name.unwrap_or_else(|| "/".into()).into())
             }
-            Tile::Editor(e) => {
-                let e = e.read(cx);
-                let mark = match (e.conflict(), e.dirty()) {
+            tile @ (Tile::Editor(_) | Tile::Notebook(_)) => {
+                let Some(f) = tile.file(cx) else {
+                    return ("", "".into());
+                };
+                let mark = match (f.conflict, f.dirty) {
                     (true, _) => " (mudou no disco)",
                     (_, true) => " \u{25cf}",
                     _ => "",
                 };
-                ("\u{f044}", format!("{}{mark}", e.name()).into())
+                let icon = match tile {
+                    Tile::Notebook(_) => "\u{f02d}",
+                    _ => "\u{f044}",
+                };
+                (icon, format!("{}{mark}", f.name).into())
             }
             Tile::Git(g) => {
                 let branch = g.read(cx).branch();
@@ -1595,6 +1720,7 @@ impl Workspace {
         match id.and_then(|id| self.tiles.get(&id)) {
             Some(Tile::Explorer(_)) => ("EXPLORADOR", theme::YELLOW),
             Some(Tile::Editor(_)) => ("IDE", theme::BLUE),
+            Some(Tile::Notebook(_)) => ("NOTEBOOK", theme::BLUE),
             Some(Tile::Git(_)) => ("GIT", theme::PEACH),
             Some(Tile::Terminal(_)) if self.claude == id => ("CLAUDE", theme::MAUVE),
             Some(Tile::Terminal(_)) => ("TERMINAL", theme::GREEN),
@@ -1606,6 +1732,13 @@ impl Workspace {
     fn edit_mode(&self, cx: &App) -> Option<(&'static str, u32)> {
         if !matches!(self.overlay, Overlay::None) {
             return None;
+        }
+        if let Some(n) = self.notebook() {
+            return Some(match n.read(cx).editing() {
+                true if self.shift => ("ANDAR", theme::MAUVE),
+                true => ("ESCREVENDO", theme::GREEN),
+                false => ("CÉLULAS", theme::SUBTEXT),
+            });
         }
         let (_, e) = self.editor()?;
         let e = e.read(cx);
@@ -1689,6 +1822,14 @@ impl Workspace {
                         .map_or_else(|_| short(path), |p| p.display().to_string())
                 };
                 (left, e.place(cx))
+            }
+            Some(Tile::Notebook(n)) => {
+                let n = n.read(cx);
+                let path = n.path();
+                let left = path
+                    .strip_prefix(&self.root)
+                    .map_or_else(|_| short(path), |p| p.display().to_string());
+                (left, n.place())
             }
             _ => (short(&self.folder(cx)), String::new()),
         };
@@ -1958,6 +2099,10 @@ impl Workspace {
             Tile::Editor(e) => Some(e.clone()),
             _ => None,
         }
+    }
+
+    pub fn focused_notebook(&self) -> Option<Entity<Notebook>> {
+        self.notebook()
     }
 
     pub fn focus_editor(

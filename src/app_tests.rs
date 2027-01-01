@@ -192,6 +192,10 @@ fn terminal_mostra_recebe_e_fecha(cx: &mut TestAppContext) {
     cx.simulate_input("a");
     cx.simulate_keystrokes("tab");
     cx.simulate_input("b");
+    // o Ctrl+C joga fora o que ainda não apareceu
+    wait(&t, cx, "o b", |s| {
+        s.replace('\t', " ").contains("a       b")
+    });
     cx.simulate_keystrokes("ctrl-c");
     wait(&t, cx, "o tab e o ctrl-c", |s| {
         s.replace('\t', " ").contains("a       b^C")
@@ -916,6 +920,144 @@ fn terminal_novo_abre_onde_estou(cx: &mut TestAppContext) {
     assert_eq!(folder(cx), dir.path().canonicalize().ok());
 }
 
+#[gpui::test]
+fn notebook(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("n.ipynb");
+    std::fs::write(&file, "").unwrap();
+    let (w, cx) = open(dir.path(), Start::File(file.clone()), cx);
+    let n = w.read_with(cx, |w, _| w.focused_notebook().unwrap());
+    let cells = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        n.read_with(cx, |n, cx| n.summary(cx))
+    };
+    let out = |i: usize, cx: &mut VisualTestContext| cells(cx)[i].1.clone();
+
+    // escreve e roda; a última célula cria a próxima, já dentro dela
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("x = 20");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("print('oi')");
+    cx.simulate_keystrokes("shift-enter");
+    cx.simulate_input("x + 1");
+    cx.simulate_keystrokes("ctrl-enter");
+    until(cx, "a conta com a variável", |cx| out(1, cx) == "21");
+    assert_eq!(cells(cx)[0], ("x = 20\nprint('oi')".into(), "oi".into()));
+    assert!(!w.read_with(cx, |w, _| w.focused_terminal().is_some()));
+    assert!(summary(&w, cx).contains("[n.ipynb \u{25cf}]"));
+
+    // fora das células as letras são comandos; dentro, escrevem
+    cx.simulate_keystrokes("b");
+    assert_eq!(cells(cx).len(), 3);
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("ab");
+    assert_eq!(cells(cx)[2].0, "ab");
+    // seta na ponta passa para a célula vizinha
+    cx.simulate_keystrokes("up");
+    assert_eq!(n.read_with(cx, |n, _| (n.at(), n.editing())), (1, true));
+    // o Shift anda, sem escrever
+    cx.simulate_keystrokes("shift-d");
+    assert_eq!(cells(cx)[1].0, "x + 1");
+    cx.simulate_keystrokes("escape down d d");
+    assert_eq!(cells(cx).len(), 2);
+    cx.simulate_keystrokes("z");
+    assert_eq!(cells(cx)[2].0, "ab");
+    cx.simulate_keystrokes("alt-up");
+    assert_eq!(cells(cx)[1].0, "ab");
+    cx.simulate_keystrokes("x v");
+    assert_eq!(cells(cx)[2].0, "ab");
+
+    // um erro para a fila
+    cx.simulate_keystrokes("f5");
+    until(cx, "o erro", |cx| {
+        out(2, cx).contains("NameError") && !n.read_with(cx, |n, _| n.busy())
+    });
+    assert_eq!(out(1, cx), "21");
+
+    // parar no meio
+    cx.simulate_keystrokes("enter cmd-a");
+    cx.simulate_input("print('foi')");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("while 1: pass");
+    cx.simulate_keystrokes("ctrl-enter");
+    until(cx, "começar", |cx| out(2, cx) == "foi");
+    cx.simulate_keystrokes("i i");
+    until(cx, "parar", |cx| out(2, cx).contains("KeyboardInterrupt"));
+
+    // vira texto, salva, e o arquivo tem tudo
+    cx.simulate_keystrokes("m cmd-s");
+    assert!(summary(&w, cx).contains("[n.ipynb]"));
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("\"cell_type\": \"markdown\"") && text.contains("\"21\""));
+    // mudou por fora: recarrega
+    std::fs::write(&file, text.replace("x = 20", "x = 99")).unwrap();
+    let later = std::time::SystemTime::now() + Duration::from_secs(5);
+    std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    cx.executor().advance_clock(Duration::from_secs(1));
+    assert!(cells(cx)[0].0.starts_with("x = 99"));
+
+    // reiniciar apaga as variáveis; falta de biblioteca vem com conselho
+    cx.simulate_keystrokes("end 0 0 b enter");
+    cx.simulate_input("import nao_existe_isso");
+    cx.simulate_keystrokes("ctrl-enter");
+    until(cx, "o conselho", |cx| {
+        n.read_with(cx, |n, _| n.hint().is_some())
+    });
+    // não salvo: pergunta antes de fechar
+    cx.simulate_keystrokes("cmd-w");
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("Não salvar");
+    assert!(!summary(&w, cx).contains("n.ipynb"));
+}
+
+#[gpui::test]
+fn notebook_comprido_rola(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("n.ipynb");
+    let cell = r#"{"cell_type":"code","metadata":{},"outputs":[],"source":"a\nb\nc"}"#;
+    let all = vec![cell; 200].join(",");
+    let text = format!(r#"{{"cells":[{all}],"metadata":{{}},"nbformat":4,"nbformat_minor":4}}"#);
+    std::fs::write(&file, text).unwrap();
+    let (w, cx) = open(dir.path(), Start::File(file), cx);
+    let n = w.read_with(cx, |w, _| w.focused_notebook().unwrap());
+    let scrolled = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        n.read_with(cx, |n, _| n.scrolled())
+    };
+    // com o mouse em cima do código
+    let size = cx.update(|window, _| window.viewport_size());
+    cx.simulate_event(gpui::ScrollEvent {
+        position: gpui::point(size.width * 0.7, size.height * 0.4),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-300.0))),
+        ..Default::default()
+    });
+    assert_eq!(scrolled(cx), 300.0);
+    cx.simulate_keystrokes("end");
+    let end = scrolled(cx);
+    assert!(end > 10000.0, "{end}");
+    cx.simulate_keystrokes("up up");
+    assert_eq!(scrolled(cx), end);
+    let start = Instant::now();
+    cx.simulate_keystrokes("home");
+    assert_eq!(scrolled(cx), 0.0);
+    eprintln!("200 células: {:?} por tecla", start.elapsed());
+}
+
+#[gpui::test]
+fn notebook_com_defeito_abre_como_texto(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("n.ipynb");
+    std::fs::write(&file, "{ \"cells\": ").unwrap();
+    let (w, cx) = open(dir.path(), Start::File(file), cx);
+    cx.run_until_parked();
+    assert!(w.read_with(cx, |w, _| w.focused_editor().is_some()));
+}
+
 /// Aperta as letras com o Shift segurado; "+" na frente seleciona.
 fn walk(cx: &mut VisualTestContext, keys: &str) {
     let select = if cfg!(target_os = "macos") {
@@ -1125,6 +1267,65 @@ fn auxilios_do_zsh(cx: &mut TestAppContext) {
     cx.simulate_input("nova");
     wait(&t, cx, "o comando escrito", |s| s.contains("❯ mkdir nova"));
     assert!(!dir.path().join("nova").exists());
+}
+
+/// Um notebook de verdade em fotos: `NOTEBOOK=arquivo cargo test foto_notebook -- --ignored`
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; precisa de um notebook com pandas e matplotlib"]
+fn foto_notebook() {
+    let Some(file) = std::env::var_os("NOTEBOOK").map(std::path::PathBuf::from) else {
+        return;
+    };
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    let window = cx
+        .open_window(size(px(1440.0), px(900.0)), |window, cx| {
+            let root = file.parent().unwrap().into();
+            let w = cx.new(|cx| Workspace::new(root, Start::File(file), window, cx));
+            cx.new(|cx| Root::new(w, window, cx))
+        })
+        .unwrap();
+    let shots = [
+        ("30-notebook", "", 20),
+        ("31-notebook-rodando", "f5", 320),
+        ("32-notebook-fim", "end", 20),
+        ("33-notebook-escrevendo", "home down enter", 20),
+        ("34-notebook-atalhos", "escape cmd-k", 20),
+    ];
+    for (name, keys, waits) in shots {
+        for key in keys.split_whitespace() {
+            let key = Keystroke::parse(key.to_string().leak()).unwrap();
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_keystroke(key, cx)
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        let start = Instant::now();
+        for _ in 0..waits {
+            cx.advance_clock(Duration::from_millis(25));
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let each = start.elapsed() / waits;
+        eprintln!("{name}: {each:?} por quadro, com 25 ms de espera");
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(out.join(format!("{name}.png")))
+            .unwrap();
+    }
 }
 
 /// Gera fotos do tpp em target/fotos, para conferir o visual sem abrir nada:

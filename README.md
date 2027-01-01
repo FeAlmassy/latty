@@ -136,6 +136,30 @@ Verde = marcado, vermelho = ainda não.
 cores). O prompt é só um `❯`: verde se deu certo, vermelho se deu erro. O do seu
 Starship volta desligando "Prompt minimalista" no menu iniciar. `Shift+PageUp/PageDown` rola, `Cmd+C/V` copia e cola.
 
+## Notebooks Python
+
+Abra um `.ipynb` como qualquer arquivo. Para começar um novo, crie no explorador um arquivo que termine
+em `.ipynb`. As teclas são as do Jupyter: `Enter` escreve na célula e `Esc` volta à lista de células.
+
+| Atalho | Ação |
+|---|---|
+| `Shift + Enter` / `Ctrl + Enter` | rodar e ir para a próxima / rodar e ficar |
+| `F5` | rodar tudo (para no primeiro erro) |
+| `a` / `b` | célula nova acima / abaixo |
+| `d d` / `z` | apagar / trazer de volta |
+| `x` `c` `v` | recortar, copiar e colar a célula |
+| `m` / `y` | virar texto / virar código |
+| `Option + ↑ ↓` | mover a célula |
+| `o` / `Shift + C` | ver o resultado inteiro / copiar o resultado |
+| `i i` / `0 0` | parar / reiniciar o Python |
+
+As letras valem fora da célula. Tabelas do pandas e gráficos do matplotlib aparecem embaixo do código.
+`%pip install`, `!comando` e `%%time` funcionam; não é preciso instalar o Jupyter.
+
+**Qual Python:** o do ambiente mais perto do notebook (`.venv`, ou outra pasta de ambiente); sem nenhum,
+o do sistema. A barra de baixo diz qual. Para criar um, no terminal, na pasta do projeto:
+`python3 -m venv .venv`, e depois `0 0` no notebook.
+
 ## Preferências
 
 Transparência, desfoque, cantos, fonte e prompt mudam na hora pelo menu iniciar (`Cmd + ,`). A ajuda

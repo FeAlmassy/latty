@@ -48,7 +48,11 @@
 ## Feito na v0.11.0
 - [x] Andar segurando o Shift, no lugar do Caps Lock
 
+## Feito na v0.12.0
+- [x] Notebooks Python: células, tabelas, gráficos, parar e reiniciar
+
 ## Próximo
+- [ ] Notebooks: sugestões e erros dentro das células, busca, fórmulas
 - [ ] Usar no dia a dia e corrigir o que incomodar
 - [ ] Git, parte 4: tela para resolver conflitos, stash
 
@@ -68,5 +72,7 @@
 - Não renomeia quando seria preciso renomear também arquivos.
 - Se o programa da linguagem parar, é preciso fechar e abrir o arquivo.
 - Precisa da fonte JetBrainsMono Nerd Font instalada.
+- Notebook: sem sugestões nem erros nas células, sem busca, sem `input()`, sem fórmulas (LaTeX) e sem
+  gráficos interativos (plotly, widgets). Só Python.
 - Clique do mouse não é enviado a programas do terminal (a rolagem é).
 - Recarregar um arquivo do disco apaga o histórico de desfazer dele.
