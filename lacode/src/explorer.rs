@@ -7,8 +7,9 @@ use std::{
 };
 
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, PromptLevel,
-    ScrollStrategy, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Global, MouseButton,
+    PromptLevel, ScrollStrategy, UniformListScrollHandle, Window, div, prelude::*, px,
+    uniform_list,
 };
 
 use latty_base::{
@@ -36,6 +37,10 @@ gpui::actions!(
         Enter
     ]
 );
+
+/// Troca a pasta pessoal, onde a árvore começa. Sem ele, vale a de verdade.
+pub struct Home(pub PathBuf);
+impl Global for Home {}
 
 /// Mudanças que interessam ao resto do latty.
 pub enum ExplorerEvent {
@@ -93,8 +98,22 @@ pub struct Entry {
     pub path: PathBuf,
     pub depth: usize,
     pub dir: bool,
-    /// Raiz de um repositório git.
-    pub repo: bool,
+    pub git: Git,
+}
+
+/// O que uma pasta tem a ver com o git.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Git {
+    No,
+    /// Dentro de um repositório.
+    Inside,
+    /// Raiz de um repositório.
+    Root,
+}
+
+/// Em worktrees e submódulos, o .git é um arquivo.
+fn is_repo(dir: &Path) -> bool {
+    dir.join(".git").exists()
 }
 
 impl Entry {
@@ -107,9 +126,75 @@ impl Entry {
     }
 }
 
-/// Lista a árvore aberta: pastas primeiro, depois arquivos, em ordem alfabética.
-pub fn list(root: &Path, open: &HashSet<PathBuf>, hidden: bool) -> Vec<Entry> {
-    fn walk(dir: &Path, depth: usize, open: &HashSet<PathBuf>, hidden: bool, out: &mut Vec<Entry>) {
+/// O que mostrar da árvore.
+struct Tree {
+    /// Onde ela começa.
+    top: PathBuf,
+    /// A pasta em que a pessoa trabalha.
+    project: PathBuf,
+    /// Pastas abertas.
+    open: HashSet<PathBuf>,
+    /// Mostra os ocultos. O caminho até o projeto aparece sempre.
+    hidden: bool,
+    /// Pastas que o macOS protege: olhar dentro delas faz ele pedir permissão,
+    /// então só depois que a pessoa as abre.
+    guarded: Vec<PathBuf>,
+}
+
+impl Tree {
+    /// Começa na pasta pessoal, ou na raiz do disco se o projeto estiver fora dela.
+    fn new(home: &Path, project: PathBuf) -> Self {
+        let mut tree = Self {
+            top: PathBuf::new(),
+            project: PathBuf::new(),
+            open: HashSet::new(),
+            hidden: false,
+            guarded: ["Desktop", "Documents", "Downloads"]
+                .map(|d| home.join(d))
+                .into(),
+        };
+        tree.go(home, project);
+        tree
+    }
+
+    /// Troca o projeto e abre o caminho até ele.
+    fn go(&mut self, home: &Path, project: PathBuf) {
+        self.top = if project.starts_with(home) {
+            home.to_path_buf()
+        } else {
+            project.ancestors().last().unwrap_or(&project).to_path_buf()
+        };
+        self.open_to(&project);
+        self.open.insert(project.clone());
+        self.project = project;
+    }
+
+    /// Abre as pastas que levam a um caminho.
+    fn open_to(&mut self, path: &Path) {
+        for dir in path.ancestors().skip(1).take_while(|d| *d != self.top) {
+            self.open.insert(dir.to_path_buf());
+        }
+    }
+
+    /// Uma pasta mudou de nome: o que estava aberto dentro dela continua aberto.
+    fn renamed(&mut self, old: &Path, new: &Path) {
+        let moved = |p: &PathBuf| match p.strip_prefix(old) {
+            Ok(rest) => new.join(rest).components().collect(),
+            Err(_) => p.clone(),
+        };
+        self.open = self.open.iter().map(moved).collect();
+        self.project = moved(&self.project);
+    }
+
+    /// Pastas primeiro, depois arquivos, em ordem alfabética.
+    fn list(&self) -> Vec<Entry> {
+        let mut out = Vec::new();
+        let inside = self.top.ancestors().any(is_repo);
+        self.walk(&self.top, 0, inside, &mut out);
+        out
+    }
+
+    fn walk(&self, dir: &Path, depth: usize, inside: bool, out: &mut Vec<Entry>) {
         let Ok(read) = std::fs::read_dir(dir) else {
             return;
         };
@@ -118,14 +203,20 @@ pub fn list(root: &Path, open: &HashSet<PathBuf>, hidden: bool) -> Vec<Entry> {
             .map(|e| e.path())
             .filter(|p| {
                 let name = p.file_name().unwrap_or_default().to_string_lossy();
-                name != ".DS_Store" && (hidden || !name.starts_with('.'))
+                name != ".DS_Store"
+                    && (self.hidden || !name.starts_with('.') || self.project.starts_with(p))
             })
             .map(|path| {
                 let dir = path.is_dir();
+                let look = dir && (self.open.contains(&path) || !self.guarded.contains(&path));
+                let git = match inside {
+                    _ if look && is_repo(&path) => Git::Root,
+                    true => Git::Inside,
+                    false => Git::No,
+                };
                 Entry {
                     dir,
-                    // em worktrees e submódulos, o .git é um arquivo
-                    repo: dir && path.join(".git").exists(),
+                    git,
                     path,
                     depth,
                 }
@@ -133,22 +224,29 @@ pub fn list(root: &Path, open: &HashSet<PathBuf>, hidden: bool) -> Vec<Entry> {
             .collect();
         entries.sort_by_cached_key(|e| (!e.dir, e.name().to_lowercase()));
         for e in entries {
-            let inside = (e.dir && open.contains(&e.path)).then(|| e.path.clone());
+            let inside = e.git != Git::No;
+            let open = (e.dir && self.open.contains(&e.path)).then(|| e.path.clone());
             out.push(e);
-            if let Some(path) = inside {
-                walk(&path, depth + 1, open, hidden, out);
+            if let Some(path) = open {
+                self.walk(&path, depth + 1, inside, out);
             }
         }
     }
-    let mut out = Vec::new();
-    walk(root, 0, open, hidden, &mut out);
-    out
 }
 
+/// A pasta pessoal, onde a árvore começa.
+fn home(cx: &App) -> PathBuf {
+    match cx.try_global::<Home>() {
+        Some(home) => home.0.clone(),
+        None => std::env::home_dir().unwrap_or_else(|| "/".into()),
+    }
+}
+
+/// Metade da largura do ícone de pasta.
+const HALF_ICON: f32 = 8.0;
+
 pub struct Explorer {
-    root: PathBuf,
-    open: HashSet<PathBuf>,
-    hidden: bool,
+    tree: Tree,
     entries: Vec<Entry>,
     selected: usize,
     focus: FocusHandle,
@@ -160,11 +258,10 @@ impl EventEmitter<OpenFile> for Explorer {}
 impl EventEmitter<ExplorerEvent> for Explorer {}
 
 impl Explorer {
-    pub fn new(root: PathBuf, cx: &mut Context<Self>) -> Self {
+    /// Mostra a árvore inteira, com a pasta do projeto aberta e escolhida.
+    pub fn new(project: PathBuf, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
-            root,
-            open: HashSet::new(),
-            hidden: false,
+            tree: Tree::new(&home(cx), project),
             entries: Vec::new(),
             selected: 0,
             focus: cx.focus_handle(),
@@ -172,6 +269,7 @@ impl Explorer {
             scroll: UniformListScrollHandle::new(),
         };
         this.refresh();
+        this.show_project(None, cx);
         // arquivos criados por fora (pelo Claude, por exemplo) aparecem sozinhos
         cx.spawn(async move |this, cx| {
             loop {
@@ -179,7 +277,7 @@ impl Explorer {
                 let alive = this.update(cx, |this, cx| {
                     let before = std::mem::take(&mut this.entries);
                     let current = before.get(this.selected).cloned();
-                    this.entries = list(&this.root, &this.open, this.hidden);
+                    this.entries = this.tree.list();
                     if this.entries != before {
                         this.reselect(current.map(|e| e.path));
                         cx.notify();
@@ -197,7 +295,7 @@ impl Explorer {
     /// Lê o disco de novo, mantendo a seleção no mesmo arquivo.
     fn refresh(&mut self) {
         let current = self.entries.get(self.selected).map(|e| e.path.clone());
-        self.entries = list(&self.root, &self.open, self.hidden);
+        self.entries = self.tree.list();
         self.reselect(current);
     }
 
@@ -222,8 +320,8 @@ impl Explorer {
         if !e.dir {
             cx.emit(OpenFile(e.path, None));
         } else {
-            if !self.open.remove(&e.path) {
-                self.open.insert(e.path);
+            if !self.tree.open.remove(&e.path) {
+                self.tree.open.insert(e.path);
             }
             self.refresh();
             cx.notify();
@@ -235,7 +333,7 @@ impl Explorer {
         let Some(e) = self.entries.get(self.selected).cloned() else {
             return;
         };
-        if e.dir && self.open.remove(&e.path) {
+        if e.dir && self.tree.open.remove(&e.path) {
             self.refresh();
         } else if let Some(i) = self
             .entries
@@ -249,10 +347,8 @@ impl Explorer {
 
     /// Leva a seleção até um caminho, abrindo as pastas no meio.
     fn reveal(&mut self, path: &Path, cx: &mut Context<Self>) {
-        for dir in path.ancestors().skip(1).take_while(|d| *d != self.root) {
-            self.open.insert(dir.to_path_buf());
-        }
-        self.entries = list(&self.root, &self.open, self.hidden);
+        self.tree.open_to(path);
+        self.entries = self.tree.list();
         if let Some(i) = self.entries.iter().position(|e| e.path == path) {
             self.select(i, cx);
         }
@@ -288,8 +384,8 @@ impl Explorer {
     fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let dir = match self.entries.get(self.selected) {
             Some(e) if e.dir => e.path.clone(),
-            Some(e) => e.path.parent().unwrap_or(&self.root).to_path_buf(),
-            None => self.root.clone(),
+            Some(e) => e.path.parent().unwrap_or(&self.tree.project).to_path_buf(),
+            None => self.tree.project.clone(),
         };
         let name = dir.file_name().unwrap_or_default().to_string_lossy();
         let label = format!("Novo em {name}/ (termine com / para pasta)");
@@ -310,11 +406,13 @@ impl Explorer {
         let label = "Renomear para".to_string();
         self.question(label, &e.name(), window, cx, move |this, text, cx| {
             let new = rename(&e.path, text)?;
-            if this.open.remove(&e.path) {
-                this.open.insert(new.clone());
-            }
+            let project = this.tree.project.clone();
+            this.tree.renamed(&e.path, &new);
             this.reveal(&new, cx);
             cx.emit(ExplorerEvent::Renamed(e.path.clone(), new));
+            if this.tree.project != project {
+                cx.emit(ExplorerEvent::Root(this.tree.project.clone()));
+            }
             Ok(())
         });
     }
@@ -343,7 +441,12 @@ impl Explorer {
                 if let Err(e) = result {
                     cx.emit(ExplorerEvent::Error(format!("Não apaguei: {e}")));
                 }
-                this.refresh();
+                // a pasta do projeto foi junto: fica a de cima
+                let project = this.tree.project.clone();
+                match project.ancestors().find(|d| d.is_dir()) {
+                    Some(up) if up != project => this.set_project(up.to_path_buf(), cx),
+                    _ => this.refresh(),
+                }
                 cx.notify();
             })
             .ok();
@@ -351,17 +454,26 @@ impl Explorer {
         .detach();
     }
 
-    /// Passa a mostrar outra pasta.
-    pub fn set_root(&mut self, root: PathBuf, cx: &mut Context<Self>) {
-        let old = std::mem::replace(&mut self.root, root.clone());
-        self.selected = 0;
+    /// Muda a pasta do projeto e vai até ela. O resto da árvore continua lá.
+    pub fn set_project(&mut self, project: PathBuf, cx: &mut Context<Self>) {
+        let old = self.tree.project.clone();
+        self.tree.go(&home(cx), project);
         self.refresh();
-        if old.starts_with(&root) {
-            self.open.insert(old.clone());
-            self.reveal(&old, cx);
+        self.show_project(Some(&old), cx);
+        if self.tree.project != old {
+            cx.emit(ExplorerEvent::Root(self.tree.project.clone()));
         }
-        cx.emit(ExplorerEvent::Root(root));
-        cx.notify();
+    }
+
+    /// Escolhe a pasta do projeto e a traz para perto do alto da lista, para
+    /// aparecer o que há nela. O topo da árvore não tem linha: ali, fica
+    /// escolhida a pasta de onde se veio (`from`), ou a primeira.
+    fn show_project(&mut self, from: Option<&Path>, cx: &mut Context<Self>) {
+        let at = |path: &Path| self.entries.iter().position(|e| e.path == path);
+        let found = at(&self.tree.project).or_else(|| from.and_then(at));
+        self.select(found.unwrap_or(0), cx);
+        self.scroll
+            .scroll_to_item_strict_with_offset(self.selected, ScrollStrategy::Top, 3);
     }
 }
 
@@ -384,10 +496,11 @@ impl Render for Explorer {
                     .map(|(i, e)| {
                         let p = theme::palette();
                         let selected = i == this.selected;
-                        // roxo é a cor do branch na barra de baixo
-                        let folder = if e.repo { p.mauve } else { p.blue };
+                        let folder = if e.git == Git::Root { p.peach } else { p.blue };
+                        let half = e.dir && e.git == Git::Inside;
+                        let project = e.path == this.tree.project;
                         let (icon, color) = match e.dir {
-                            true if this.open.contains(&e.path) => ("\u{f07c}", folder),
+                            true if this.tree.open.contains(&e.path) => ("\u{f07c}", folder),
                             true => ("\u{f07b}", folder),
                             false => ("\u{f15b}", p.overlay0),
                         };
@@ -405,12 +518,32 @@ impl Render for Explorer {
                             })
                             .child(
                                 div()
+                                    .relative()
                                     .w(px(18.0))
                                     .flex_none()
                                     .text_color(theme::c(color))
-                                    .child(icon),
+                                    .child(icon)
+                                    // o mesmo ícone por cima, cortado no meio
+                                    .when(half, |d| {
+                                        d.child(
+                                            div()
+                                                .absolute()
+                                                .top_0()
+                                                .left_0()
+                                                .w(px(HALF_ICON))
+                                                .overflow_hidden()
+                                                .text_color(theme::c(p.peach))
+                                                .child(icon),
+                                        )
+                                    }),
                             )
-                            .child(div().flex_1().truncate().child(e.name()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .truncate()
+                                    .when(project, |d| d.font_weight(FontWeight::BOLD))
+                                    .child(e.name()),
+                            )
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _, _, cx| {
@@ -442,7 +575,7 @@ impl Render for Explorer {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleHidden, _, cx| {
-                this.hidden = !this.hidden;
+                this.tree.hidden = !this.tree.hidden;
                 this.refresh();
                 cx.notify();
             }))
@@ -450,13 +583,13 @@ impl Render for Explorer {
             .on_action(cx.listener(|this, _: &Rename, window, cx| this.rename(window, cx)))
             .on_action(cx.listener(|this, _: &Delete, window, cx| this.delete(window, cx)))
             .on_action(cx.listener(|this, _: &GoUp, _, cx| {
-                if let Some(up) = this.root.parent() {
-                    this.set_root(up.to_path_buf(), cx);
+                if let Some(up) = this.tree.project.parent() {
+                    this.set_project(up.to_path_buf(), cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &Enter, _, cx| {
                 if let Some(e) = this.entries.get(this.selected).filter(|e| e.dir) {
-                    this.set_root(e.path.clone(), cx);
+                    this.set_project(e.path.clone(), cx);
                 }
             }))
             .child(if self.entries.is_empty() {
@@ -492,42 +625,78 @@ mod tests {
         for f in ["b.txt", "A.txt", ".oculto", "zeta/dentro.rs"] {
             std::fs::write(root.join(f), "").unwrap();
         }
-        let names = |open: &HashSet<PathBuf>, hidden| {
-            list(root, open, hidden)
+        let mut tree = Tree::new(root, root.to_path_buf());
+        let names = |tree: &Tree| {
+            tree.list()
                 .iter()
                 .map(|e| (e.name(), e.depth))
                 .collect::<Vec<_>>()
         };
         let n = |s: &str, d| (s.to_string(), d);
-        assert_eq!(
-            names(&HashSet::new(), false),
-            [n("zeta", 0), n("A.txt", 0), n("b.txt", 0)]
-        );
-        assert_eq!(names(&HashSet::new(), true).len(), 4);
-        let open = HashSet::from([root.join("zeta")]);
-        assert_eq!(names(&open, false)[1], n("dentro.rs", 1));
+        assert_eq!(names(&tree), [n("zeta", 0), n("A.txt", 0), n("b.txt", 0)]);
+        tree.hidden = true;
+        assert_eq!(names(&tree).len(), 4);
+        tree.hidden = false;
+        tree.open.insert(root.join("zeta"));
+        assert_eq!(names(&tree)[1], n("dentro.rs", 1));
     }
 
     #[test]
-    fn so_a_raiz_do_repositorio_e_marcada() {
+    fn raiz_do_repositorio_e_o_que_ha_dentro() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        for d in ["comum", "projeto/.git", "projeto/src", "worktree"] {
+        for d in ["comum/a", "projeto/.git", "projeto/src/b", "worktree"] {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }
+        std::fs::create_dir_all(root.join("Documents/.git")).unwrap();
         std::fs::write(root.join("worktree/.git"), "gitdir: /x").unwrap();
-        let open = HashSet::from([root.join("projeto")]);
-        let repos = || {
-            list(root, &open, false)
-                .iter()
-                .filter(|e| e.repo)
-                .map(Entry::name)
-                .collect::<Vec<_>>()
+        let mut tree = Tree::new(root, root.join("projeto/src"));
+        tree.open.insert(root.join("comum"));
+        let git = |tree: &Tree, name: &str| {
+            let list = tree.list();
+            list.iter().find(|e| e.name() == name).unwrap().git
         };
-        assert_eq!(repos(), ["projeto", "worktree"]);
+        for (name, want) in [
+            ("projeto", Git::Root),
+            ("src", Git::Inside),
+            ("b", Git::Inside),
+            ("worktree", Git::Root),
+            ("comum", Git::No),
+            ("a", Git::No),
+            // protegida pelo macOS: só se sabe depois de abrir
+            ("Documents", Git::No),
+        ] {
+            assert_eq!(git(&tree, name), want, "{name}");
+        }
+        tree.open.insert(root.join("Documents"));
+        assert_eq!(git(&tree, "Documents"), Git::Root);
         // um git init feito depois aparece na próxima leitura
         std::fs::create_dir(root.join("comum/.git")).unwrap();
-        assert_eq!(repos(), ["comum", "projeto", "worktree"]);
+        assert_eq!(git(&tree, "comum"), Git::Root);
+        assert_eq!(git(&tree, "a"), Git::Inside);
+    }
+
+    #[test]
+    fn a_arvore_comeca_na_pasta_pessoal_ou_no_disco() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for d in ["casa/.config/app", "casa/.outra", "fora"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        let home = root.join("casa");
+        let has = |t: &Tree, p: &Path| t.list().iter().any(|e| e.path == p);
+        // o caminho até o projeto aparece, mesmo oculto; os outros ocultos, não
+        let mut tree = Tree::new(&home, home.join(".config/app"));
+        assert_eq!(tree.top, home);
+        assert!(has(&tree, &home.join(".config/app")));
+        assert!(!has(&tree, &home.join(".outra")));
+        tree.go(&home, root.join("fora"));
+        assert_eq!(tree.top, Path::new("/"));
+        assert!(has(&tree, &root.join("fora")));
+        // o projeto e o que estava aberto seguem o nome novo
+        tree.renamed(&root.join("fora"), &root.join("nova"));
+        assert_eq!(tree.project, root.join("nova"));
+        assert!(tree.open.contains(&root.join("nova")));
     }
 
     #[test]

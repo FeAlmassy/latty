@@ -23,7 +23,7 @@ pub fn explorer_tips() -> Vec<Tip> {
         Tip::run("r", "renomear", explorer::Rename),
         Tip::run("d", "mandar para a Lixeira", explorer::Delete),
         Tip::run("-", "subir uma pasta", explorer::GoUp),
-        Tip::run("Shift C", "entrar na pasta", explorer::Enter),
+        Tip::run("Shift C", "usar esta pasta como projeto", explorer::Enter),
         Tip::run(".", "mostrar ocultos", explorer::ToggleHidden),
         Tip::run("←", "fechar a pasta", explorer::Collapse),
     ]

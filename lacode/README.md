@@ -5,11 +5,11 @@
 É a parte de IDE do [latty](https://github.com/FeAlmassy/latty): editor sem modos, explorador de
 arquivos, buscas, notebooks Python e ajuda no código (Rust, Python e C/C++). Feita em Rust.
 
-Ela abre dentro do latty: num terminal dele, `lacode .` abre a pasta e `lacode arquivo` abre o arquivo. Os atalhos estão no README do latty.
+Ela abre dentro do latty: num terminal dele, `lacode .` abre o explorador já nessa pasta, com as outras à mão, e `lacode arquivo` abre o arquivo. Os atalhos estão no README do latty.
 
 ## Código
 - `src/editor.rs`: o editor
-- `src/explorer.rs`: o explorador de arquivos (ícone roxo = a pasta é um repositório git)
+- `src/explorer.rs`: o explorador de arquivos (ícone laranja = raiz de um repositório git; metade laranja = pasta dentro dele)
 - `src/search.rs`: a busca de texto no projeto (`Cmd + T`)
 - `src/files.rs`: a lista de arquivos da busca (`Cmd + P`)
 - `src/lsp.rs`: a conversa com o programa que entende cada linguagem
