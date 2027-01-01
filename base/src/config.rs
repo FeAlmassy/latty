@@ -101,6 +101,7 @@ pub struct Config {
     pub largura_editor: f32,
     pub largura_terminal: f32,
     pub largura_git: f32,
+    pub largura_notas: f32,
     /// Comando do Cmd+Shift+C.
     pub claude: String,
     /// Comando do Cmd+Shift+G: o Antigravity CLI, que substituiu o Gemini CLI.
@@ -116,7 +117,7 @@ pub struct Config {
     pub formatar_ao_salvar: bool,
     /// Avisar quando um comando demorado termina ou o Claude espera resposta.
     pub avisos: bool,
-    /// Mostra as telas de início do latty, da lacode e do lagit.
+    /// Mostra as telas de início do latty, da lacode, do lagit e da lanotes.
     pub menu_ao_abrir: bool,
     /// O nome antigo, [caps], ainda vale.
     #[serde(alias = "caps")]
@@ -145,6 +146,7 @@ impl Default for Config {
             largura_editor: 0.50,
             largura_terminal: 0.32,
             largura_git: 0.60,
+            largura_notas: 0.32,
             claude: "claude".into(),
             gemini: "agy".into(),
             gpt: "codex".into(),
@@ -186,6 +188,7 @@ fn parse(text: &str) -> Result<Config, String> {
         c.largura_editor,
         c.largura_terminal,
         c.largura_git,
+        c.largura_notas,
     ];
     if !["cmd", "alt", "ctrl"].contains(&c.tecla.as_str()) {
         return Err("tecla deve ser cmd, alt ou ctrl".into());

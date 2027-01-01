@@ -25,6 +25,7 @@ enum Row {
     Text,
     Explorer,
     Git,
+    Notes,
     Claude,
     Gemini,
     Gpt,
@@ -46,7 +47,7 @@ enum Row {
 
 use Row::*;
 
-const ACTIONS: [Row; 6] = [Terminal, Explorer, Git, Claude, Learn, Commands];
+const ACTIONS: [Row; 7] = [Terminal, Explorer, Git, Notes, Claude, Learn, Commands];
 /// Fora da lista, para ela ficar curta, mas a letra funciona.
 const HIDDEN: [Row; 4] = [Files, Text, Gemini, Gpt];
 const LOOK: [Row; 7] = [Theme, Opacity, Blur, Corners, Font, FontSize, Prompt];
@@ -71,6 +72,7 @@ impl Row {
             Text => "Buscar texto no projeto",
             Explorer => "Explorador",
             Git => "Git",
+            Notes => "Notas",
             Claude => "Claude Code",
             Gemini => "Gemini",
             Gpt => "GPT",
@@ -100,6 +102,7 @@ impl Row {
             Text => ("x", "\u{f0f6}", Box::new(workspace::FindText)),
             Explorer => ("e", "\u{f07b}", Box::new(workspace::ShowExplorer)),
             Git => ("g", "\u{e702}", Box::new(workspace::ShowGit)),
+            Notes => ("n", "\u{f249}", Box::new(workspace::ShowNotes)),
             Claude => ("c", "\u{f06a9}", Box::new(workspace::OpenClaude)),
             // o G já é do Git
             Gemini => ("m", "\u{f0674}", Box::new(workspace::OpenGemini)),

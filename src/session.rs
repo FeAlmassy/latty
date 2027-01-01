@@ -13,6 +13,7 @@ impl gpui::Global for SessionFile {}
 pub enum Saved {
     Explorer,
     Git(PathBuf),
+    Notes,
     Terminal(PathBuf),
     Claude(PathBuf),
     Gemini(PathBuf),

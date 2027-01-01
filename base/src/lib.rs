@@ -1,4 +1,4 @@
-//! O que o latty, a lacode e o lagit dividem.
+//! O que o latty, a lacode, o lagit e a lanotes dividem.
 
 pub mod ask;
 pub mod config;

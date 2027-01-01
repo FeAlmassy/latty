@@ -3412,8 +3412,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lanotes"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "gpui-component",
+ "latty-base",
+ "tempfile",
+]
+
+[[package]]
 name = "latty"
-version = "0.32.1"
+version = "0.33.0"
 dependencies = [
  "alacritty_terminal",
  "futures",
@@ -3424,6 +3434,7 @@ dependencies = [
  "gpui_platform_apple",
  "lacode",
  "lagit",
+ "lanotes",
  "latty-base",
  "libc",
  "objc2 0.6.5",
@@ -3435,7 +3446,7 @@ dependencies = [
 
 [[package]]
 name = "latty-base"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "gpui",
  "gpui-component",

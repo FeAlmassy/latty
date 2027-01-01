@@ -1,11 +1,12 @@
 # latty (lazy tty)
 
-Terminal + IDE + Git em tiles, para Mac e Linux, em Rust. São três repositórios, em
+Terminal + IDE + Git + notas em tiles, para Mac e Linux, em Rust. São quatro repositórios, em
 pastas lado a lado, que compilam juntos (o `Cargo.toml` daqui é o principal):
-- `~/latty` (FeAlmassy/latty): janela, tiles, terminal, menu iniciar. `base/` é o que os três dividem.
+- `~/latty` (FeAlmassy/latty): janela, tiles, terminal, menu iniciar. `base/` é o que os quatro dividem.
 - `~/lacode` (FeAlmassy/lacode): editor, explorador, buscas, ajuda no código. A Lide antiga, em Neovim,
   está em `~/lacode/neovim` e o comando `lide` ainda a usa: não apague.
 - `~/lagit` (FeAlmassy/lagit): o Git.
+- `~/lanotes` (FeAlmassy/lanotes): as notas.
 
 Quem usa não programa: o Claude
 escreve todo o código. Fale em português simples, sem jargão.
@@ -15,18 +16,18 @@ escreve todo o código. Fale em português simples, sem jargão.
 2. `docs/DECISOES.md` tem o que já foi decidido. Não reabra sem motivo.
 
 ## Comandos
-- `cargo test --workspace`: as três partes, em menos de 1 s depois de compilado
+- `cargo test --workspace`: as quatro partes, em menos de 1 s depois de compilado
 - `cargo test -p latty foto -- --ignored`: gera imagens em `target/fotos/`. Mexeu no visual, olhe as fotos.
 - `cargo test -p latty ide_em_ -- --include-ignored`: a ajuda no código com os programas de verdade
   (`rust-analyzer`, `ty`, `clangd`). Mexeu em `lsp.rs`, `assist.rs` ou `edits.rs`, rode.
-- `cargo clippy --workspace --all-targets`, e `cargo fmt` em cada uma das três pastas, antes de commitar
+- `cargo clippy --workspace --all-targets`, e `cargo fmt` em cada uma das quatro pastas, antes de commitar
 - `bin/instalar`: compila e põe o `latty.app` em `~/Applications`, que é o que o Dock e o comando `latty`
   abrem. **Só `cargo build --release` não atualiza o app do usuário.**
 
 ## Ao terminar uma mudança
 1. Testes passando.
 2. **Sempre** atualize os documentos afetados (pedido do usuário) e ponha uma entrada em
-   `docs/DIARIO.md`. Mexeu na lacode ou no lagit, veja também o README de lá.
+   `docs/DIARIO.md`. Mexeu na lacode, no lagit ou na lanotes, veja também o README de lá.
 3. Commit em português e push na `main` **de cada repositório que mudou**. Tag (`v0.2.0`...) quando a mudança for notável.
 
 ## Regras

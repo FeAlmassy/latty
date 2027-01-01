@@ -30,6 +30,7 @@ use lacode::{
     search::{self, Hit},
 };
 use lagit::{GitView, git::Status, review, view::Worked};
+use lanotes::NotesView;
 use latty_base::{
     Act, OpenFile, Tip,
     config::{self, Config},
@@ -75,9 +76,12 @@ gpui::actions!(
         OpenGpt,
         ToggleExplorer,
         ToggleGit,
+        ToggleNotes,
+        NewNote,
         ReviewClaude,
         ShowExplorer,
         ShowGit,
+        ShowNotes,
         FocusTerminal,
         FindFile,
         FindText,
@@ -132,6 +136,7 @@ pub fn bind_keys(cx: &mut App) {
         "enter" => NewTerminal, "shift-enter" => StackTerminal,
         "shift-c" => OpenClaude, "shift-g" => OpenGemini, "shift-o" => OpenGpt,
         "e" => ToggleExplorer, "g" => ToggleGit, "r" => ReviewClaude,
+        "n" => ToggleNotes, "shift-n" => NewNote,
         "b" => GoBack, "p" => FindFile, "t" => FindText, "shift-p" => Palette, "," => ToggleMenu, "j" => TileMenu,
         "s" => Save, "k" => ToggleHelp, "q" => Quit,
         "l" => LearnNext, "shift-l" => LearnStop,
@@ -203,6 +208,7 @@ enum Tile {
     Notebook(Entity<Notebook>),
     Terminal(Entity<Terminal>),
     Git(Entity<GitView>),
+    Notes(Entity<NotesView>),
     /// Boas-vindas da lacode, no lugar do primeiro arquivo.
     Welcome(Entity<Welcome>),
 }
@@ -215,6 +221,7 @@ impl Tile {
             Tile::Notebook(n) => n.focus_handle(cx),
             Tile::Terminal(t) => t.focus_handle(cx),
             Tile::Git(g) => g.focus_handle(cx),
+            Tile::Notes(n) => n.focus_handle(cx),
             Tile::Welcome(w) => w.focus_handle(cx),
         }
     }
@@ -226,6 +233,7 @@ impl Tile {
             Tile::Notebook(n) => n.clone().into_any_element(),
             Tile::Terminal(t) => t.clone().into_any_element(),
             Tile::Git(g) => g.clone().into_any_element(),
+            Tile::Notes(n) => n.clone().into_any_element(),
             Tile::Welcome(w) => w.clone().into_any_element(),
         }
     }
@@ -274,6 +282,7 @@ pub enum Start {
     File(PathBuf),
     /// O Git da pasta do projeto.
     Git,
+    Notes,
 }
 
 fn slide_time() -> Duration {
@@ -344,7 +353,7 @@ fn latty_banner() -> Banner {
     Banner {
         name: "LATTY",
         colors: (p.mauve, p.blue),
-        about: concat!("terminal, IDE e Git · v", env!("CARGO_PKG_VERSION")).into(),
+        about: concat!("terminal, IDE, Git e notas · v", env!("CARGO_PKG_VERSION")).into(),
         foot: "↑↓ e Enter escolhem · Esc vai para o terminal".into(),
     }
 }
@@ -367,6 +376,7 @@ fn home_rows(session: bool) -> Vec<Row> {
         Row::new("t", "\u{f120}", "Terminal", FocusTerminal),
         Row::new("e", "\u{f07b}", "Explorador", ShowExplorer),
         Row::new("g", "\u{e702}", "Git", ShowGit),
+        Row::new("n", "\u{f249}", "Notas", ShowNotes),
         Row::new("c", "\u{f06a9}", "Claude Code", OpenClaude),
         Row::new("u", "\u{f19d}", "Tutorial", Learn).apart(),
         Row::new("p", "\u{f0e7}", "Todos os comandos", Palette),
@@ -407,6 +417,8 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("GPT", "Shift O", Box::new(OpenGpt)),
         ("Explorador de arquivos", "E", Box::new(ToggleExplorer)),
         ("Git", "G", Box::new(ToggleGit)),
+        ("Notas", "N", Box::new(ToggleNotes)),
+        ("Nota nova", "Shift N", Box::new(NewNote)),
         ("O que o Claude mudou", "R", Box::new(ReviewClaude)),
         ("Salvar", "S", Box::new(Save)),
         (
@@ -500,6 +512,9 @@ pub struct Workspace {
     git: Option<TileId>,
     /// O lagit já deu as boas-vindas nesta janela.
     git_seen: bool,
+    notes: Option<TileId>,
+    /// As notas, mesmo com o tile fechado: ao voltar, é a mesma nota, no mesmo lugar.
+    notes_view: Option<Entity<NotesView>>,
     /// O tile que mostra o programa rodando, e de onde ele foi chamado.
     runner: Option<(TileId, TileId)>,
     /// Lugares de onde se pulou para uma definição.
@@ -561,6 +576,8 @@ impl Workspace {
             gemini: None,
             gpt: None,
             git: None,
+            notes: None,
+            notes_view: None,
             git_seen: false,
             runner: None,
             trail: Vec::new(),
@@ -648,6 +665,7 @@ impl Workspace {
                 this.welcome_code(window, cx);
             }
             Start::Git => this.open_git(this.root.clone(), window, cx),
+            Start::Notes => this.toggle_notes(window, cx),
             Start::File(path) => {
                 this.toggle_explorer(window, cx);
                 this.open_file(path, None, window, cx);
@@ -839,7 +857,7 @@ impl Workspace {
         self.sync(window, cx);
     }
 
-    /// Atende os pedidos dos comandos `lacode` e `lagit`.
+    /// Atende os pedidos dos comandos `lacode`, `lagit` e `lanotes`.
     pub fn listen(
         &mut self,
         mut asked: UnboundedReceiver<Asked>,
@@ -850,6 +868,7 @@ impl Workspace {
             while let Some(what) = asked.next().await {
                 let alive = this.update_in(cx, |this, window, cx| match what {
                     Asked::Git(folder) => this.open_git(folder, window, cx),
+                    Asked::Notes => this.show_notes(true, window, cx),
                     Asked::Open(path) if path.is_dir() => this.open_folder(&path, window, cx),
                     Asked::Open(path) => this.open_file(path, None, window, cx),
                 });
@@ -1075,6 +1094,52 @@ impl Workspace {
             }
         }
         self.sync(window, cx);
+    }
+
+    /// Mostra as notas, leva o teclado até elas ou, se já estiver lá, esconde.
+    fn toggle_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.notes {
+            Some(id) if self.strip.focused() == Some(id) => self.remove(id, window, cx),
+            _ => self.show_notes(true, window, cx),
+        }
+    }
+
+    /// `welcome`: pode dar as boas-vindas, se for a primeira vez.
+    fn show_notes(&mut self, welcome: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.notes {
+            self.strip.focus_id(id);
+            return self.sync(window, cx);
+        }
+        let view = match &self.notes_view {
+            Some(view) => view.clone(),
+            None => {
+                let view = cx.new(|cx| NotesView::new(window, cx));
+                cx.subscribe(&view, |_, _, _: &lanotes::view::Changed, cx| cx.notify())
+                    .detach();
+                cx.subscribe(&view, |this, _, say: &lanotes::view::Say, cx| {
+                    this.say(say.0.clone(), cx)
+                })
+                .detach();
+                if welcome && config::get().menu_ao_abrir {
+                    view.update(cx, |n, cx| n.set_welcome(true, cx));
+                }
+                self.notes_view = Some(view.clone());
+                view
+            }
+        };
+        let id = self.add(Tile::Notes(view));
+        self.notes = Some(id);
+        self.strip
+            .insert(id, self.strip.focused(), config::get().largura_notas, false);
+        self.sync(window, cx);
+    }
+
+    /// Uma nota nova, pronta para escrever, de qualquer lugar.
+    fn new_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_notes(false, window, cx);
+        if let Some(view) = self.notes_view.clone() {
+            view.update(cx, |n, cx| n.new_note(window, cx));
+        }
     }
 
     /// Cada arquivo tem o seu tile. Se já estiver aberto, só leva o foco.
@@ -1371,6 +1436,7 @@ impl Workspace {
                 _ if self.runner.is_some_and(|(run, _)| run == *id) => return None,
                 Tile::Explorer(_) => Saved::Explorer,
                 Tile::Git(g) => Saved::Git(g.read(cx).dir().into()),
+                Tile::Notes(_) => Saved::Notes,
                 Tile::Terminal(t) if self.claude == Some(*id) => Saved::Claude(folder(t)),
                 Tile::Terminal(t) if self.gemini == Some(*id) => Saved::Gemini(folder(t)),
                 Tile::Terminal(t) if self.gpt == Some(*id) => Saved::Gpt(folder(t)),
@@ -1434,6 +1500,10 @@ impl Workspace {
                     g.update(cx, |g, cx| g.set_dir(dir, cx));
                 }
                 Some(id)
+            }
+            Saved::Notes => {
+                self.show_notes(false, window, cx);
+                self.notes
             }
             Saved::Terminal(dir) => self.terminal_in(dir, None, false, window, cx),
             Saved::Claude(dir) => {
@@ -1547,6 +1617,12 @@ impl Workspace {
     }
 
     fn remove(&mut self, id: TileId, window: &mut Window, cx: &mut Context<Self>) {
+        // sem conseguir salvar a nota, o tile fica: o motivo já foi dito
+        if let Some(Tile::Notes(n)) = self.tiles.get(&id).cloned()
+            && !n.update(cx, |n, cx| n.settle(cx))
+        {
+            return;
+        }
         if self.tiles.remove(&id).is_none() {
             return;
         }
@@ -1568,6 +1644,7 @@ impl Workspace {
             &mut self.gemini,
             &mut self.gpt,
             &mut self.git,
+            &mut self.notes,
         ] {
             if *slot == Some(id) {
                 *slot = None;
@@ -1684,12 +1761,16 @@ impl Workspace {
     /// Pode fechar a janela? Se houver algo não salvo, pergunta antes.
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.remember(cx);
+        let notes = self.notes_view.clone();
+        let unsaved = notes.filter(|n| !n.update(cx, |n, cx| n.settle(cx)));
+        let unsaved = unsaved.map(|n| format!("a nota {}", n.read(cx).title(cx)));
         let names: Vec<String> = self
             .strip
             .ids()
             .filter_map(|id| self.tiles.get(&id)?.file(cx))
             .filter(|f| f.dirty)
             .map(|f| f.name)
+            .chain(unsaved)
             .collect();
         if names.is_empty() {
             return true;
@@ -1725,6 +1806,13 @@ impl Workspace {
             && g.focus_handle(cx).is_focused(window)
         {
             g.update(cx, |g, cx| g.set_welcome(false, cx));
+        }
+        // na lanotes também
+        if let Some(Tile::Notes(n)) = self.strip.focused().and_then(|id| self.tiles.get(&id))
+            && !key.modifiers.platform
+            && n.focus_handle(cx).is_focused(window)
+        {
+            n.update(cx, |n, cx| n.set_welcome(false, cx));
         }
         if let Some(n) = self.notebook() {
             let n = n.read(cx);
@@ -1831,6 +1919,7 @@ impl Workspace {
                 None => 5,
             },
             Some(Tile::Notebook(_)) => 9,
+            Some(Tile::Notes(_)) => 10,
             Some(Tile::Welcome(_)) | None => 2,
         };
         let page = |name, tips: Vec<Tip>| Page {
@@ -1867,6 +1956,7 @@ impl Workspace {
             page("Gemini", tips::gemini()),
             page("GPT", tips::gpt()),
             page("Notebook", notebook::tips()),
+            page("Notas", tips::notes()),
         ];
         let keys = cx.new(|cx| Keys::new(pages, at, cx));
         keys.focus_handle(cx).focus(window, cx);
@@ -2087,6 +2177,8 @@ impl Workspace {
             Some(Tile::Editor(_)) => tips::editor(),
             Some(Tile::Notebook(_)) => notebook::tips(),
             Some(Tile::Git(g)) => g.read(cx).tips(),
+            Some(Tile::Notes(n)) if n.read(cx).writing() => lanotes::view::writing_tips(),
+            Some(Tile::Notes(_)) => lanotes::view::tips(),
             Some(Tile::Terminal(_)) => match id.and_then(|id| self.ai(id)) {
                 Some(Ai::Claude) => tips::claude(),
                 Some(Ai::Gemini) => tips::gemini(),
@@ -2342,6 +2434,14 @@ impl Workspace {
                 let sep = if branch.is_empty() { "" } else { ": " };
                 ("\u{e702}", format!("git{sep}{branch}").into())
             }
+            Tile::Notes(n) => {
+                let n = n.read(cx);
+                let name = match n.writing() {
+                    true => n.title(cx),
+                    false => "notas".into(),
+                };
+                ("\u{f249}", name.into())
+            }
             Tile::Welcome(_) => ("\u{f121}", "lacode".into()),
             Tile::Terminal(t) => {
                 let icon = match self.ai(id) {
@@ -2545,6 +2645,7 @@ impl Workspace {
             Some(Tile::Editor(_) | Tile::Welcome(_)) => ("IDE".into(), p.blue),
             Some(Tile::Notebook(_)) => ("NOTEBOOK".into(), p.blue),
             Some(Tile::Git(_)) => ("GIT".into(), p.peach),
+            Some(Tile::Notes(_)) => ("NOTAS".into(), p.yellow),
             Some(Tile::Terminal(_)) => self.program_mode(id.unwrap_or_default()),
             None => ("".into(), p.overlay0),
         }
@@ -2580,6 +2681,12 @@ impl Workspace {
                 true if self.shift => ("ANDAR", p.mauve),
                 true => ("ESCREVENDO", p.green),
                 false => ("CÉLULAS", p.subtext),
+            });
+        }
+        if let Some(Tile::Notes(n)) = self.strip.focused().and_then(|id| self.tiles.get(&id)) {
+            return Some(match n.read(cx).writing() {
+                true => ("ESCREVENDO", p.green),
+                false => ("LISTA", p.subtext),
             });
         }
         let (_, e) = self.editor()?;
@@ -2670,6 +2777,7 @@ impl Workspace {
                     .map_or_else(|_| short(path), |path| path.display().to_string());
                 (left, n.place())
             }
+            Some(Tile::Notes(n)) => (short(n.read(cx).path()), String::new()),
             _ => (short(&self.folder(cx)), String::new()),
         };
         let pill = |bg, fg| {
@@ -2922,6 +3030,9 @@ impl Render for Workspace {
             OpenGpt => |this, window, cx| this.open_gpt(window, cx),
             ToggleExplorer => |this, window, cx| this.toggle_explorer(window, cx),
             ToggleGit => |this, window, cx| this.toggle_git(window, cx),
+            ToggleNotes => |this, window, cx| this.toggle_notes(window, cx),
+            ShowNotes => |this, window, cx| this.show_notes(true, window, cx),
+            NewNote => |this, window, cx| this.new_note(window, cx),
             ReviewClaude => |this, window, cx| this.review_claude(window, cx),
             ShowExplorer => |this, window, cx| if this.explorer.is_none() || this.strip.focused() != this.explorer { this.toggle_explorer(window, cx) },
             ShowGit => |this, window, cx| if this.git.is_none() || this.strip.focused() != this.git { this.toggle_git(window, cx) },
@@ -2980,6 +3091,10 @@ impl Workspace {
     pub fn git_welcoming(&self, cx: &App) -> bool {
         let git = self.git.and_then(|id| self.tiles.get(&id));
         matches!(git, Some(Tile::Git(g)) if g.read(cx).welcoming())
+    }
+
+    pub fn notes_view(&self) -> Option<Entity<NotesView>> {
+        self.notes_view.clone()
     }
 
     pub fn has_git(&self) -> bool {

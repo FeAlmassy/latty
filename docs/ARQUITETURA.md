@@ -8,7 +8,7 @@
 | `alacritty_terminal` 0.26 | motor do terminal: roda o shell e interpreta a saída |
 
 ## Partes
-`latty` usa `lacode` e `lagit`; os três usam `latty-base`. A lacode e o lagit não se conhecem.
+`latty` usa `lacode`, `lagit` e `lanotes`; todos usam `latty-base`. A lacode, o lagit e a lanotes não se conhecem.
 Quando um deles quer abrir um arquivo, emite `latty_base::OpenFile` e o latty decide onde.
 As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do latty.
 
@@ -23,7 +23,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/session.rs` | o que estava aberto, guardado em `~/.local/state/latty/sessao.json` |
 | `src/strip.rs` | a fita de tiles, só matemática, sem tela |
 | `src/terminal.rs` | tile de terminal: processo, texto/acentos, mouse, desenho |
-| `src/remote.rs`, `bin/lacode`, `bin/lagit` | os comandos `lacode` e `lagit`, que abrem na janela de onde foram chamados |
+| `src/remote.rs`, `bin/lacode`, `bin/lagit`, `bin/lanotes` | os comandos `lacode`, `lagit` e `lanotes`, que abrem na janela de onde foram chamados |
 | `src/links.rs` | acha o link ou o arquivo embaixo do mouse no terminal |
 | `src/walk.rs` | o que cada letra faz com o Shift segurado |
 | `src/shortcuts.rs` | menu de atalhos, em abas |
@@ -58,6 +58,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `~/lagit/src/conflict.rs`, `hunks.rs`, `stash.rs` | conflitos, trechos e mudanças guardadas, sem tela |
 | `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches, histórico, guardadas e Claude |
 | `~/lagit/src/review.rs` | o que o Claude mudou desde um pedido, sem tela |
+| `~/lanotes/src/notes.rs` | as notas no disco, sem tela: ler, salvar sem perder nada, dar nome |
+| `~/lanotes/src/text.rs` | tarefas e listas no texto, sem tela |
+| `~/lanotes/src/view.rs` | tile de notas: a lista e a nota |
 
 ## Como as coisas acontecem
 - **Tiles:** `Strip` guarda colunas, foco e larguras. `Strip::layout` devolve a posição
@@ -90,6 +93,12 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Comando `lagit`:** usa o mesmo endereço, com `git:` antes da pasta (`latty --lagit <pasta>`). Confere antes se a pasta
   tem Git. A janela responde `ok`; um latty aberto antes da v0.24.0 não responde, e o comando pede para reabri-lo.
   Sem janela, o `bin/lagit` abre uma nova com `latty --git <pasta>` (`Start::Git`).
+- **Comando `lanotes`:** igual, com `notas:` e sem pasta (`latty --lanotes`). Sem janela, `latty --notas` (`Start::Notes`).
+- **Notas:** o global `lanotes::Folder` diz a pasta (`~/Notas`; nos testes, uma do teste). Salva 0,5 s depois da última letra
+  (`flush`) e ao sair da nota (`settle`), quando o arquivo também ganha o nome do título, se ela foi editada. Antes de gravar,
+  `notes::save` confere se o disco ainda tem o que foi lido; se não, o texto vai para uma nota nova. A cada 1 s a pasta é
+  relida, e `version` descarta uma leitura que começou antes de uma mudança daqui. Fechar o tile não joga a tela fora
+  (`Workspace::notes_view`), para voltar ao mesmo lugar. Se não der para salvar, o tile não fecha e sair pergunta.
 - **Topo e projeto no explorador:** `Tree`, em `explorer.rs`, tem `top`, onde a árvore começa (`~`, ou `/` se a pasta estiver fora dela), e
   `project`, a pasta em negrito. Mudar o projeto emite `ExplorerEvent::Root`, e a busca, o Git e os terminais novos vão
   junto; a árvore fica. Renomear ou apagar o projeto pelo explorador também o muda (apagado: vai para a pasta de cima).

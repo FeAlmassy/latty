@@ -26,7 +26,9 @@ fn letter(c: char) -> [&'static str; LINES] {
         'G' => [" ###", "#   ", "# ##", "#  #", " ###"],
         'I' => ["###", " # ", " # ", " # ", "###"],
         'L' => ["#   ", "#   ", "#   ", "#   ", "####"],
+        'N' => ["#   #", "##  #", "# # #", "#  ##", "#   #"],
         'O' => [" ## ", "#  #", "#  #", "#  #", " ## "],
+        'S' => [" ###", "#   ", " ## ", "   #", "### "],
         'T' => ["#####", "  #  ", "  #  ", "  #  ", "  #  "],
         'Y' => ["#   #", " # # ", "  #  ", "  #  ", "  #  "],
         _ => [" "; LINES],
@@ -320,8 +322,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn letras_dos_tres_nomes() {
-        for name in ["LATTY", "LACODE", "LAGIT"] {
+    fn letras_dos_nomes() {
+        for name in ["LATTY", "LACODE", "LAGIT", "LANOTES"] {
             for c in name.chars() {
                 let rows = letter(c);
                 assert!(rows.iter().any(|r| r.contains('#')), "falta desenhar {c}");

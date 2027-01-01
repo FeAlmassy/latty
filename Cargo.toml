@@ -1,7 +1,7 @@
-# As três partes compilam juntas. ~/lacode e ~/lagit são repositórios próprios,
+# As quatro partes compilam juntas. ~/lacode, ~/lagit e ~/lanotes são repositórios próprios,
 # lado a lado com este.
 [workspace]
-members = ["base", "../lacode", "../lagit"]
+members = ["base", "../lacode", "../lagit", "../lanotes"]
 
 # Versões num lugar só: as do gpui precisam andar juntas.
 [workspace.dependencies]
@@ -16,15 +16,16 @@ tempfile = "3"
 
 [package]
 name = "latty"
-version = "0.32.1"
+version = "0.33.0"
 edition = "2024"
-description = "latty (lazy tty): terminal, IDE (lacode) e Git (lagit) em tiles, no teclado"
+description = "latty (lazy tty): terminal, IDE (lacode), Git (lagit) e notas (lanotes) em tiles, no teclado"
 publish = false
 
 [dependencies]
 latty-base.workspace = true
 lacode = { path = "../lacode" }
 lagit = { path = "../lagit" }
+lanotes = { path = "../lanotes" }
 alacritty_terminal = "0.26.0"
 futures = "0.3"
 libc = "0.2"
@@ -38,6 +39,7 @@ gpui-base.workspace = true
 gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
 
 [dev-dependencies]
+lanotes = { path = "../lanotes", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { version = "0.3.0", features = ["test-support"] }
 tempfile.workspace = true

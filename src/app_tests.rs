@@ -32,6 +32,10 @@ fn new_workspace(
     if !cx.has_global::<Home>() {
         cx.set_global(Home(root.clone()));
     }
+    // nunca as notas de verdade
+    if !cx.has_global::<lanotes::Folder>() {
+        cx.set_global(lanotes::Folder(root.join(".notas")));
+    }
     Workspace::new(root, start, window, cx)
 }
 
@@ -3092,6 +3096,188 @@ fn telas_de_inicio(cx: &mut TestAppContext) {
     assert!(!w.read_with(cx, |w, cx| w.git_welcoming(cx)));
 }
 
+/// As notas, só pelo teclado: escrever, tarefas, lista, busca e o que fica no disco.
+#[gpui::test]
+fn notas(cx: &mut TestAppContext) {
+    let dir = project();
+    let folder = dir.path().canonicalize().unwrap().join(".notas");
+    let (w, cx) = open(dir.path(), Start::File(dir.path().join("a.txt")), cx);
+    let files = || {
+        let all = std::fs::read_dir(&folder).into_iter().flatten().flatten();
+        let mut all: Vec<_> = all
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        all.sort();
+        all
+    };
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
+    let text = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        let n = w.read_with(cx, |w, _| w.notes_view().unwrap());
+        n.read_with(cx, |n, cx| n.text(cx))
+    };
+    let mode = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        w.read_with(cx, |w, cx| {
+            (w.mode_name().to_string(), w.edit_mode_name(cx))
+        })
+    };
+    let pause = |cx: &mut VisualTestContext, ms: u64| {
+        cx.executor().advance_clock(Duration::from_millis(ms));
+        cx.run_until_parked();
+    };
+
+    // boas-vindas: a primeira tecla já faz o que sempre faz
+    cx.simulate_keystrokes("cmd-n");
+    cx.run_until_parked();
+    let n = w.read_with(cx, |w, _| w.notes_view().unwrap());
+    assert!(n.read_with(cx, |n, _| n.welcoming()));
+    assert_eq!(mode(cx), ("NOTAS".into(), "LISTA"));
+    cx.simulate_keystrokes("n");
+    assert!(!n.read_with(cx, |n, _| n.welcoming()));
+    assert_eq!(mode(cx), ("NOTAS".into(), "ESCREVENDO"));
+    assert!(files().is_empty(), "nota vazia não vira arquivo");
+
+    // escreve, com maiúscula e letras que na lista são comandos; salva sozinho
+    cx.simulate_input("Plano d/n");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("fazer login");
+    cx.simulate_keystrokes("cmd-d enter");
+    cx.simulate_input("testar");
+    assert_eq!(text(cx), "Plano d/n\n- [ ] fazer login\n- [ ] testar");
+    pause(cx, 600);
+    assert_eq!(read("Plano d-n.md"), text(cx));
+    cx.simulate_keystrokes("cmd-d");
+    assert!(text(cx).ends_with("- [x] testar"));
+    // Enter num item vazio acaba a lista, e Shift+Enter não roda código
+    cx.simulate_keystrokes("enter enter shift-enter");
+    assert!(text(cx).ends_with("- [x] testar\n\n"), "{:?}", text(cx));
+    cx.simulate_keystrokes("cmd-z");
+    assert!(text(cx).ends_with("- [x] testar\n"), "{:?}", text(cx));
+
+    // esconder salva na hora; voltar continua na mesma nota, escrevendo
+    cx.simulate_keystrokes("cmd-n");
+    assert!(read("Plano d-n.md").contains("- [x] testar"));
+    assert_eq!(mode(cx).0, "IDE");
+    cx.simulate_keystrokes("cmd-n");
+    assert_eq!(mode(cx).1, "ESCREVENDO");
+
+    // outra nota, direto de outro tile; o título muda, e o arquivo vai junto
+    cx.simulate_keystrokes("cmd-left cmd-shift-n");
+    cx.simulate_input("Com");
+    pause(cx, 600);
+    assert_eq!(files(), ["Com.md", "Plano d-n.md"]);
+    cx.simulate_input("pras: pão");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(files(), ["Compras- pão.md", "Plano d-n.md"]);
+    assert_eq!(mode(cx).1, "LISTA");
+
+    // a lista: setas, busca sem acento e Enter
+    cx.simulate_keystrokes("down");
+    assert!(text(cx).starts_with("Plano"));
+    cx.simulate_keystrokes("/");
+    cx.simulate_input("PAO");
+    assert!(text(cx).starts_with("Compras"));
+    cx.simulate_input(" nada disso");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(mode(cx).1, "LISTA", "sem resultado, não começa uma nota");
+    cx.simulate_keystrokes("escape / ");
+    cx.simulate_input("login");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(mode(cx).1, "ESCREVENDO");
+    assert!(text(cx).starts_with("Plano"));
+
+    // o Claude mexeu na nota: aparece sozinho, e sem perder o que estava sendo escrito
+    cx.update(|w, _| w.activate_window());
+    std::fs::write(folder.join("Plano d-n.md"), "Plano\ndo claude").unwrap();
+    pause(cx, 1100);
+    assert_eq!(text(cx), "Plano\ndo claude");
+    cx.simulate_input("meu ");
+    std::fs::write(folder.join("Plano d-n.md"), "Plano\nde novo").unwrap();
+    pause(cx, 1100);
+    assert_eq!(read("Plano d-n.md"), "Plano\nde novo");
+    assert!(
+        files()
+            .iter()
+            .any(|f| f != "Plano d-n.md" && read(f) == text(cx))
+    );
+    assert!(text(cx).contains("meu "));
+
+    // apagada por fora: o teclado volta para a lista
+    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes("enter");
+    let open = n.read_with(cx, |n, _| n.path().to_path_buf());
+    std::fs::remove_file(open).unwrap();
+    pause(cx, 1100);
+    assert_eq!(mode(cx).1, "LISTA");
+
+    // apagar pergunta, e cancelar não apaga
+    let before = files();
+    cx.simulate_keystrokes("d");
+    cx.simulate_prompt_answer("Cancelar");
+    cx.run_until_parked();
+    assert_eq!(files(), before);
+
+    // nota nova abandonada vazia some, e sair salva
+    cx.simulate_keystrokes("n escape n");
+    assert_eq!(files(), before);
+    cx.simulate_input("antes de sair");
+    let close = w.update_in(cx, |w, window, cx| w.should_close(window, cx));
+    assert!(close && files().contains(&"antes de sair.md".to_string()));
+}
+
+/// Sem conseguir salvar, a nota não fecha nem some.
+#[gpui::test]
+fn nota_que_nao_salva(cx: &mut TestAppContext) {
+    let dir = project();
+    // um arquivo no lugar da pasta
+    let folder = dir.path().canonicalize().unwrap().join(".notas");
+    let (w, cx) = open(dir.path(), Start::Folder, cx);
+    cx.simulate_keystrokes("cmd-shift-n");
+    std::fs::write(&folder, "").unwrap();
+    cx.simulate_input("importante");
+    cx.simulate_keystrokes("cmd-w");
+    assert!(summary(&w, cx).contains("[importante]"));
+    let close = w.update_in(cx, |w, window, cx| w.should_close(window, cx));
+    assert!(!close, "pergunta antes de sair");
+    cx.simulate_prompt_answer("Cancelar");
+    // voltou a dar: salva sozinho, sem a pessoa fazer nada
+    std::fs::remove_file(&folder).unwrap();
+    cx.executor().advance_clock(Duration::from_secs(6));
+    cx.run_until_parked();
+    assert!(folder.join("importante.md").is_file());
+}
+
+/// O comando `lanotes`, o menu iniciar e a sessão guardada.
+#[gpui::test]
+fn notas_por_outros_caminhos(cx: &mut TestAppContext) {
+    let dir = project();
+    let (w, cx) = open(dir.path(), Start::Terminal, cx);
+    let mode = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        w.read_with(cx, |w, _| w.mode_name().to_string())
+    };
+    cx.simulate_keystrokes("n");
+    assert_eq!(mode(cx), "NOTAS");
+    cx.simulate_keystrokes("cmd-n");
+    assert_eq!(mode(cx), "TERMINAL");
+    cx.simulate_keystrokes("cmd-, n");
+    assert_eq!(mode(cx), "NOTAS");
+    let saved = w.read_with(cx, |w, cx| w.session_now(cx));
+    let tiles: Vec<_> = saved.columns.iter().flat_map(|c| &c.tiles).collect();
+    assert!(tiles.contains(&&crate::session::Saved::Notes));
+    cx.simulate_keystrokes("cmd-k");
+    assert_eq!(w.read_with(cx, |w, cx| w.help_page(cx)), Some("Notas"));
+    cx.simulate_keystrokes("escape cmd-n");
+
+    let socket = dir.path().join("s");
+    let asked = crate::remote::listen(&socket).unwrap();
+    w.update_in(cx, |w, window, cx| w.listen(asked, window, cx));
+    let ask = std::thread::spawn(move || crate::remote::ask_notes(&socket));
+    until(cx, "as notas abrirem", |cx| mode(cx) == "NOTAS");
+    assert!(ask.join().unwrap().unwrap());
+}
+
 /// O tutorial inteiro, fazendo o que ele pede.
 #[gpui::test]
 fn tutorial(cx: &mut TestAppContext) {
@@ -3169,6 +3355,18 @@ fn foto_inicio() {
     let dir = project();
     repository(dir.path());
     std::fs::write(dir.path().join("a.txt"), "dois\n").unwrap();
+    std::fs::create_dir(dir.path().join(".notas")).unwrap();
+    for (name, text) in [
+        ("Ideias", "Ideias\n\nUm tema só para a noite.\n"),
+        ("Compras", "# Compras\n- [ ] pão\n- [x] café\n"),
+        (
+            "Login",
+            "# Tela de login\n\n- [x] campo de email\n- [x] campo de senha\n- [ ] avisar quando a senha estiver errada, sem apagar o que a pessoa escreveu\n- [ ] testar no celular\n\nPerguntar: o **botão** fica embaixo?\n",
+        ),
+    ] {
+        std::fs::write(dir.path().join(format!(".notas/{name}.md")), text).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let before = (*latty_base::config::get()).clone();
     let wide = (1440.0, 900.0);
     for (name, start, (width, height), keys, theme) in [
@@ -3205,6 +3403,28 @@ fn foto_inicio() {
         ),
         ("45-inicio-lacode", Start::Folder, wide, "", "mocha"),
         ("46-inicio-lagit", Start::Folder, wide, "cmd-g", "mocha"),
+        ("50-inicio-lanotes", Start::Folder, wide, "cmd-n", "mocha"),
+        (
+            "50-notas-ao-lado",
+            Start::File(dir.path().join("b.rs")),
+            wide,
+            "cmd-n enter",
+            "mocha",
+        ),
+        (
+            "50-notas-lista",
+            Start::File(dir.path().join("b.rs")),
+            wide,
+            "cmd-n down",
+            "papel",
+        ),
+        (
+            "50-notas-larga",
+            Start::File(dir.path().join("b.rs")),
+            wide,
+            "cmd-n down cmd-= cmd-= cmd-= cmd-= cmd-= enter",
+            "mocha",
+        ),
     ] {
         let mut c = before.clone();
         c.tema = theme.into();

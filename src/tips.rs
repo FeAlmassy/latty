@@ -112,6 +112,13 @@ pub fn gpt() -> Vec<Tip> {
     ]
 }
 
+/// As duas partes das notas, para o menu de atalhos.
+pub fn notes() -> Vec<Tip> {
+    let mut all = lanotes::view::tips();
+    all.extend(lanotes::view::writing_tips());
+    all
+}
+
 pub fn editor() -> Vec<Tip> {
     // desfazer, copiar e colar são do sistema, não da tecla principal
     let sys = |mac_key, other| {

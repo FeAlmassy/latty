@@ -1,18 +1,19 @@
 # latty (lazy tty)
 
-Terminal, IDE e Git na mesma janela, em tiles, tudo no teclado.
+Terminal, IDE, Git e notas na mesma janela, em tiles, tudo no teclado.
 Feito em Rust, para Mac e Linux. O nome é lazy + tty, o nome clássico
 do terminal no Unix, como em kitty e ghostty.
 
-São três partes, cada uma no seu repositório:
+São quatro partes, cada uma no seu repositório:
 
 | Parte | O que é | Pasta |
 |---|---|---|
 | **latty** | o terminal e a janela que junta tudo | `~/latty` |
 | **lacode** | a IDE: editor, explorador e busca de arquivos | `~/lacode` |
 | **lagit** | o Git | `~/lagit` |
+| **lanotes** | as notas | `~/lanotes` |
 
-As três pastas precisam ficar lado a lado: o latty usa as outras duas para compilar.
+As quatro pastas precisam ficar lado a lado: o latty usa as outras para compilar.
 
 > Status: **v0.8.0, protótipo** (31/12/2026). Usado só no Mac até agora.
 
@@ -40,7 +41,9 @@ lagit                 # Git da pasta atual (o mesmo que Cmd + G)
 lagit ~/outro-projeto # Git de outra pasta, sem sair da atual
 ```
 
-Fora do latty, o `lacode` e o `lagit` abrem um latty novo.
+E `lanotes` abre as suas notas (o mesmo que `Cmd + N`).
+
+Fora do latty, o `lacode`, o `lagit` e o `lanotes` abrem um latty novo.
 
 Para instalar, ou depois de mudar o código: `~/latty/bin/instalar`. Ele compila e põe o `latty.app` em
 `~/Applications`; o comando `latty` abre esse mesmo app.
@@ -57,10 +60,11 @@ cd ~
 gh repo clone FeAlmassy/latty
 gh repo clone FeAlmassy/lacode
 gh repo clone FeAlmassy/lagit
+gh repo clone FeAlmassy/lanotes
 ~/latty/bin/instalar  # se faltar algum pacote, diz qual comando rodar
 ```
 
-Depois, abra pelo menu de programas ou com `latty`. Para atualizar: `git pull` nas três pastas e `bin/instalar` de novo.
+Depois, abra pelo menu de programas ou com `latty`. Para atualizar: `git pull` nas quatro pastas e `bin/instalar` de novo.
 
 - A tecla principal é `Alt`. O Omarchy usa a `Super`, então os dois não brigam.
 - A força do desfoque é a do Hyprland, na configuração dele.
@@ -89,6 +93,8 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + Shift + O` | GPT (abre ou foca) |
 | `Cmd + E` | explorador (mostra, foca, esconde) |
 | `Cmd + G` | Git (mostra, foca, esconde) |
+| `Cmd + N` | notas (mostra, foca, esconde) |
+| `Cmd + Shift + N` | nota nova |
 | `Cmd + R` | o que o Claude mudou desde o seu último pedido |
 | `Cmd + S` | salvar |
 | `Cmd + Shift + F` | buscar no arquivo, ou no que já passou no terminal |
@@ -112,7 +118,7 @@ arquivo aberto.
 **Telas de início:** o latty abre com o nome em letras grandes e o que dá para fazer: a letra da linha escolhe, as setas e
 o `Enter` também, `u` começa o tutorial, `,` leva às preferências e `Esc` vai direto ao terminal. Ao abrir uma pasta, a lacode se apresenta
 ao lado do explorador até você abrir um arquivo ou outro tile. O lagit se apresenta na primeira vez que abre em cada janela, e sai
-na primeira tecla, que já faz o que sempre faz. Para desligar as três: "Telas de início ao abrir", no menu iniciar.
+na primeira tecla, que já faz o que sempre faz. A lanotes faz o mesmo. Para desligar todas: "Telas de início ao abrir", no menu iniciar.
 
 **Tutorial:** letra `u` na tela de início ou no menu iniciar, ou "Tutorial" em todos os comandos. Um cartão embaixo dos
 tiles pede um atalho por vez, e avança quando você o usa na janela de verdade: abrir, trocar de tile, mover, empilhar,
@@ -206,6 +212,11 @@ e `-` passa para a de cima; a árvore continua inteira. `lacode .` de novo volta
 Verde = marcado, vermelho = ainda não. `t` entra no arquivo para marcar ou descartar só um trecho, e é onde se resolvem
 conflitos: `e` fica com o desta branch, `o` com o da outra, `j` com os dois; `x` desiste da junção. `g` guarda tudo para
 depois. Mais no [README do lagit](https://github.com/FeAlmassy/lagit).
+
+**Notas:** ficam ao lado do código, e se salvam sozinhas. `Cmd + N` mostra e esconde, sempre na nota em que você estava. Na
+lista, `n` cria, `Enter` escreve, `/` busca e `d` apaga. Na nota, `Cmd + D` faz da linha uma tarefa e depois a marca como feita,
+e `Esc` volta à lista. São arquivos de texto em `~/Notas`, então o Claude também pode ler e marcar. Mais no
+[README da lanotes](https://github.com/FeAlmassy/lanotes).
 
 **Terminal:** é o seu zsh de sempre, com tudo do `~/.zshrc` (menu no Tab, sugestões,
 cores). O prompt é só um `❯`: verde se deu certo, vermelho se deu erro. O do seu

@@ -13,13 +13,13 @@ if command -v pacman >/dev/null 2>&1; then
   fi
 fi
 cargo build --release -j5
-# os comandos `lacode` e `lagit`, ao lado do `latty`; nunca troca um que já exista
+# os comandos `lacode`, `lagit` e `lanotes`, ao lado do `latty`; nunca troca um que já exista
 BIN="$HOME/.local/bin"
 if [ "$(uname)" = Linux ] && [ ! -e "$BIN/latty" ] && [ ! -L "$BIN/latty" ]; then
   mkdir -p "$BIN"
   ln -s "$PWD/bin/latty" "$BIN/latty"
 fi
-for name in lacode lagit; do
+for name in lacode lagit lanotes; do
   if [ -L "$BIN/latty" ] && [ ! -e "$BIN/$name" ] && [ ! -L "$BIN/$name" ]; then
     ln -s "$PWD/bin/$name" "$BIN/$name"
   fi
@@ -33,7 +33,7 @@ if [ "$(uname)" != Darwin ]; then
 [Desktop Entry]
 Type=Application
 Name=latty
-Comment=Terminal, IDE e Git
+Comment=Terminal, IDE, Git e notas
 Exec="$PWD/target/release/latty"
 Icon=latty
 Terminal=false

@@ -1,0 +1,19 @@
+#!/bin/sh
+# lanotes   abre as notas na janela do latty em que você está; fora dele, abre um latty
+case "$1" in
+-h | --help)
+  echo "lanotes              abre as notas"
+  exit
+  ;;
+esac
+APP="$HOME/Applications/latty.app/Contents/MacOS/latty"
+[ -x "$APP" ] || APP="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/target/release/latty"
+if [ ! -x "$APP" ]; then
+  echo "Falta instalar. Rode: ~/latty/bin/instalar" >&2
+  exit 1
+fi
+"$APP" --lanotes
+code=$?
+# 3: não há janela para atender
+[ $code = 3 ] || exit $code
+nohup "$APP" --notas >/dev/null 2>&1 &

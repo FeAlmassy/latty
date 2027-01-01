@@ -110,6 +110,9 @@
 - [x] Marcas ao lado da linha: o que mudou desde o último commit
 - [x] `F7` e `Shift+F7` pulam entre as mudanças (v0.32.1)
 
+## Feito na v0.33.0
+- [x] Notas ao lado do código, com a lanotes
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)
@@ -126,6 +129,7 @@
 - [ ] Ajuda no código em outras linguagens (JavaScript, Go...)
 - [ ] Depurador
 - [ ] Workspaces, layouts prontos
+- [ ] Notas: abrir links com `Cmd+clique`, como no editor
 
 ## Limitações conhecidas
 - Nunca foi aberta no Linux; só se sabe que o código passa na conferência.

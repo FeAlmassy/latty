@@ -1,4 +1,4 @@
-//! latty (lazy tty): terminal, IDE (a lacode) e Git em tiles, tudo no teclado. Leia docs/ARQUITETURA.md.
+//! latty (lazy tty): terminal, IDE (a lacode), Git e notas em tiles, tudo no teclado. Leia docs/ARQUITETURA.md.
 
 mod alerts;
 mod ansi;
@@ -36,7 +36,8 @@ latty                abre com um terminal na pasta atual
 latty <pasta>        abre a pasta no explorador
 latty <arquivo>      abre o arquivo no editor
 
-Num terminal do latty, `lacode .` abre a pasta e `lagit` abre o Git dela, na mesma janela.";
+Num terminal do latty, `lacode .` abre a pasta, `lagit` abre o Git dela e
+`lanotes` abre as notas, na mesma janela.";
 
 /// Pasta do projeto e o que mostrar, a partir do que foi digitado.
 fn parse(arg: Option<PathBuf>, cwd: PathBuf, home: PathBuf) -> (PathBuf, Start) {
@@ -65,6 +66,8 @@ pub fn init(cx: &mut App) {
     lacode::bind_keys(cx);
     lagit::bind_keys(cx);
     workspace::bind_keys(cx);
+    // por último: numa nota, Shift+Enter não é o "rodar" do editor
+    lanotes::bind_keys(cx);
 }
 
 /// O que envolve a janela toda. Por padrão ele pinta um fundo sólido, que esconderia a
@@ -140,7 +143,17 @@ fn open_git_here() -> i32 {
         }
     };
     let socket = std::env::var_os(remote::SOCKET).unwrap_or_default();
-    match remote::ask_git(socket.as_ref(), &folder) {
+    answered(remote::ask_git(socket.as_ref(), &folder))
+}
+
+/// O comando `lanotes`. Devolve o mesmo que o `open_here`.
+fn open_notes_here() -> i32 {
+    let socket = std::env::var_os(remote::SOCKET).unwrap_or_default();
+    answered(remote::ask_notes(socket.as_ref()))
+}
+
+fn answered(answer: std::io::Result<bool>) -> i32 {
+    match answer {
         Ok(true) => 0,
         Ok(false) => {
             eprintln!("Este latty foi aberto antes da atualização. Feche e abra de novo.");
@@ -161,8 +174,13 @@ fn main() {
     if arg.as_deref().is_some_and(|a| a == remote::OPEN_GIT) {
         std::process::exit(open_git_here());
     }
+    if arg.as_deref().is_some_and(|a| a == remote::OPEN_NOTES) {
+        std::process::exit(open_notes_here());
+    }
     let git = arg.as_deref().is_some_and(|a| a == remote::NEW_GIT);
+    let notes = arg.as_deref().is_some_and(|a| a == remote::NEW_NOTES);
     if !git
+        && !notes
         && arg
             .as_deref()
             .is_some_and(|a| a.to_string_lossy().starts_with('-'))
@@ -186,6 +204,8 @@ fn main() {
                 std::process::exit(1);
             }
         }
+    } else if notes {
+        (parse(None, cwd, home).0, Start::Notes)
     } else {
         parse(arg, cwd, home)
     };
@@ -200,6 +220,8 @@ fn main() {
         init(cx);
         cx.set_app_identity("br.latty.app", "latty");
         lacode::lsp::enable(cx);
+        let home = std::env::home_dir().unwrap_or_default();
+        cx.set_global(lanotes::Folder(home.join("Notas")));
         if let Some(state) = state() {
             cx.set_global(session::SessionFile(state.join("sessao.json")));
             cx.set_global(lagit::review::Folder(state.join("claude")));

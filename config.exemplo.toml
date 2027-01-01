@@ -15,6 +15,7 @@
 # largura_editor = 0.5
 # largura_terminal = 0.32
 # largura_git = 0.6
+# largura_notas = 0.32
 # claude = "claude"
 # gemini = "agy"
 # gpt = "codex"
@@ -23,7 +24,7 @@
 # inteligencia = true
 # formatar_ao_salvar = true
 # avisos = true
-# menu_ao_abrir = true  # as telas de início do latty, da lacode e do lagit
+# menu_ao_abrir = true  # as telas de início do latty, da lacode, do lagit e da lanotes
 
 # Teclas que valem no editor com o Shift segurado: uma letra, ou "espaco".
 # Ao mudar alguma, tire o "# " do [andar] também, e deixe esta parte no fim do arquivo.
