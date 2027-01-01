@@ -361,16 +361,22 @@ fn bins(values: &[f64], kind: Kind, show: impl Fn(f64) -> String) -> Vec<Bar> {
             if whole { step.max(1.0) } else { step }
         }
     };
-    let start = (min / step).floor();
-    let n = ((max / step).floor() - start) as usize + 1;
+    // as datas começam no primeiro dia que existe; os números, num valor redondo
+    let origin = match kind {
+        Kind::Date => (min / 86400.0).floor() * 86400.0,
+        _ => 0.0,
+    };
+    let at = |v: f64| ((v - origin) / step).floor();
+    let start = at(min);
+    let n = (at(max) - start) as usize + 1;
     let mut counts = vec![0; n.min(BINS * 2)];
     let last = counts.len() - 1;
     for v in values {
-        counts[(((v / step).floor() - start) as usize).min(last)] += 1;
+        counts[((at(*v) - start) as usize).min(last)] += 1;
     }
     let one = kind == Kind::Number && step == 1.0 && values.iter().all(|v| v.fract() == 0.0);
     let label = |i: usize| {
-        let from = (start + i as f64) * step;
+        let from = origin + (start + i as f64) * step;
         match kind {
             _ if one => show(from),
             Kind::Date if step == 86400.0 => show(from),
@@ -467,6 +473,9 @@ mod tests {
 
     #[test]
     fn faixas_cobrem_tudo() {
+        let t = from_csv("d\n2026-01-01\n2026-12-31\n");
+        let first = &summary(&t, &[0, 1], 0).bars[0].label;
+        assert!(first.starts_with("01/01/2026"), "{first}");
         for text in [
             "v\n0.1\n0.25\n0.3\n",
             "v\n-5\n5\n1000000\n",
