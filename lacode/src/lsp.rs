@@ -40,7 +40,7 @@ type Job = Box<dyn FnOnce() -> Value + Send>;
 type Answer = Result<Value, String>;
 type Seen = HashMap<PathBuf, SystemTime>;
 
-pub const NO_RUFF: &str = "Salvei sem formatar. Para formatar Python, instale: brew install ruff";
+pub const NO_RUFF: &str = "Salvei sem formatar. Para formatar Python, instale o programa ruff.";
 
 /// Quanto o programa fica ligado sem nenhum arquivo aberto.
 const IDLE: Duration = Duration::from_secs(120);

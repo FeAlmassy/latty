@@ -7,6 +7,11 @@ use std::{
 
 use serde_json::{Value, json};
 
+/// Arch Linux, ou um feito em cima dele, como o Omarchy.
+fn arch() -> bool {
+    cfg!(target_os = "linux") && Path::new("/etc/arch-release").exists()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Kind {
     Rust,
@@ -53,9 +58,14 @@ impl Kind {
 
     pub fn how_to_install(self) -> &'static str {
         match self {
+            Kind::Rust if arch() => "sudo pacman -S rust-analyzer",
             Kind::Rust => "rustup component add rust-analyzer",
-            Kind::Python => "brew install ty ruff",
-            Kind::C => "xcode-select --install",
+            Kind::Python if cfg!(target_os = "macos") => "brew install ty ruff",
+            Kind::Python if arch() => "sudo pacman -S ty ruff",
+            Kind::Python => "pipx install ty ruff",
+            Kind::C if cfg!(target_os = "macos") => "xcode-select --install",
+            Kind::C if arch() => "sudo pacman -S clang",
+            Kind::C => "sudo apt install clangd",
         }
     }
 
