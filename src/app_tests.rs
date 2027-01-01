@@ -3444,28 +3444,40 @@ fn tela_de_inicio_cabe(cx: &mut TestAppContext) {
     }
 }
 
-/// Os z ao lado do nome sobem com a janela em uso, e param quando ela não está.
+/// Os z ao lado do nome sobem em todas as telas de início, só com a janela em uso, e o relógio
+/// para quando não há nenhum à vista.
 #[gpui::test]
-fn os_z_da_tela_de_inicio(cx: &mut TestAppContext) {
+fn os_z_das_telas_de_inicio(cx: &mut TestAppContext) {
     let dir = project();
-    let (w, cx) = open(dir.path(), Start::Terminal, cx);
-    let wait = |cx: &mut VisualTestContext| {
-        cx.executor().advance_clock(Duration::from_millis(100));
-        cx.run_until_parked();
-        w.read_with(cx, |w, cx| w.sleep(cx)).unwrap()
+    repository(dir.path());
+    let moves = |cx: &mut VisualTestContext| {
+        let mut wait = || {
+            cx.executor().advance_clock(Duration::from_millis(100));
+            cx.run_until_parked();
+            cx.update(|_, cx| latty_base::welcome::sleep_phase(cx))
+        };
+        wait();
+        wait() != wait()
     };
+    for (start, keys) in [
+        (Start::Terminal, ""),
+        (Start::Folder, ""),
+        (Start::Folder, "cmd-g"),
+        (Start::Folder, "cmd-n"),
+    ] {
+        let (_w, cx) = open(dir.path(), start, cx);
+        cx.simulate_resize(size(px(1440.0), px(900.0)));
+        cx.update(|window, _| window.activate_window());
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        assert!(moves(cx), "parados em {keys:?}");
+        cx.deactivate_window();
+        assert!(!moves(cx), "andam sem a janela em uso, em {keys:?}");
+    }
+    let (_w, cx) = open(dir.path(), Start::Terminal, cx);
     cx.update(|window, _| window.activate_window());
-    cx.run_until_parked();
-    let first = wait(cx);
-    assert_ne!(first, wait(cx));
-    cx.deactivate_window();
-    wait(cx);
-    let still = wait(cx);
-    assert_eq!(still, wait(cx));
-    cx.update(|window, _| window.activate_window());
-    cx.run_until_parked();
-    wait(cx);
-    assert_ne!(still, wait(cx));
+    cx.simulate_keystrokes("escape");
+    assert!(!moves(cx), "andam sem tela de início");
 }
 
 /// As telas de início em fotos: `cargo test -p latty foto_inicio -- --ignored`

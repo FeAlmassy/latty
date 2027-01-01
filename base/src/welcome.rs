@@ -3,9 +3,9 @@
 use std::{rc::Rc, time::Duration};
 
 use gpui::{
-    Action, App, Bounds, Context, Div, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
-    MouseButton, Pixels, Point, ScrollHandle, SharedString, Task, Window, canvas, div, fill, point,
-    prelude::*, px, size,
+    Action, App, Bounds, Context, Div, EntityId, EventEmitter, FocusHandle, Focusable, Global,
+    KeyDownEvent, MouseButton, Pixels, Point, ScrollHandle, SharedString, Window, canvas, div,
+    fill, point, prelude::*, px, size,
 };
 
 use crate::theme;
@@ -17,12 +17,13 @@ const LINES: usize = 8;
 const LOW: f32 = 600.0;
 const WIDTH: f32 = 380.0;
 
-/// Os z que sobem ao lado do nome: de quanto em quanto tempo andam, quanto andam, quantos são,
-/// e o espaço que pedem à direita.
+/// Os z que sobem ao lado do nome: de quanto em quanto tempo andam, quanto andam e quantos são.
 const TICK: Duration = Duration::from_millis(33);
 const STEP: f32 = 0.033 / 6.0;
 const SLEEPERS: usize = 3;
-const SLEEP_WIDTH: f32 = 120.0;
+/// O espaço que pedem à direita, em quadradinhos do nome. Com eles menores que `TINY`, não aparecem.
+const SLEEP_COLUMNS: usize = 10;
+const TINY: f32 = 5.0;
 const Z: [&str; 5] = ["#####", "   ##", "  ## ", "##   ", "#####"];
 
 fn letter(c: char) -> [&'static str; LINES] {
@@ -93,8 +94,58 @@ fn mix(a: u32, b: u32, t: f32) -> u32 {
     })
 }
 
+/// O relógio dos z, um só para todas as telas de início.
+struct Sleep {
+    /// Em que ponto da subida estão, de 0 a 1.
+    phase: f32,
+    /// Quem está mostrando os z e precisa ser redesenhado no próximo passo.
+    views: Vec<EntityId>,
+}
+
+impl Default for Sleep {
+    fn default() -> Self {
+        Self {
+            phase: 0.2,
+            views: Vec::new(),
+        }
+    }
+}
+
+impl Global for Sleep {}
+
+/// Em que ponto da subida estão os z.
+pub fn sleep_phase(cx: &App) -> f32 {
+    cx.try_global::<Sleep>()
+        .map_or(Sleep::default().phase, |s| s.phase)
+}
+
+/// Chamado por quem acabou de desenhar os z: marca o próximo passo. Fora da tela ou com a janela
+/// parada ninguém chama, e o relógio para sozinho.
+fn breathe(view: EntityId, cx: &mut App) {
+    let sleep = cx.default_global::<Sleep>();
+    let first = sleep.views.is_empty();
+    if !sleep.views.contains(&view) {
+        sleep.views.push(view);
+    }
+    if !first {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(TICK).await;
+        cx.update(|cx| {
+            let sleep = cx.default_global::<Sleep>();
+            sleep.phase = (sleep.phase + STEP).fract();
+            for view in std::mem::take(&mut sleep.views) {
+                cx.notify(view);
+            }
+        });
+    })
+    .detach();
+}
+
 /// Onde está um z, de 0 (nasce pequeno, perto do nome) a 1 (some, grande, lá em cima):
 /// distância do nome, altura em relação ao topo dele, lado de cada quadradinho e opacidade.
+/// As medidas são para o nome no tamanho máximo.
 fn sleeper(t: f32) -> (f32, f32, f32, f32) {
     let sway = (t * std::f32::consts::TAU).sin() * 4.0;
     let fade = (t / 0.15).min((1.0 - t) / 0.25).clamp(0.0, 1.0);
@@ -106,7 +157,14 @@ fn sleeper(t: f32) -> (f32, f32, f32, f32) {
     )
 }
 
-fn paint_sleepers(from: Point<Pixels>, phase: f32, colors: (u32, u32), window: &mut Window) {
+/// `size`: o tamanho do nome, em relação ao máximo.
+fn paint_sleepers(
+    from: Point<Pixels>,
+    size: f32,
+    phase: f32,
+    colors: (u32, u32),
+    window: &mut Window,
+) {
     // cada borda em pixel inteiro da tela: nem fresta, nem quadradinho por cima do outro
     let scale = window.scale_factor();
     let snap = |v: f32| px((v * scale).round() / scale);
@@ -114,6 +172,7 @@ fn paint_sleepers(from: Point<Pixels>, phase: f32, colors: (u32, u32), window: &
     for i in 0..SLEEPERS {
         let t = (phase + i as f32 / SLEEPERS as f32).fract();
         let (x, y, dot, fade) = sleeper(t);
+        let (x, y, dot) = (x * size, y * size, dot * size);
         let color = theme::c(mix(colors.1, colors.0, t)).opacity(fade);
         for (line, row) in Z.iter().enumerate() {
             let (Some(a), Some(b)) = (row.find('#'), row.rfind('#')) else {
@@ -129,19 +188,24 @@ fn paint_sleepers(from: Point<Pixels>, phase: f32, colors: (u32, u32), window: &
     }
 }
 
-/// O nome em letras grandes, de uma cor para a outra, com sombra. `sleep`: em que ponto da
-/// subida estão os z, se houver.
-fn logo(name: &'static str, colors: (u32, u32), sleep: Option<f32>) -> impl IntoElement {
+/// O nome em letras grandes, de uma cor para a outra, com sombra, e os z subindo ao lado.
+fn logo(name: &'static str, colors: (u32, u32)) -> impl IntoElement {
     let shadow = theme::c(theme::palette().surface1);
     canvas(
         |_, _, _| {},
-        move |bounds: Bounds<Pixels>, _, window, _| {
+        move |bounds: Bounds<Pixels>, _, window, cx| {
             let (dots, columns) = dots(name);
             // em pixel inteiro, para não sobrar fresta entre os quadradinhos
-            let dot = (f32::from(bounds.size.width) / (columns as f32 + 1.0))
-                .min(DOT)
-                .floor();
-            let left = (f32::from(bounds.size.width) - dot * columns as f32) / 2.0;
+            let width = f32::from(bounds.size.width);
+            let fit = |columns: usize| (width / (columns as f32 + 1.0)).min(DOT).floor();
+            let with_sleep = fit(columns + SLEEP_COLUMNS);
+            let sleeps = with_sleep >= TINY;
+            let dot = if sleeps { with_sleep } else { fit(columns) };
+            let mut left = (width - dot * columns as f32) / 2.0;
+            if sleeps {
+                // no meio, a não ser que os z não caibam à direita
+                left = left.min(width - dot * (columns + SLEEP_COLUMNS) as f32);
+            }
             let origin = bounds.origin + point(px(left.floor()), px(0.0));
             let at = |x: usize, y: usize, off: f32| {
                 let corner = point(px(x as f32 * dot + off), px(y as f32 * dot + off));
@@ -155,8 +219,13 @@ fn logo(name: &'static str, colors: (u32, u32), sleep: Option<f32>) -> impl Into
                 let color = theme::c(mix(colors.0, colors.1, t));
                 window.paint_quad(fill(at(x, y, 0.0), color));
             }
-            if let Some(phase) = sleep.filter(|_| left >= SLEEP_WIDTH) {
-                paint_sleepers(at(columns, 0, 0.0).origin, phase, colors, window);
+            if sleeps {
+                let from = at(columns, 0, 0.0).origin;
+                paint_sleepers(from, dot / DOT, sleep_phase(cx), colors, window);
+                let seen = window.content_mask().bounds.intersects(&bounds);
+                if seen && window.is_window_active() {
+                    breathe(window.current_view(), cx);
+                }
             }
         },
     )
@@ -219,18 +288,6 @@ pub fn card(
     rows: &[Row],
     selected: Option<usize>,
     scroll: &ScrollHandle,
-    window: &Window,
-    click: impl Fn(usize, &mut Window, &mut App) + 'static,
-) -> Div {
-    draw(banner, rows, selected, scroll, None, window, click)
-}
-
-fn draw(
-    banner: &Banner,
-    rows: &[Row],
-    selected: Option<usize>,
-    scroll: &ScrollHandle,
-    sleep: Option<f32>,
     window: &Window,
     click: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> Div {
@@ -298,7 +355,7 @@ fn draw(
                 div()
                     .w_full()
                     .flex_none()
-                    .child(logo(banner.name, banner.colors, sleep)),
+                    .child(logo(banner.name, banner.colors)),
             )
         })
         .child(small(&banner.about))
@@ -330,10 +387,6 @@ pub struct Welcome {
     selected: usize,
     scroll: ScrollHandle,
     focus: FocusHandle,
-    /// Em que ponto da subida estão os z ao lado do nome, de 0 a 1.
-    sleep: Option<f32>,
-    /// O próximo passo deles. Só existe com a janela em uso, para não gastar bateria à toa.
-    tick: Option<Task<()>>,
 }
 
 impl EventEmitter<WelcomeEvent> for Welcome {}
@@ -346,37 +399,7 @@ impl Welcome {
             selected: 0,
             scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
-            sleep: None,
-            tick: None,
         }
-    }
-
-    /// Com os z subindo ao lado do nome, como na tela do LazyVim.
-    pub fn sleepy(mut self) -> Self {
-        self.sleep = Some(0.2);
-        self
-    }
-
-    /// Em que ponto da subida estão os z.
-    pub fn sleep(&self) -> Option<f32> {
-        self.sleep
-    }
-
-    /// Marca o próximo passo dos z, um de cada vez.
-    fn breathe(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let tall = f32::from(window.viewport_size().height) >= LOW;
-        if self.sleep.is_none() || self.tick.is_some() || !tall || !window.is_window_active() {
-            return;
-        }
-        self.tick = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(TICK).await;
-            this.update(cx, |this, cx| {
-                this.sleep = this.sleep.map(|t| (t + STEP).fract());
-                this.tick = None;
-                cx.notify();
-            })
-            .ok();
-        }));
     }
 
     fn run(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -416,7 +439,6 @@ impl Focusable for Welcome {
 
 impl Render for Welcome {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.breathe(window, cx);
         let selected = self.focus.is_focused(window).then_some(self.selected);
         let this = cx.weak_entity();
         let click = move |i: usize, _: &mut Window, cx: &mut App| {
@@ -428,12 +450,11 @@ impl Render for Welcome {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key(e, cx)))
             .size_full()
-            .child(draw(
+            .child(card(
                 &banner,
                 &self.rows,
                 selected,
                 &self.scroll,
-                self.sleep,
                 window,
                 click,
             ))
@@ -464,7 +485,10 @@ mod tests {
         // some nas duas pontas, para a volta não dar um pulo
         assert_eq!((all[0].3, all[100].3), (0.0, 0.0));
         let wide = |z: &(f32, f32, f32, f32)| z.0 + z.2 * Z[0].len() as f32;
-        assert!(all.iter().all(|z| z.0 > 0.0 && wide(z) < SLEEP_WIDTH));
+        assert!(
+            all.iter()
+                .all(|z| z.0 > 0.0 && wide(z) <= SLEEP_COLUMNS as f32 * DOT)
+        );
     }
 
     #[test]
