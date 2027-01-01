@@ -92,10 +92,16 @@ const MAX_COMMITS: &str = "-n500";
 /// Saída do git: se deu certo, o que escreveu e os erros.
 pub(crate) type Output = Result<(bool, Vec<u8>, String), String>;
 
-/// Roda o git com os bytes exatos, na entrada e na saída.
-pub(crate) fn exec_bytes(root: &Path, args: &[&str], input: &[u8]) -> Output {
+/// Roda o git com os bytes exatos, na entrada e na saída. `index` troca a lista de
+/// arquivos marcados do repositório por outra: é como a revisão do Claude compara
+/// com um momento antigo sem mexer no que a pessoa marcou.
+pub(crate) fn exec_bytes(root: &Path, index: Option<&Path>, args: &[&str], input: &[u8]) -> Output {
     let fail = |e| format!("não consegui rodar o git: {e}");
-    let mut child = Command::new("git")
+    let mut git = Command::new("git");
+    if let Some(index) = index {
+        git.env("GIT_INDEX_FILE", index);
+    }
+    let mut child = git
         // não trava o repositório: o Claude pode estar usando o git ao mesmo tempo
         .args(["--no-optional-locks", "--literal-pathspecs"])
         // sem isto, nomes com acento viriam como \303\247
@@ -122,14 +128,22 @@ pub(crate) fn exec_bytes(root: &Path, args: &[&str], input: &[u8]) -> Output {
     Ok((out.status.success(), out.stdout, err))
 }
 
-fn exec(root: &Path, args: &[&str]) -> Result<(bool, String, String), String> {
-    let (ok, out, err) = exec_bytes(root, args, &[])?;
+fn exec(
+    root: &Path,
+    index: Option<&Path>,
+    args: &[&str],
+) -> Result<(bool, String, String), String> {
+    let (ok, out, err) = exec_bytes(root, index, args, &[])?;
     Ok((ok, String::from_utf8_lossy(&out).into_owned(), err))
 }
 
 /// Roda e devolve a saída, ou a mensagem de erro do git.
 pub fn run(root: &Path, args: &[&str]) -> Result<String, String> {
-    let (ok, out, err) = exec(root, args)?;
+    run_in(root, None, args)
+}
+
+pub(crate) fn run_in(root: &Path, index: Option<&Path>, args: &[&str]) -> Result<String, String> {
+    let (ok, out, err) = exec(root, index, args)?;
     if ok {
         return Ok(out);
     }
@@ -404,12 +418,18 @@ pub(crate) fn diff_args(c: &Change, staged: bool) -> Vec<&str> {
 
 /// O que mudou num arquivo: primeiro o que não está marcado, depois o marcado.
 pub fn diff(root: &Path, c: &Change) -> Vec<Line> {
+    diff_in(root, None, c)
+}
+
+/// Com `index`, o que mudou desde aquele momento.
+pub(crate) fn diff_in(root: &Path, index: Option<&Path>, c: &Change) -> Vec<Line> {
     let mut out = Vec::new();
     let options = DIFF;
     if c.unstaged == '?' {
         // sai com código 1 quando há diferença, o que aqui é o normal
         let text = exec(
             root,
+            None,
             &[&options[..], &["--no-index", "--", "/dev/null", &c.path]].concat(),
         );
         add_part(&mut out, "arquivo novo", text);
@@ -417,11 +437,15 @@ pub fn diff(root: &Path, c: &Change) -> Vec<Line> {
         return conflict::view(root, c);
     } else {
         if c.unstaged != '.' {
-            let text = exec(root, &diff_args(c, false));
-            add_part(&mut out, "não marcado", text);
+            let text = exec(root, index, &diff_args(c, false));
+            let title = match index {
+                Some(_) => "mudou desde o pedido",
+                None => "não marcado",
+            };
+            add_part(&mut out, title, text);
         }
         if c.staged != '.' {
-            add_part(&mut out, STAGED, exec(root, &diff_args(c, true)));
+            add_part(&mut out, STAGED, exec(root, None, &diff_args(c, true)));
         }
     }
     out

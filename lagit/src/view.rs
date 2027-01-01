@@ -1,4 +1,5 @@
-//! Tile de Git, em quatro abas: mudanças, branches, histórico e guardadas. A lista
+//! Tile de Git, em cinco abas: mudanças, branches, histórico, guardadas e o que o
+//! Claude mudou. A lista
 //! fica de um lado e o detalhe do item escolhido do outro. Nas mudanças dá para
 //! entrar no detalhe (`t`) e escolher trecho a trecho.
 
@@ -21,6 +22,7 @@ use crate::{
     conflict::{self, Choice},
     git::{self, Branch, Change, Kind, Line, Status},
     hunks,
+    review::{self, Review},
     stash::{self, Saved},
 };
 
@@ -29,7 +31,7 @@ gpui::actions!(
     [
         Up, Down, DiffUp, DiffDown, Toggle, ToggleAll, Commit, Push, Pull, Open, NextTab, PrevTab,
         Changes, Branches, History, NewBranch, Delete, Merge, Stashes, Save, Blocks, Leave,
-        TakeMine, TakeOther, TakeBoth, Restart, GiveUp,
+        TakeMine, TakeOther, TakeBoth, Restart, GiveUp, Claude, Earlier, NextPlace,
     ]
 );
 
@@ -41,6 +43,29 @@ enum Tab {
     Branches,
     History,
     Stashes,
+    Claude,
+}
+
+/// Na aba do Claude, as mesmas teclas aceitam e desfazem.
+fn review_tips(inside: bool) -> Vec<Tip> {
+    if inside {
+        return vec![
+            Tip::show("↑ ↓", "escolher trecho"),
+            Tip::run("espaço", "aceitar trecho", Toggle),
+            Tip::run("d", "desfazer trecho", Delete),
+            Tip::run("Enter", "abrir nesta linha", Open),
+            Tip::run("Esc", "voltar à lista", Leave),
+        ];
+    }
+    vec![
+        Tip::run("espaço", "aceitar arquivo", Toggle),
+        Tip::run("a", "aceitar tudo", ToggleAll),
+        Tip::run("d", "desfazer arquivo", Delete),
+        Tip::run("t", "escolher trechos", Blocks),
+        Tip::run("Enter", "abrir arquivo", Open),
+        Tip::run("v", "ver desde um pedido antes", Earlier),
+        Tip::run("r", "outro repositório do pedido", NextPlace),
+    ]
 }
 
 fn tips(tab: Tab) -> Vec<Tip> {
@@ -67,6 +92,7 @@ fn tips(tab: Tab) -> Vec<Tip> {
             Tip::run("Enter", "trazer de volta", Open),
             Tip::run("d", "apagar guardada", Delete),
         ],
+        Tab::Claude => review_tips(false),
     };
     tips.extend([
         Tip::run("p", "enviar ao GitHub", Push),
@@ -75,6 +101,7 @@ fn tips(tab: Tab) -> Vec<Tip> {
         Tip::run("2", "branches", Branches),
         Tip::run("3", "histórico", History),
         Tip::run("4", "guardadas", Stashes),
+        Tip::run("5", "o que o Claude mudou", Claude),
         Tip::show("← →", "mudar de aba"),
         Tip::show("Shift ↑ ↓", "rolar o detalhe"),
     ]);
@@ -105,7 +132,8 @@ fn conflict_tips() -> Vec<Tip> {
 pub fn all_tips() -> Vec<Tip> {
     let mut all: Vec<Tip> = Vec::new();
     let tabs = TABS.iter().flat_map(|(tab, _)| tips(*tab));
-    for tip in tabs.chain(block_tips()).chain(conflict_tips()) {
+    let inside = block_tips().into_iter().chain(conflict_tips());
+    for tip in tabs.chain(inside).chain(review_tips(true)) {
         if !all.iter().any(|t| (t.key, t.what) == (tip.key, tip.what)) {
             all.push(tip);
         }
@@ -113,11 +141,12 @@ pub fn all_tips() -> Vec<Tip> {
     all
 }
 
-const TABS: [(Tab, &str); 4] = [
+const TABS: [(Tab, &str); 5] = [
     (Tab::Changes, "Mudanças"),
     (Tab::Branches, "Branches"),
     (Tab::History, "Histórico"),
     (Tab::Stashes, "Guardadas"),
+    (Tab::Claude, "Claude"),
 ];
 
 /// O item escolhido, cujo detalhe aparece à direita.
@@ -127,13 +156,15 @@ enum Target {
     Branch(Branch),
     Commit(git::Commit),
     Saved(Saved),
+    /// Mudança do Claude, e com o que comparar.
+    Review(Change, PathBuf),
 }
 
 impl Target {
     /// O que identifica o item mesmo quando o resto dele muda.
     fn key(&self) -> &str {
         match self {
-            Target::Change(c) => &c.path,
+            Target::Change(c) | Target::Review(c, _) => &c.path,
             Target::Branch(b) => &b.full,
             Target::Commit(c) => &c.hash,
             Target::Saved(s) => &s.hash,
@@ -146,6 +177,7 @@ impl Target {
             Target::Branch(b) => git::branch_log(root, b),
             Target::Commit(c) => git::show(root, c),
             Target::Saved(s) => stash::show(root, s),
+            Target::Review(c, index) => review::detail(root, index, c),
         }
     }
 }
@@ -160,8 +192,11 @@ pub struct GitView {
     branches: Vec<Branch>,
     commits: Vec<git::Commit>,
     saved: Vec<Saved>,
+    review: Option<Review>,
+    /// Comparar com quantos pedidos atrás.
+    back: usize,
     /// Posição em cada aba.
-    selected: [usize; 4],
+    selected: [usize; 5],
     /// Dentro do arquivo, qual trecho está escolhido.
     inside: Option<usize>,
     /// O comando que acabou pode ter deixado conflitos: mostra o primeiro.
@@ -211,7 +246,9 @@ impl GitView {
             branches: Vec::new(),
             commits: Vec::new(),
             saved: Vec::new(),
-            selected: [0; 4],
+            review: None,
+            back: 0,
+            selected: [0; 5],
             inside: None,
             show_conflict: false,
             diff: Vec::new(),
@@ -242,7 +279,8 @@ impl GitView {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let (dir, tab) = (self.dir.clone(), self.tab);
+        let (dir, tab, back) = (self.dir.clone(), self.tab, self.back);
+        let state = cx.try_global::<review::Folder>().map(|f| f.0.clone());
         let read = cx.background_executor().spawn(async move {
             let root = git::top(&dir)?;
             let status = git::status(&root)?;
@@ -259,18 +297,22 @@ impl GitView {
                 Tab::Stashes => stash::list(&root)?,
                 _ => Vec::new(),
             };
-            Ok::<_, String>((dir, root, status, (branches, commits, saved)))
+            let review = match tab {
+                Tab::Claude => review::load(&root, state.as_deref(), back)?,
+                _ => None,
+            };
+            Ok::<_, String>((dir, root, status, (branches, commits, saved, review)))
         });
         cx.spawn(async move |this, cx| {
             let result = read.await;
             this.update(cx, |this, cx| {
                 // mudou de aba enquanto líamos: outra leitura já vem aí
-                if tab != this.tab {
+                if tab != this.tab || back != this.back {
                     return;
                 }
                 match result {
                     Ok((dir, ..)) if dir != this.dir => return,
-                    Ok((_, root, status, (branches, commits, saved))) => {
+                    Ok((_, root, status, (branches, commits, saved, review))) => {
                         let key = this.current().map(|t| t.key().to_string());
                         this.root = Some(root);
                         this.status = status;
@@ -279,6 +321,16 @@ impl GitView {
                             Tab::Branches => this.branches = branches,
                             Tab::History => this.commits = commits,
                             Tab::Stashes => this.saved = saved,
+                            Tab::Claude => {
+                                // chegou um pedido novo: a tela é outra
+                                let id =
+                                    |r: &Option<Review>| r.as_ref().map(|r| r.request.id.clone());
+                                if id(&this.review) != id(&review) {
+                                    this.diff_of = None;
+                                    this.inside = None;
+                                }
+                                this.review = review;
+                            }
                             Tab::Changes => {}
                         }
                         // a lista pode ter mudado: continua no mesmo item
@@ -303,6 +355,7 @@ impl GitView {
                         this.branches.clear();
                         this.commits.clear();
                         this.saved.clear();
+                        this.review = None;
                         this.inside = None;
                         this.problem = Some(if e.contains("not a git repository") {
                             "Esta pasta não é um repositório git.".into()
@@ -325,6 +378,7 @@ impl GitView {
             Tab::Branches => self.branches.len(),
             Tab::History => self.commits.len(),
             Tab::Stashes => self.saved.len(),
+            Tab::Claude => self.review.as_ref().map_or(0, |r| r.changes.len()),
         }
     }
 
@@ -334,6 +388,10 @@ impl GitView {
             Tab::Branches => Target::Branch(self.branches.get(i)?.clone()),
             Tab::History => Target::Commit(self.commits.get(i)?.clone()),
             Tab::Stashes => Target::Saved(self.saved.get(i)?.clone()),
+            Tab::Claude => {
+                let r = self.review.as_ref()?;
+                Target::Review(r.changes.get(i)?.clone(), r.index.clone())
+            }
         })
     }
 
@@ -424,6 +482,9 @@ impl GitView {
 
     /// O que dá para fazer na aba atual.
     pub fn tips(&self) -> Vec<Tip> {
+        if self.tab == Tab::Claude && self.inside.is_some() {
+            return review_tips(true);
+        }
         let conflict = matches!(self.current(), Some(Target::Change(c)) if c.conflict);
         let mut all = match (self.inside, conflict) {
             (Some(_), true) => conflict_tips(),
@@ -439,11 +500,65 @@ impl GitView {
         all
     }
 
-    /// O arquivo e o trecho escolhidos, quando se está dentro de um.
-    fn block(&self) -> Option<(Change, usize)> {
-        match (self.current(), self.inside) {
-            (Some(Target::Change(c)), Some(n)) => Some((c, n)),
+    /// O arquivo escolhido e, na aba do Claude, com o que ele é comparado.
+    fn file(&self) -> Option<(Change, Option<PathBuf>)> {
+        match self.current()? {
+            Target::Change(c) => Some((c, None)),
+            Target::Review(c, index) => Some((c, Some(index))),
             _ => None,
+        }
+    }
+
+    /// O arquivo e o trecho escolhidos, quando se está dentro de um.
+    fn block(&self) -> Option<(Change, Option<PathBuf>, usize)> {
+        let (c, index) = self.file()?;
+        Some((c, index, self.inside?))
+    }
+
+    pub fn on_claude(&self) -> bool {
+        self.tab == Tab::Claude
+    }
+
+    /// Vai para a aba do que o Claude mudou, no último pedido.
+    pub fn show_claude(&mut self, cx: &mut Context<Self>) {
+        self.back = 0;
+        self.diff_of = None;
+        self.inside = None;
+        match self.tab {
+            Tab::Claude => self.refresh(cx),
+            _ => self.show_tab(Tab::Claude, cx),
+        }
+    }
+
+    /// `v`: compara com um pedido antes; depois do mais antigo, volta ao último.
+    fn earlier(&mut self, cx: &mut Context<Self>) {
+        let Some(r) = self.review.as_ref().filter(|_| self.tab == Tab::Claude) else {
+            return;
+        };
+        if r.total < 2 {
+            return self.fail("Este é o único pedido guardado aqui.", cx);
+        }
+        self.back = (r.back + 1) % r.total;
+        self.message = None;
+        self.refresh(cx);
+    }
+
+    /// `r`: o mesmo pedido, em outro repositório em que o Claude mexeu.
+    fn next_place(&mut self, cx: &mut Context<Self>) {
+        let Some(r) = self.review.as_ref().filter(|_| self.tab == Tab::Claude) else {
+            return;
+        };
+        let at = r.places.iter().position(|p| Some(p) == self.root.as_ref());
+        let next = at.map_or(0, |i| i + 1) % r.places.len().max(1);
+        match r.places.get(next).cloned() {
+            Some(place) if Some(&place) != self.root.as_ref() => {
+                self.back = 0;
+                self.message = None;
+                self.diff_of = None;
+                self.inside = None;
+                self.set_dir(place, cx);
+            }
+            _ => self.fail("Este pedido não mudou nada em outro repositório.", cx),
         }
     }
 
@@ -452,7 +567,7 @@ impl GitView {
         if self.inside.is_some() {
             return self.leave(cx);
         }
-        let Some(Target::Change(c)) = self.current() else {
+        let Some((c, _)) = self.file() else {
             return;
         };
         if git::blocks(&self.diff).is_empty() || self.diff_of.as_ref() != Some(&c.path) {
@@ -489,7 +604,7 @@ impl GitView {
 
     /// `e`, `o` e `j`: resolve o conflito escolhido.
     fn take(&mut self, choice: Choice, cx: &mut Context<Self>) {
-        let Some((c, n)) = self.block().filter(|(c, _)| c.conflict) else {
+        let Some((c, _, n)) = self.block().filter(|(c, ..)| c.conflict) else {
             return;
         };
         let seen = self.diff.clone();
@@ -614,7 +729,7 @@ impl GitView {
     }
 
     fn toggle(&mut self, cx: &mut Context<Self>) {
-        if let Some((c, n)) = self.block() {
+        if let Some((c, index, n)) = self.block() {
             if c.conflict {
                 return self.fail(
                     "Escolha com e (esta branch), o (a outra) ou j (os dois).",
@@ -623,7 +738,16 @@ impl GitView {
             }
             let seen = self.diff.clone();
             return self.work("marcando…", "", cx, move |root, _| {
-                hunks::toggle(&root, &c, n, &seen)
+                hunks::toggle(&root, index.as_deref(), &c, n, &seen)
+            });
+        }
+        if let Some(Target::Review(c, index)) = self.current() {
+            if self.diff_of.as_ref() != Some(&c.path) {
+                return;
+            }
+            let seen = self.diff.clone();
+            return self.work("aceitando…", "", cx, move |root, _| {
+                review::accept(&root, &index, &c, &seen)
             });
         }
         if let Some(Target::Change(c)) = self.current() {
@@ -747,18 +871,26 @@ impl GitView {
 
     /// `d`: descarta as mudanças (do trecho ou do arquivo), ou apaga o escolhido.
     fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((c, n)) = self.block() {
-            return self.discard_block(c, n, window, cx);
+        if let Some((c, index, n)) = self.block() {
+            return self.discard_block(c, index, n, window, cx);
         }
         match self.current() {
             Some(Target::Change(c)) => self.discard(c, window, cx),
             Some(Target::Branch(b)) => self.delete_branch(b, window, cx),
             Some(Target::Saved(s)) => self.delete_saved(s, window, cx),
+            Some(Target::Review(c, index)) => self.undo(c, index, window, cx),
             _ => {}
         }
     }
 
-    fn discard_block(&mut self, c: Change, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn discard_block(
+        &mut self,
+        c: Change,
+        index: Option<PathBuf>,
+        n: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if c.conflict {
             return self.fail(
                 "Escolha com e (esta branch), o (a outra) ou j (os dois).",
@@ -767,16 +899,52 @@ impl GitView {
         }
         // o que estava na tela quando a pessoa pediu, e não quando respondeu
         let seen = self.diff.clone();
-        let title = format!("Descartar este trecho de {}?", c.path);
+        let (verb, done) = match index {
+            Some(_) => ("Desfazer", "Trecho desfeito."),
+            None => ("Descartar", "Trecho descartado."),
+        };
+        let title = format!("{verb} este trecho de {}?", c.path);
         let detail = "Só ele volta ao que era. Uma cópia do arquivo de agora vai para a Lixeira.";
-        self.confirm(title, detail, "Descartar", window, cx, move |this, cx| {
-            this.work(
-                "descartando…",
-                "Trecho descartado.",
-                cx,
-                move |root, _| hunks::discard(&root, &c, n, &seen, trash),
-            )
+        self.confirm(title, detail, verb, window, cx, move |this, cx| {
+            this.work("desfazendo…", done, cx, move |root, _| {
+                hunks::discard(&root, index.as_deref(), &c, n, &seen, trash)
+            })
         });
+    }
+
+    /// Desfaz tudo o que mudou num arquivo desde o pedido.
+    fn undo(&mut self, c: Change, index: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.diff_of.as_ref() != Some(&c.path) {
+            return;
+        }
+        let seen = self.diff.clone();
+        let detail = match c.unstaged {
+            '?' => "Ele foi criado depois do pedido: vai para a Lixeira.",
+            'D' => "Ele foi apagado depois do pedido: volta como era.",
+            _ => "O arquivo volta a ser como era no pedido. A versão de agora vai para a Lixeira.",
+        };
+        let title = format!("Desfazer o que mudou em {}?", c.path);
+        self.confirm(title, detail, "Desfazer", window, cx, move |this, cx| {
+            this.work("desfazendo…", "Desfeito.", cx, move |root, _| {
+                review::undo(&root, &index, &c, &seen, trash)
+            })
+        });
+    }
+
+    /// `a`: marca tudo para o commit ou, na aba do Claude, aceita tudo.
+    fn all(&mut self, cx: &mut Context<Self>) {
+        match (self.tab, self.review.clone()) {
+            (Tab::Changes, _) => {
+                self.work("marcando…", "", cx, |root, s| git::toggle_all(&root, &s))
+            }
+            (Tab::Claude, Some(r)) if !r.changes.is_empty() => {
+                self.inside = None;
+                self.work("aceitando…", "Tudo aceito.", cx, move |root, _| {
+                    review::accept_all(&root, &r)
+                })
+            }
+            _ => {}
+        }
     }
 
     fn delete_saved(&mut self, s: Saved, window: &mut Window, cx: &mut Context<Self>) {
@@ -847,7 +1015,7 @@ impl GitView {
     /// Enter: abre o arquivo, troca de branch ou traz de volta o que foi guardado.
     fn open(&mut self, cx: &mut Context<Self>) {
         match self.current() {
-            Some(Target::Change(c)) => self.open_change(&c, cx),
+            Some(Target::Change(c) | Target::Review(c, _)) => self.open_change(&c, cx),
             Some(Target::Branch(b)) if b.current => {}
             Some(Target::Branch(b)) => {
                 let done = format!("Trocou para {}.", b.name);
@@ -909,7 +1077,7 @@ impl GitView {
                                 }),
                             );
                         match target {
-                            Target::Change(c) => change_row(row, c),
+                            Target::Change(c) | Target::Review(c, _) => change_row(row, c),
                             Target::Branch(b) => branch_row(row, b),
                             Target::Commit(c) => commit_row(row, c),
                             Target::Saved(s) => saved_row(row, s),
@@ -974,11 +1142,52 @@ impl GitView {
             .into_any_element()
     }
 
+    /// Na aba do Claude: desde qual pedido, e onde mais ele mexeu.
+    fn render_request(&self) -> Option<Div> {
+        let r = self.review.as_ref().filter(|_| self.tab == Tab::Claude)?;
+        let p = theme::palette();
+        let name = |path: &PathBuf| {
+            let name = path.file_name().unwrap_or_default();
+            name.to_string_lossy().into_owned()
+        };
+        let here = self.root.as_ref().map(name).unwrap_or_default();
+        let others: Vec<String> = r
+            .places
+            .iter()
+            .filter(|p| Some(*p) != self.root.as_ref())
+            .map(name)
+            .collect();
+        let others = (!others.is_empty())
+            .then(|| label(format!("também em {} (r)", others.join(", ")), p.yellow));
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .gap_3()
+                .px_2()
+                .pb_1()
+                .text_size(px(13.0))
+                .child(label(here, p.blue))
+                .child(label(
+                    format!("pedido {}:", review::ago(&r.request.id)),
+                    p.overlay0,
+                ))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(theme::c(p.text))
+                        .child(format!("\u{201c}{}\u{201d}", r.request.prompt)),
+                )
+                .children(others),
+        )
+    }
+
     fn render_diff(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let rows = cx.processor(|this: &mut Self, range: std::ops::Range<usize>, _, cx| {
             let p = theme::palette();
             let blocks = git::blocks(&this.diff);
-            let changes = this.tab == Tab::Changes;
+            let changes = matches!(this.tab, Tab::Changes | Tab::Claude);
             // de qual trecho é cada linha; os títulos não são de nenhum
             let owner = |i: usize, l: &Line| {
                 let n = blocks.partition_point(|b| *b <= i).checked_sub(1);
@@ -1149,6 +1358,19 @@ impl Render for GitView {
                     "As duas branches ficaram iguais. c termina a junção.".into()
                 }
                 Tab::Changes => "Nada mudou desde o último commit.".into(),
+                Tab::Claude => match &self.review {
+                    None => "Nenhum pedido guardado neste repositório. Abra o Claude pelo latty \
+                             (Cmd Shift C) e peça alguma coisa."
+                        .into(),
+                    Some(r) => match &r.request.problem {
+                        Some(e) => {
+                            format!("Não guardei como estava antes deste pedido: {e}.").into()
+                        }
+                        None => {
+                            "Nada para revisar desde este pedido. v mostra desde o anterior.".into()
+                        }
+                    },
+                },
                 Tab::Stashes => "Nada guardado. Na aba 1, g guarda as mudanças para depois.".into(),
                 _ if self.busy.is_some() || self.root.is_none() => "".into(),
                 _ => "Nenhum commit ainda.".into(),
@@ -1184,6 +1406,7 @@ impl Render for GitView {
             .flex()
             .flex_col()
             .when(self.problem.is_none(), |d| d.child(self.render_tabs(cx)))
+            .children(self.render_request())
             .children(Ask::view(&self.ask))
             .child(
                 // contexto só na lista: na pergunta, as letras são texto
@@ -1215,11 +1438,12 @@ impl Render for GitView {
                         this.scroll_diff(this.diff_top + PAGE, cx)
                     }))
                     .on_action(cx.listener(|this, _: &Toggle, _, cx| this.toggle(cx)))
-                    .on_action(cx.listener(|this, _: &ToggleAll, _, cx| {
-                        if this.tab == Tab::Changes {
-                            this.work("marcando…", "", cx, |root, s| git::toggle_all(&root, &s))
-                        }
-                    }))
+                    .on_action(cx.listener(|this, _: &ToggleAll, _, cx| this.all(cx)))
+                    .on_action(cx.listener(|this, _: &Earlier, _, cx| this.earlier(cx)))
+                    .on_action(cx.listener(|this, _: &NextPlace, _, cx| this.next_place(cx)))
+                    .on_action(
+                        cx.listener(|this, _: &Claude, _, cx| this.show_tab(Tab::Claude, cx)),
+                    )
                     .on_action(cx.listener(|this, _: &Commit, window, cx| this.commit(window, cx)))
                     .on_action(cx.listener(|this, _: &Push, _, cx| {
                         this.work("enviando…", "Enviado.", cx, |root, s| {

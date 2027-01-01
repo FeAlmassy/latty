@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::git::{Change, Kind, Line, STAGED, blocks, diff, diff_args, exec_bytes, keep_copy};
+use crate::git::{Change, Kind, Line, STAGED, blocks, diff_args, diff_in, exec_bytes, keep_copy};
 
 /// O trecho número `n` da tela: se está marcado, e o número dele na sua parte.
 fn place(seen: &[Line], n: usize) -> Option<(bool, usize)> {
@@ -50,9 +50,15 @@ fn only(patch: &[u8], n: usize, reverse: bool) -> Option<Vec<u8>> {
     )
 }
 
-fn ready(root: &Path, c: &Change, n: usize, seen: &[Line]) -> Result<(bool, usize), String> {
+fn ready(
+    root: &Path,
+    index: Option<&Path>,
+    c: &Change,
+    n: usize,
+    seen: &[Line],
+) -> Result<(bool, usize), String> {
     if c.unstaged == '?' {
-        return Err("É um arquivo novo: só dá para marcar ou descartar inteiro.".into());
+        return Err("É um arquivo novo: só dá para aceitar ou desfazer inteiro.".into());
     }
     if c.from.is_some() {
         return Err("Este arquivo mudou de nome: só dá para marcar ou desmarcar inteiro.".into());
@@ -60,54 +66,69 @@ fn ready(root: &Path, c: &Change, n: usize, seen: &[Line]) -> Result<(bool, usiz
     if root.join(&c.path).is_dir() {
         return Err("Isto é outro repositório dentro deste; não mexo nele.".into());
     }
-    if diff(root, c) != seen {
+    if diff_in(root, index, c) != seen {
         return Err("O arquivo mudou enquanto isso. Confira e tente de novo.".into());
     }
     place(seen, n).ok_or("Não há trecho aqui.".into())
 }
 
-fn apply(root: &Path, c: &Change, staged: bool, n: usize, how: &[&str]) -> Result<(), String> {
-    let (_, patch, _) = exec_bytes(root, &diff_args(c, staged), &[])?;
+fn apply(
+    root: &Path,
+    index: Option<&Path>,
+    c: &Change,
+    staged: bool,
+    n: usize,
+    how: &[&str],
+) -> Result<(), String> {
+    let (_, patch, _) = exec_bytes(root, index, &diff_args(c, staged), &[])?;
     let reverse = how.contains(&"-R");
     let patch = only(&patch, n, reverse).ok_or("Não consegui separar este trecho.")?;
     let args = [&["apply", "--whitespace=nowarn"], how, &["-"]].concat();
-    match exec_bytes(root, &args, &patch)? {
+    match exec_bytes(root, index, &args, &patch)? {
         (true, ..) => Ok(()),
         (_, _, e) => Err(format!("O git não aceitou este trecho: {}", e.trim())),
     }
 }
 
 /// Marca o trecho para o commit, ou desmarca. `seen` é o que estava na tela.
-pub fn toggle(root: &Path, c: &Change, n: usize, seen: &[Line]) -> Result<(), String> {
-    let (staged, n) = ready(root, c, n, seen)?;
+/// Com `index`, aceita o trecho na revisão do Claude.
+pub fn toggle(
+    root: &Path,
+    index: Option<&Path>,
+    c: &Change,
+    n: usize,
+    seen: &[Line],
+) -> Result<(), String> {
+    let (staged, n) = ready(root, index, c, n, seen)?;
     let how: &[&str] = if staged {
         &["--cached", "-R"]
     } else {
         &["--cached"]
     };
-    apply(root, c, staged, n, how)
+    apply(root, index, c, staged, n, how)
 }
 
 /// Desfaz o trecho no arquivo. Antes, uma cópia dele inteiro vai para a Lixeira.
 pub fn discard(
     root: &Path,
+    index: Option<&Path>,
     c: &Change,
     n: usize,
     seen: &[Line],
     trash: impl Fn(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
-    let (staged, n) = ready(root, c, n, seen)?;
+    let (staged, n) = ready(root, index, c, n, seen)?;
     if staged {
         return Err("Este trecho está marcado. Desmarque com espaço antes de descartar.".into());
     }
     keep_copy(&root.join(&c.path), trash)?;
-    apply(root, c, false, n, &["-R"])
+    apply(root, index, c, false, n, &["-R"])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::{run, status, tests::find, tests::repo};
+    use crate::git::{diff, run, status, tests::find, tests::repo};
 
     #[test]
     fn um_trecho_de_cada_vez() {
@@ -135,7 +156,7 @@ mod tests {
         assert!(total >= 3, "{:?}", seen());
 
         // marca só o segundo: no commit entra exatamente ele
-        toggle(root, &get(), 1, &seen()).unwrap();
+        toggle(root, None, &get(), 1, &seen()).unwrap();
         let mut want: Vec<&str> = base.lines().collect();
         want.insert(20, "no meio");
         if total == 3 {
@@ -146,21 +167,21 @@ mod tests {
         // ele foi para a parte marcada, no fim da tela; desmarca
         assert_eq!(blocks(&seen()).len(), total);
         assert_eq!(place(&seen(), total - 1), Some((true, 0)));
-        assert!(discard(root, &get(), total - 1, &seen(), |_| Ok(())).is_err());
-        toggle(root, &get(), total - 1, &seen()).unwrap();
+        assert!(discard(root, None, &get(), total - 1, &seen(), |_| Ok(())).is_err());
+        toggle(root, None, &get(), total - 1, &seen()).unwrap();
         assert_eq!(index(), base);
 
         // tela atrasada, ou Lixeira que falha: nada muda
         let old = seen();
         std::fs::write(&file, format!("x\n{now}")).unwrap();
-        assert!(toggle(root, &get(), 0, &old).is_err());
+        assert!(toggle(root, None, &get(), 0, &old).is_err());
         std::fs::write(&file, &now).unwrap();
-        assert!(discard(root, &get(), 0, &seen(), |_| Err("cheia".into())).is_err());
+        assert!(discard(root, None, &get(), 0, &seen(), |_| Err("cheia".into())).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), now);
 
         // descarta do fim para o começo: volta ao original
         for n in (0..total).rev() {
-            discard(root, &get(), n, &seen(), |p| {
+            discard(root, None, &get(), n, &seen(), |p| {
                 assert!(p.ends_with("é.txt") && p.is_file());
                 Ok(())
             })
@@ -181,7 +202,7 @@ mod tests {
         std::fs::write(root.join("b.txt"), "novo\n").unwrap();
         let get = |f: &str| find(&status(root).unwrap(), f);
         let c = get("a.txt");
-        discard(root, &c, 0, &diff(root, &c), |_| {
+        discard(root, None, &c, 0, &diff(root, &c), |_| {
             panic!("não há o que guardar")
         })
         .unwrap();
@@ -190,11 +211,11 @@ mod tests {
             "1\n2\n"
         );
         let c = get("b.txt");
-        assert!(toggle(root, &c, 0, &diff(root, &c)).is_err());
+        assert!(toggle(root, None, &c, 0, &diff(root, &c)).is_err());
         // novo já marcado: desmarcar o único trecho tira ele do commit
         run(root, &["add", "b.txt"]).unwrap();
         let c = get("b.txt");
-        toggle(root, &c, 0, &diff(root, &c)).unwrap();
+        toggle(root, None, &c, 0, &diff(root, &c)).unwrap();
         assert_eq!(get("b.txt").unstaged, '?');
     }
 }

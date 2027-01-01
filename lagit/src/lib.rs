@@ -3,6 +3,7 @@
 pub mod conflict;
 pub mod git;
 pub mod hunks;
+pub mod review;
 pub mod stash;
 pub mod view;
 
@@ -29,6 +30,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("2", view::Branches, Some("Git")),
         KeyBinding::new("3", view::History, Some("Git")),
         KeyBinding::new("4", view::Stashes, Some("Git")),
+        KeyBinding::new("5", view::Claude, Some("Git")),
+        KeyBinding::new("v", view::Earlier, Some("Git")),
+        KeyBinding::new("r", view::NextPlace, Some("Git")),
         KeyBinding::new("g", view::Save, Some("Git")),
         KeyBinding::new("t", view::Blocks, Some("Git")),
         KeyBinding::new("escape", view::Leave, Some("Git")),
