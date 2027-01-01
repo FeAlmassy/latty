@@ -2276,10 +2276,19 @@ impl Workspace {
         }
     }
 
+    /// Onde estão os z da tela de início, para os testes.
+    #[cfg(test)]
+    pub fn sleep(&self, cx: &App) -> Option<f32> {
+        match &self.overlay {
+            Overlay::Home(home) => home.read(cx).sleep(),
+            _ => None,
+        }
+    }
+
     /// A tela de início: o teclado fica nela até a pessoa escolher, ou apertar Esc.
     fn open_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rows = home_rows(self.last.is_some());
-        let home = cx.new(|cx| Welcome::new(latty_banner, rows, cx));
+        let home = cx.new(|cx| Welcome::new(latty_banner, rows, cx).sleepy());
         cx.subscribe_in(&home, window, |this, _, e: &WelcomeEvent, window, cx| {
             this.sync(window, cx);
             if let WelcomeEvent::Run(action) = e {

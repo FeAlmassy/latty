@@ -3444,6 +3444,30 @@ fn tela_de_inicio_cabe(cx: &mut TestAppContext) {
     }
 }
 
+/// Os z ao lado do nome sobem com a janela em uso, e param quando ela não está.
+#[gpui::test]
+fn os_z_da_tela_de_inicio(cx: &mut TestAppContext) {
+    let dir = project();
+    let (w, cx) = open(dir.path(), Start::Terminal, cx);
+    let wait = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        w.read_with(cx, |w, cx| w.sleep(cx)).unwrap()
+    };
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let first = wait(cx);
+    assert_ne!(first, wait(cx));
+    cx.deactivate_window();
+    wait(cx);
+    let still = wait(cx);
+    assert_eq!(still, wait(cx));
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    wait(cx);
+    assert_ne!(still, wait(cx));
+}
+
 /// As telas de início em fotos: `cargo test -p latty foto_inicio -- --ignored`
 #[cfg(target_os = "macos")]
 #[test]

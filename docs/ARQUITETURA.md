@@ -178,6 +178,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   com a fonte. A do latty é um `Overlay::Home`: os tiles ficam invisíveis, mas continuam sendo medidos, para o terminal
   nascer no tamanho certo. A da lacode é um tile (`Tile::Welcome`), que `sync` tira quando algo mais novo abre e que não
   entra na sessão. A do lagit fica no lugar do detalhe, e `Workspace::intercept` a tira na primeira tecla, sem gastá-la.
+- **Os z da tela do latty** (`Welcome::sleepy`): cada desenho marca o próximo passo, 33 ms depois (`breathe`), e cada passo
+  redesenha a janela. Por isso só andam com a janela em uso, e só na tela do latty, que some quando a pessoa escolhe.
 - **Menu iniciar:** três abas (`tabs`), com a altura da maior, para não pular. Nunca passa do tamanho da janela; a lista
   rola até a linha escolhida. Linha nova: `ACTIONS`, `LOOK` ou `BEHAVIOR`, em `menu.rs`. `HIDDEN` são letras que
   funcionam sem aparecer; na tela de início, o mesmo com `Row::hidden`.
