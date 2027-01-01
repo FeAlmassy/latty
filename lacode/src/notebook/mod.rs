@@ -21,7 +21,6 @@ use gpui::{
 use gpui_component::{
     RopeExt,
     input::{Editor, EditorState, InputEvent, Position, TabSize},
-    text::TextView,
 };
 use latty_base::{Tip, config, theme};
 use serde_json::Value;
@@ -62,6 +61,7 @@ pub fn tips() -> Vec<Tip> {
         Tip::run("Shift C", "copiar o resultado", CopyOutput),
         Tip::run("i i", "parar o que está rodando", Interrupt),
         Tip::run("0 0", "reiniciar o Python", Restart),
+        latty_base::links::tip(),
         Tip::run("Shift L", "limpar os resultados", ClearAll),
     ]
 }
@@ -836,7 +836,7 @@ impl Notebook {
         let ready = kind == Kind::Markdown && !inside;
         let body = if ready && text.len() > 0 {
             let text = text.to_string();
-            let view = TextView::markdown(("texto", cell.id), text).selectable(true);
+            let view = output::markdown(("texto", cell.id), text);
             div().py_1().child(view).into_any_element()
         } else if ready {
             div()
@@ -856,6 +856,7 @@ impl Notebook {
                 }
             };
             div()
+                .relative()
                 .rounded(theme::small_radius())
                 .bg(theme::c(theme::MANTLE).opacity(0.6))
                 .px_2()
@@ -867,6 +868,7 @@ impl Notebook {
                         .p(px(0.0))
                         .h(px(rows * row() + INSET * 2.0 + 2.0)),
                 )
+                .child(crate::editor::link_layer(editor))
                 .into_any_element()
         };
         let results =

@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use base64::Engine;
-use gpui::{AnyElement, Image, ImageFormat, SharedString, div, img, prelude::*, px};
+use gpui::{AnyElement, ElementId, Image, ImageFormat, SharedString, div, img, prelude::*, px};
 use gpui_component::text::TextView;
-use latty_base::theme;
+use latty_base::{links, theme};
 use serde_json::Value;
 
 use super::ipynb;
@@ -143,6 +143,7 @@ impl Shown {
     }
 
     pub fn render(&self, (cell, n): (u64, usize), open: bool) -> AnyElement {
+        let size = theme::font_size() * 0.93;
         let id = SharedString::from(format!("resultado-{cell}-{n}"));
         match self {
             Shown::Text { text, color } => {
@@ -154,11 +155,11 @@ impl Shown {
                         .child(format!("\u{2026} {hidden} linhas escondidas{more}"))
                 });
                 div()
-                    .text_size(theme::font_size() * 0.93)
+                    .text_size(size)
                     .text_color(theme::c(*color))
-                    .child(head)
+                    .child(links::text(head, size))
                     .children(note)
-                    .when(hidden > 0, |d| d.child(tail))
+                    .when(hidden > 0, |d| d.child(links::text(tail, size)))
                     .into_any_element()
             }
             Shown::Image { image, width } => div()
@@ -172,7 +173,7 @@ impl Shown {
             Shown::Table(rows) => div()
                 .id(id)
                 .overflow_x_scroll()
-                .text_size(theme::font_size() * 0.93)
+                .text_size(size)
                 .children(rows.iter().enumerate().map(|(i, row)| {
                     div()
                         .px_2()
@@ -185,14 +186,24 @@ impl Shown {
                         .when(i > 0 && i % 2 == 0, |d| {
                             d.bg(theme::c(theme::SURFACE0).opacity(0.4))
                         })
-                        .child(row.clone())
+                        .child(links::text(row.clone(), size))
                 }))
                 .into_any_element(),
-            Shown::Markdown(text) => TextView::markdown(id, text.clone())
-                .selectable(true)
-                .into_any_element(),
+            Shown::Markdown(text) => markdown(id, text.clone()).into_any_element(),
         }
     }
+}
+
+/// Texto formatado. Os links abrem com um clique, mas só os de páginas e e-mail: um
+/// notebook baixado da internet não deve abrir coisas do computador.
+pub fn markdown(id: impl Into<ElementId>, text: impl Into<SharedString>) -> TextView {
+    TextView::markdown(id, text)
+        .selectable(true)
+        .on_link_click(|url, _, _, cx| {
+            if links::allowed(url) {
+                cx.open_url(url);
+            }
+        })
 }
 
 /// O que fazer quando falta uma biblioteca.

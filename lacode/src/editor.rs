@@ -15,7 +15,7 @@ use gpui_component::{
     RopeExt,
     input::{Editor, EditorState, InputEvent, Position, Rope, TabSize},
 };
-use latty_base::{config, theme};
+use latty_base::{config, links, theme};
 use lsp_types::DiagnosticSeverity as Severity;
 
 use crate::{
@@ -107,6 +107,33 @@ fn read(path: &Path) -> io::Result<(String, bool)> {
         return Err(invalid("mistura tipos de quebra de linha"));
     }
     Ok((unix, crlf))
+}
+
+/// O link mais perto de um ponto da tela, num editor.
+fn link_near(
+    state: &EditorState,
+    p: gpui::Point<gpui::Pixels>,
+    window: &Window,
+) -> Option<links::Spot> {
+    let (at, _) = state.index_for_mouse_position(p);
+    let text = state.text();
+    let row = text.offset_to_position(at).line as usize;
+    let start = text.line_start_offset(row);
+    let (range, url) = links::near(&text.slice_line(row).to_string(), at - start)?;
+    let letter = gpui::size(
+        links::letter_width(theme::font_size(), window),
+        state.line_height()?,
+    );
+    Some(links::Spot::new(url, letter, |i| {
+        let at = start + range.start + i;
+        Some(state.range_to_bounds(&(at..at))?.origin)
+    }))
+}
+
+/// Camada que abre os links de um editor. Vem logo depois dele, no mesmo lugar.
+pub(crate) fn link_layer(state: &Entity<EditorState>) -> impl IntoElement + use<> {
+    let state = state.clone();
+    links::layer(move |p, window, cx| link_near(state.read(cx), p, window))
 }
 
 pub(crate) fn mtime(path: &Path) -> Option<SystemTime> {
@@ -812,8 +839,12 @@ impl Render for FileEditor {
             .collect();
         div()
             .size_full()
-            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
-                this.selecting = e.button == MouseButton::Left;
+            .relative()
+            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                // clique num link não seleciona, então não há o que copiar
+                let link = links::key_held(&e.modifiers)
+                    && link_near(this.state.read(cx), e.position, window).is_some();
+                this.selecting = e.button == MouseButton::Left && !link;
             }))
             .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.copy_selection(cx)))
             .on_mouse_up_out(
@@ -827,6 +858,7 @@ impl Render for FileEditor {
                     .p(px(0.0))
                     .h(gpui::relative(1.0)),
             )
+            .child(link_layer(&self.state))
             .children(marks.into_iter().flat_map(|(a, b)| [Some(a), b]).flatten())
     }
 }
