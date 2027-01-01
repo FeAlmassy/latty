@@ -93,6 +93,8 @@ pub struct Entry {
     pub path: PathBuf,
     pub depth: usize,
     pub dir: bool,
+    /// Raiz de um repositório git.
+    pub repo: bool,
 }
 
 impl Entry {
@@ -118,10 +120,15 @@ pub fn list(root: &Path, open: &HashSet<PathBuf>, hidden: bool) -> Vec<Entry> {
                 let name = p.file_name().unwrap_or_default().to_string_lossy();
                 name != ".DS_Store" && (hidden || !name.starts_with('.'))
             })
-            .map(|path| Entry {
-                dir: path.is_dir(),
-                path,
-                depth,
+            .map(|path| {
+                let dir = path.is_dir();
+                Entry {
+                    dir,
+                    // em worktrees e submódulos, o .git é um arquivo
+                    repo: dir && path.join(".git").exists(),
+                    path,
+                    depth,
+                }
             })
             .collect();
         entries.sort_by_cached_key(|e| (!e.dir, e.name().to_lowercase()));
@@ -377,9 +384,11 @@ impl Render for Explorer {
                     .map(|(i, e)| {
                         let p = theme::palette();
                         let selected = i == this.selected;
+                        // roxo é a cor do branch na barra de baixo
+                        let folder = if e.repo { p.mauve } else { p.blue };
                         let (icon, color) = match e.dir {
-                            true if this.open.contains(&e.path) => ("\u{f07c}", p.blue),
-                            true => ("\u{f07b}", p.blue),
+                            true if this.open.contains(&e.path) => ("\u{f07c}", folder),
+                            true => ("\u{f07b}", folder),
                             false => ("\u{f15b}", p.overlay0),
                         };
                         div()
@@ -497,6 +506,28 @@ mod tests {
         assert_eq!(names(&HashSet::new(), true).len(), 4);
         let open = HashSet::from([root.join("zeta")]);
         assert_eq!(names(&open, false)[1], n("dentro.rs", 1));
+    }
+
+    #[test]
+    fn so_a_raiz_do_repositorio_e_marcada() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for d in ["comum", "projeto/.git", "projeto/src", "worktree"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        std::fs::write(root.join("worktree/.git"), "gitdir: /x").unwrap();
+        let open = HashSet::from([root.join("projeto")]);
+        let repos = || {
+            list(root, &open, false)
+                .iter()
+                .filter(|e| e.repo)
+                .map(Entry::name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(repos(), ["projeto", "worktree"]);
+        // um git init feito depois aparece na próxima leitura
+        std::fs::create_dir(root.join("comum/.git")).unwrap();
+        assert_eq!(repos(), ["comum", "projeto", "worktree"]);
     }
 
     #[test]
