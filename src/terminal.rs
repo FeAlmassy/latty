@@ -29,6 +29,7 @@ use latty_base::{config, theme};
 use crate::{
     alerts, ansi, keys,
     links::{self, Link, Target},
+    remote,
 };
 
 gpui::actions!(terminal, [Copy, Paste, PageUp, PageDown]);
@@ -218,6 +219,11 @@ pub fn spawn(command: Option<&str>, cwd: PathBuf) -> std::io::Result<Session> {
     {
         env.insert("STARSHIP_CONFIG".into(), path.to_string_lossy().into());
     }
+    // sempre, mesmo vazio: o latty aberto de dentro de outro herdaria o de lá
+    env.insert(
+        remote::SOCKET.into(),
+        remote::here().to_string_lossy().into(),
+    );
     let options = tty::Options {
         shell,
         working_directory: Some(cwd),

@@ -7,6 +7,7 @@ mod links;
 #[cfg(target_os = "macos")]
 mod mac;
 mod menu;
+mod remote;
 mod session;
 mod shortcuts;
 mod strip;
@@ -30,7 +31,9 @@ use workspace::{Start, Workspace};
 const HELP: &str = "\
 latty                abre com um terminal na pasta atual
 latty <pasta>        abre a pasta no explorador
-latty <arquivo>      abre o arquivo no editor";
+latty <arquivo>      abre o arquivo no editor
+
+Num terminal do latty, `lacode .` abre a pasta ali mesmo, na mesma janela.";
 
 /// Pasta do projeto e o que mostrar, a partir do que foi digitado.
 fn parse(arg: Option<PathBuf>, cwd: PathBuf, home: PathBuf) -> (PathBuf, Start) {
@@ -86,10 +89,35 @@ fn request() {
     }
 }
 
+/// O comando `lacode`: devolve 0 se abriu, 1 se não há o que abrir e 3 se a janela
+/// do latty não existe mais.
+fn open_here() -> i32 {
+    let arg = std::env::args_os().nth(2).unwrap_or_else(|| ".".into());
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (root, start) = parse(Some(arg.into()), cwd, PathBuf::new());
+    let path = match start {
+        Start::File(path) => path,
+        _ => root,
+    };
+    // arquivo novo pode; numa pasta que não existe, não daria para salvar
+    if !path.parent().is_none_or(|p| p.is_dir()) {
+        eprintln!("Não existe: {}", path.display());
+        return 1;
+    }
+    let socket = std::env::var_os(remote::SOCKET).unwrap_or_default();
+    match remote::ask(socket.as_ref(), &path) {
+        Ok(()) => 0,
+        Err(_) => 3,
+    }
+}
+
 fn main() {
     let arg = std::env::args_os().nth(1).map(PathBuf::from);
     if arg.as_deref().is_some_and(|a| a == alerts::REQUEST) {
         return request();
+    }
+    if arg.as_deref().is_some_and(|a| a == remote::OPEN) {
+        std::process::exit(open_here());
     }
     if arg
         .as_deref()
@@ -109,6 +137,9 @@ fn main() {
 
     #[cfg(target_os = "macos")]
     mac::install();
+
+    // antes do primeiro terminal, que precisa saber o endereço
+    let asked = state().and_then(|s| remote::start(&s.join("janelas")).ok());
 
     gpui_platform::application().run(move |cx| {
         init(cx);
@@ -142,6 +173,9 @@ fn main() {
         };
         cx.open_window(options, |window, cx| {
             let workspace = cx.new(|cx| Workspace::new(root, start, window, cx));
+            if let Some(asked) = asked {
+                workspace.update(cx, |w, cx| w.listen(asked, window, cx));
+            }
             let weak = workspace.downgrade();
             #[cfg(target_os = "macos")]
             {

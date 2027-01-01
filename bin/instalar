@@ -3,6 +3,11 @@
 set -e
 cd "$(dirname "$(readlink -f "$0")")/.."
 cargo build --release -j5
+# o comando `lacode`, ao lado do `latty`; nunca troca um que já exista
+BIN="$HOME/.local/bin"
+if [ -L "$BIN/latty" ] && [ ! -e "$BIN/lacode" ] && [ ! -L "$BIN/lacode" ]; then
+  ln -s "$PWD/bin/lacode" "$BIN/lacode"
+fi
 [ "$(uname)" = Darwin ] || exit 0
 
 NEW=target/latty.app

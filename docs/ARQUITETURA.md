@@ -20,6 +20,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/session.rs` | o que estava aberto, guardado em `~/.local/state/latty/sessao.json` |
 | `src/strip.rs` | a fita de tiles, só matemática, sem tela |
 | `src/terminal.rs` | tile de terminal: processo, texto/acentos, mouse, desenho |
+| `src/remote.rs`, `bin/lacode` | o comando `lacode`, que abre na janela de onde foi chamado |
 | `src/links.rs` | acha o link ou o arquivo embaixo do mouse no terminal |
 | `src/walk.rs` | o que cada letra faz com o Shift segurado |
 | `src/shortcuts.rs` | menu de atalhos, em abas |
@@ -75,6 +76,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   `~/.local/state/latty/claude` em quais repositórios o pedido mexeu. A tela compara os arquivos com essa lista.
   Aceitar é pôr a mudança nela; desfazer é voltar ao que está nela. O `index` da pessoa nunca é tocado.
   O `--pedido` não pode escrever nada na tela (o Claude leria); erros vão para `claude/erro.txt`.
+- **Comando `lacode`:** cada janela escuta num endereço só dela (`~/.local/state/latty/janelas/<processo>.sock`) e o passa aos
+  seus terminais em `LATTY_SOCKET`. O `bin/lacode` chama `latty --lacode <caminho>`, que não abre janela: manda o caminho
+  e sai. `Workspace::listen` recebe e abre. Sem janela para atender (código 3), o `bin/lacode` abre um latty novo.
 - **Links:** com a tecla principal segurada, `links::link_at` procura na hora o link embaixo do mouse: o que o
   programa marcou (OSC 8) ou um endereço escrito, mesmo quebrado em linhas pelo terminal. Abre ao soltar o
   botão no mesmo link (`cx.open_url`). O `Workspace` redesenha quando a tecla muda, porque só o tile em uso recebe teclas.

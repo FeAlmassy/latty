@@ -79,6 +79,9 @@
 ## Feito na v0.22.0
 - [x] O que o Claude mudou desde o último pedido, para aceitar ou desfazer
 
+## Feito na v0.23.0
+- [x] `lacode .` e `lacode arquivo` no terminal, abrindo na mesma janela
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Buscar no que já passou no terminal

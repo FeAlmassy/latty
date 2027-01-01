@@ -22,6 +22,7 @@ pub fn terminal() -> Vec<Tip> {
         cmd("ls", "listar arquivos", "ls "),
         cmd("cd", "entrar na pasta", "cd "),
         cmd("cd ..", "voltar uma pasta", "cd .."),
+        cmd("lacode .", "abrir a pasta no explorador", "lacode ."),
         cmd("pwd", "onde estou", "pwd"),
         cmd("mkdir", "criar pasta", "mkdir "),
         cmd("touch", "criar arquivo", "touch "),

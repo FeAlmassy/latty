@@ -1524,6 +1524,50 @@ fn continua_de_onde_parou(cx: &mut TestAppContext) {
     assert_eq!(terminals.count(), 3);
 }
 
+/// `lacode .` e `lacode arquivo`, digitados no terminal, abrem na mesma janela.
+#[gpui::test]
+fn comando_lacode(cx: &mut TestAppContext) {
+    let dir = project();
+    let root = dir.path().canonicalize().unwrap();
+    let sub = root.join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    std::fs::write(sub.join("c.txt"), "três\n").unwrap();
+    let socket = root.join("s");
+    let asked = crate::remote::listen(&socket).unwrap();
+    let (w, cx) = open(&root, Start::Terminal, cx);
+    w.update_in(cx, |w, window, cx| w.listen(asked, window, cx));
+    cx.simulate_keystrokes("escape");
+    let alone = summary(&w, cx);
+
+    // sem explorador: abre na pasta pedida, com o teclado nele
+    crate::remote::ask(&socket, &sub).unwrap();
+    until(cx, "o explorador", |cx| summary(&w, cx) != alone);
+    let with = summary(&w, cx);
+    assert!(with.starts_with('['), "{with}");
+    cx.simulate_keystrokes("enter");
+    assert!(summary(&w, cx).contains("[c.txt]"));
+
+    // um arquivo, mesmo que ainda não exista
+    crate::remote::ask(&socket, &sub.join("novo.txt")).unwrap();
+    until(cx, "o arquivo novo", |cx| {
+        summary(&w, cx).contains("[novo.txt")
+    });
+
+    // com o explorador aberto: troca a pasta, e pedir de novo não o fecha
+    crate::remote::ask(&socket, &root).unwrap();
+    until(cx, "a outra pasta", |cx| summary(&w, cx).starts_with('['));
+    crate::remote::ask(&socket, &root).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(summary(&w, cx).starts_with('['), "continua aberto");
+    // a pasta de antes fica aberta e escolhida: sub, c.txt, a.txt
+    cx.simulate_keystrokes("down down enter");
+    let end = summary(&w, cx);
+    assert!(end.contains("[a.txt]"), "{end}");
+
+    // janela que já fechou
+    assert!(crate::remote::ask(&root.join("nada"), &root).is_err());
+}
+
 /// Comando demorado e sino: marca na barra com o latty na frente, aviso do sistema
 /// fora dele, e nada no tile que a pessoa está olhando.
 #[gpui::test]

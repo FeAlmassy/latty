@@ -1,0 +1,20 @@
+#!/bin/sh
+# lacode [pasta|arquivo]   abre na janela do latty em que você está; fora dele, abre um latty
+case "$1" in
+-h | --help)
+  echo "lacode               abre a pasta atual no explorador"
+  echo "lacode <pasta>       abre a pasta no explorador"
+  echo "lacode <arquivo>     abre o arquivo no editor"
+  exit
+  ;;
+esac
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+APP="$HOME/Applications/latty.app/Contents/MacOS/latty"
+[ -x "$APP" ] || APP="$HERE/../target/release/latty"
+if [ -n "$LATTY_SOCKET" ] && [ -x "$APP" ]; then
+  "$APP" --lacode "${1:-.}"
+  code=$?
+  # 3: a janela não existe mais
+  [ $code = 3 ] || exit $code
+fi
+exec "$HERE/latty" "${1:-.}"

@@ -26,6 +26,15 @@ latty ~/meu-projeto   # abre a pasta no explorador
 latty arquivo.txt     # abre o arquivo no editor
 ```
 
+Já dentro do latty, vá até a pasta com `cd` e use `lacode`, como se usa o `nvim .`. Abre na mesma janela:
+
+```sh
+lacode .              # abre a pasta no explorador, já com o teclado nele
+lacode arquivo.rs     # abre o arquivo no editor (se não existir, é criado ao salvar)
+```
+
+Fora do latty, o `lacode` abre um latty novo.
+
 Para instalar, ou depois de mudar o código: `~/latty/bin/instalar`. Ele compila e põe o `latty.app` em
 `~/Applications`; o comando `latty` abre esse mesmo app.
 

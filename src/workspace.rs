@@ -3,7 +3,7 @@
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{
         Arc,
@@ -18,6 +18,7 @@ use gpui::{
     SystemNotification, Window, div, prelude::*, px,
 };
 
+use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
 use gpui_component::input;
 use lacode::{
     editor::{Changed, FileEditor, Found, Jump, Say, language},
@@ -648,6 +649,46 @@ impl Workspace {
         self.forget_call(id, cx);
         self.strip.focus_id(id);
         self.sync(window, cx);
+    }
+
+    /// Atende os pedidos do comando `lacode`.
+    pub fn listen(
+        &mut self,
+        mut asked: UnboundedReceiver<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(path) = asked.next().await {
+                let alive = this.update_in(cx, |this, window, cx| {
+                    if path.is_dir() {
+                        this.open_folder(&path, window, cx);
+                    } else {
+                        this.open_file(path, None, window, cx);
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Mostra a pasta no explorador e leva o teclado para ele.
+    fn open_folder(&mut self, folder: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self
+            .explorer
+            .and_then(|id| Some((id, self.tiles.get(&id)?)));
+        if let Some((id, Tile::Explorer(e))) = open {
+            if self.root != folder {
+                e.update(cx, |e, cx| e.set_root(folder.to_path_buf(), cx));
+            }
+            self.strip.focus_id(id);
+            return self.sync(window, cx);
+        }
+        self.on_explorer(&ExplorerEvent::Root(folder.to_path_buf()), cx);
+        self.toggle_explorer(window, cx);
     }
 
     fn toggle_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
