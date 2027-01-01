@@ -9,18 +9,18 @@ use std::{
 
 use gpui::{
     App, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton,
-    MouseDownEvent, Task, Window, div, prelude::*, px,
+    MouseDownEvent, Task, Window, anchored, div, prelude::*, px,
 };
 use gpui_component::{
     RopeExt,
     input::{Editor, EditorState, InputEvent, Position, Rope, TabSize},
 };
 use lsp_types::DiagnosticSeverity as Severity;
-use tpp_base::config;
+use tpp_base::{config, theme};
 
 use crate::{
     assist::{self, Assist},
-    edits, lsp, servers,
+    edits, hop, lsp, servers,
 };
 
 /// Avisa que o título mudou (salvou, editou ou o arquivo mudou no disco).
@@ -72,6 +72,8 @@ pub struct FileEditor {
     problems: Vec<Problem>,
     connecting: Task<()>,
     syncing: Task<()>,
+    /// Pulando para um ponto da tela: o que já foi digitado.
+    hop: Option<String>,
 }
 
 impl EventEmitter<Changed> for FileEditor {}
@@ -183,6 +185,7 @@ impl FileEditor {
         Ok(cx.new(|cx| {
             cx.subscribe(&state, |this: &mut Self, _, e: &InputEvent, cx| {
                 if matches!(e, InputEvent::Change) {
+                    this.hop = None;
                     this.update_dirty(cx);
                     this.sync_soon(cx);
                 }
@@ -217,6 +220,7 @@ impl FileEditor {
                 problems: Vec::new(),
                 connecting: Task::ready(()),
                 syncing: Task::ready(()),
+                hop: None,
             };
             this.connect(cx);
             this
@@ -484,6 +488,83 @@ impl FileEditor {
         self.doc.is_some()
     }
 
+    /// Começa a escolher para onde pular.
+    pub fn start_hop(&mut self, cx: &mut Context<Self>) {
+        self.hop = Some(String::new());
+        cx.notify();
+    }
+
+    /// Desiste do pulo. Devolve se havia um.
+    pub fn stop_hop(&mut self, cx: &mut Context<Self>) -> bool {
+        cx.notify();
+        self.hop.take().is_some()
+    }
+
+    /// O que já foi digitado para pular, se for o caso.
+    pub fn hopping(&self) -> Option<&str> {
+        self.hop.as_deref()
+    }
+
+    /// Os lugares na tela que batem com o que foi digitado.
+    fn marks(&self, cx: &App) -> Vec<(std::ops::Range<usize>, Option<char>)> {
+        let s = self.state.read(cx);
+        let (Some(typed), Some(rows)) = (&self.hop, s.visible_row_range()) else {
+            return Vec::new();
+        };
+        let text = s.text();
+        let start = text.line_start_offset(rows.start);
+        let end = text.line_end_offset(rows.end.saturating_sub(1).max(rows.start));
+        hop::marks(
+            &text.slice(start..end).to_string(),
+            start,
+            typed,
+            s.cursor(),
+        )
+    }
+
+    /// Uma tecla durante o pulo. Devolve `false` se ela não é do pulo.
+    pub fn hop_key(&mut self, key: &str, text: Option<&str>, cx: &mut Context<Self>) -> bool {
+        let Some(mut typed) = self.hop.clone() else {
+            return false;
+        };
+        cx.notify();
+        let marks = self.marks(cx);
+        let to = match (key, text.and_then(|t| t.chars().next())) {
+            ("backspace", _) => {
+                typed.pop();
+                self.hop = Some(typed);
+                return true;
+            }
+            ("enter", _) => marks.first(),
+            (_, Some(c)) if !c.is_control() => {
+                let label = c.to_lowercase().next();
+                let to = marks.iter().find(|(_, l)| l.is_some() && *l == label);
+                if to.is_none() {
+                    typed.push(c);
+                    self.hop = Some(typed.clone());
+                    // não existe na tela: continua de onde estava
+                    if self.marks(cx).is_empty() {
+                        typed.pop();
+                        self.hop = Some(typed);
+                    }
+                    return true;
+                }
+                to
+            }
+            _ => {
+                self.hop = None;
+                return false;
+            }
+        };
+        if let Some((range, _)) = to {
+            let at = range.start;
+            self.state
+                .update(cx, |s, cx| s.set_selected_range(at..at, cx));
+            self.hop = None;
+        }
+        true
+    }
+
     /// Muda trechos (em bytes) como uma edição só, que o desfazer desfaz.
     pub fn change(&mut self, list: Vec<edits::Change>, cx: &mut Context<Self>) {
         if list.is_empty() {
@@ -689,6 +770,32 @@ impl Focusable for FileEditor {
 
 impl Render for FileEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = self.state.read(cx);
+        let marks: Vec<_> = self
+            .marks(cx)
+            .into_iter()
+            .filter_map(|(range, label)| {
+                let place = s.range_to_bounds(&range)?;
+                let after = gpui::point(place.right(), place.top());
+                let tag = |at, color| {
+                    let tag = div()
+                        .h(place.size.height)
+                        .flex()
+                        .items_center()
+                        .text_size(theme::font_size())
+                        .bg(theme::c(color))
+                        .text_color(theme::c(theme::CRUST));
+                    (anchored().position(at), tag)
+                };
+                let (a, d) = tag(place.origin, theme::BLUE);
+                let found = a.child(d.child(s.text().slice(range).to_string()));
+                let label = label.map(|l| {
+                    let (a, d) = tag(after, theme::PEACH);
+                    a.child(d.font_weight(gpui::FontWeight::BOLD).child(l.to_string()))
+                });
+                Some((found, label))
+            })
+            .collect();
         div()
             .size_full()
             .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
@@ -706,6 +813,7 @@ impl Render for FileEditor {
                     .p(px(0.0))
                     .h(gpui::relative(1.0)),
             )
+            .children(marks.into_iter().flat_map(|(a, b)| [Some(a), b]).flatten())
     }
 }
 

@@ -5,6 +5,7 @@ pub mod editor;
 mod edits;
 pub mod explorer;
 pub mod files;
+mod hop;
 pub mod lsp;
 pub mod run;
 pub mod search;
