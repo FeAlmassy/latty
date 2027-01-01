@@ -1,9 +1,14 @@
 //! Lide: a parte de IDE do tpp. Editor, explorador e busca de arquivos.
 
+mod assist;
 pub mod editor;
+mod edits;
 pub mod explorer;
 pub mod files;
+pub mod lsp;
+pub mod run;
 pub mod search;
+mod servers;
 
 use gpui::{App, KeyBinding};
 use tpp_base::Tip;

@@ -3,21 +3,54 @@
 use std::{
     io,
     path::{Path, PathBuf},
+    rc::Rc,
     time::{Duration, SystemTime},
 };
 
 use gpui::{
     App, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton,
-    MouseDownEvent, Window, div, prelude::*, px,
+    MouseDownEvent, Task, Window, div, prelude::*, px,
 };
 use gpui_component::{
     RopeExt,
-    input::{Editor, EditorState, InputEvent, Position, TabSize},
+    input::{Editor, EditorState, InputEvent, Position, Rope, TabSize},
 };
+use lsp_types::DiagnosticSeverity as Severity;
 use tpp_base::config;
+
+use crate::{
+    assist::{self, Assist},
+    edits, lsp, servers,
+};
 
 /// Avisa que o título mudou (salvou, editou ou o arquivo mudou no disco).
 pub struct Changed;
+
+/// Ir para um lugar, talvez em outro arquivo. Contam a partir de 0.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Jump {
+    pub path: PathBuf,
+    pub line: u32,
+    pub column: u32,
+}
+
+/// Onde um nome é usado: o lugar e a linha.
+pub struct Found(pub Vec<(Jump, String)>);
+
+/// Algo para contar à pessoa.
+pub struct Say(pub String);
+
+/// Um erro ou aviso no código.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Problem {
+    pub line: u32,
+    pub column: u32,
+    pub error: bool,
+    pub message: String,
+}
+
+/// Acima disto, só edita: analisar deixaria tudo lento.
+const MAX_ANALYSIS: usize = 2 * 1024 * 1024;
 
 const MAX_SIZE: u64 = 20 * 1024 * 1024;
 
@@ -33,9 +66,18 @@ pub struct FileEditor {
     /// O arquivo mudou no disco enquanto havia edição não salva.
     conflict: bool,
     mtime: Option<SystemTime>,
+    tab: usize,
+    /// Quem entende a linguagem, se houver.
+    doc: Option<Rc<lsp::Doc>>,
+    problems: Vec<Problem>,
+    connecting: Task<()>,
+    syncing: Task<()>,
 }
 
 impl EventEmitter<Changed> for FileEditor {}
+impl EventEmitter<Jump> for FileEditor {}
+impl EventEmitter<Found> for FileEditor {}
+impl EventEmitter<Say> for FileEditor {}
 
 fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
@@ -123,20 +165,26 @@ impl FileEditor {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (String::new(), false),
             r => r?,
         };
+        let tab = indentation(&saved);
+        let library = servers::is_library(&path);
         let state = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(language(&path))
                 .line_number(true)
                 .searchable(true)
                 .soft_wrap(false)
-                .tab_size(indentation(&saved))
+                .tab_size(tab)
                 .cursor_surrounding_lines(Some(6))
                 .default_value(saved.clone())
         });
+        if library {
+            state.update(cx, |s, cx| s.set_readonly(true, cx));
+        }
         Ok(cx.new(|cx| {
             cx.subscribe(&state, |this: &mut Self, _, e: &InputEvent, cx| {
                 if matches!(e, InputEvent::Change) {
                     this.update_dirty(cx);
+                    this.sync_soon(cx);
                 }
             })
             .detach();
@@ -155,7 +203,7 @@ impl FileEditor {
                 }
             })
             .detach();
-            Self {
+            let mut this = Self {
                 mtime: mtime(&path),
                 path,
                 state,
@@ -164,7 +212,14 @@ impl FileEditor {
                 dirty: false,
                 selecting: false,
                 conflict: false,
-            }
+                tab: tab.tab_size,
+                doc: None,
+                problems: Vec::new(),
+                connecting: Task::ready(()),
+                syncing: Task::ready(()),
+            };
+            this.connect(cx);
+            this
         }))
     }
 
@@ -192,7 +247,325 @@ impl FileEditor {
     pub fn set_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.mtime = mtime(&path);
         self.path = path;
+        self.connect(cx);
         cx.emit(Changed);
+    }
+
+    /// Procura quem entende esta linguagem e liga o editor a ele.
+    pub fn connect(&mut self, cx: &mut Context<Self>) {
+        self.disconnect(cx);
+        let language = language(&self.path);
+        if self.state.read(cx).text().len() > MAX_ANALYSIS {
+            return;
+        }
+        let Some(client) = lsp::client_for(&self.path, language, cx) else {
+            return;
+        };
+        self.connecting = cx.spawn(async move |this, cx| {
+            let client = client.await;
+            this.update(cx, |this, cx| match client {
+                Ok(client) => {
+                    let text = this.state.read(cx).text().clone();
+                    let weak = cx.weak_entity();
+                    let Some(doc) = client.open(&this.path, language, &text, weak.clone()) else {
+                        return;
+                    };
+                    this.doc = Some(doc.clone());
+                    this.plug(doc, cx);
+                    cx.emit(Changed);
+                }
+                Err(e) => {
+                    if lsp::warn_once(language, cx) {
+                        cx.emit(Say(e));
+                    }
+                }
+            })
+            .ok();
+        });
+    }
+
+    fn plug(&mut self, doc: Rc<lsp::Doc>, cx: &mut Context<Self>) {
+        let editor = cx.weak_entity();
+        let assist = Rc::new(Assist::new(doc, editor.clone()));
+        self.state.update(cx, |s, _| {
+            let l = s.lsp_mut();
+            l.completion_provider = Some(assist.clone());
+            l.hover_provider = Some(assist.clone());
+            l.signature_help_provider = Some(assist.clone());
+            l.document_highlight_provider = Some(assist.clone());
+            l.definition_provider = Some(assist.clone());
+            l.rename_provider = Some(assist.clone());
+            l.code_action_providers = vec![assist];
+            l.completion_menu.max_width = px(560.0);
+            l.set_completion_highlighter(Assist::painter());
+            // sempre pela janela: ela sabe abrir outros arquivos e voltar
+            l.show_document = Some(Rc::new(move |to, _, cx| {
+                let Some(path) = edits::to_path(&to.uri) else {
+                    return false;
+                };
+                let at = to.selection.unwrap_or_default().start;
+                let jump = Jump {
+                    path,
+                    line: at.line,
+                    column: at.character,
+                };
+                editor.update(cx, |_, cx| cx.emit(jump)).is_ok()
+            }));
+        });
+    }
+
+    fn disconnect(&mut self, cx: &mut Context<Self>) {
+        self.connecting = Task::ready(());
+        self.syncing = Task::ready(());
+        self.doc = None;
+        self.problems.clear();
+        self.state.update(cx, |s, cx| {
+            let l = s.lsp_mut();
+            l.completion_provider = None;
+            l.hover_provider = None;
+            l.signature_help_provider = None;
+            l.document_highlight_provider = None;
+            l.definition_provider = None;
+            l.rename_provider = None;
+            l.code_action_providers.clear();
+            l.show_document = None;
+            if let Some(d) = s.diagnostics_mut() {
+                d.clear();
+            }
+            cx.notify();
+        });
+    }
+
+    pub fn server_stopped(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.disconnect(cx);
+        cx.emit(Say(format!(
+            "O {name} parou. Feche e abra o arquivo para ligar de novo."
+        )));
+        cx.emit(Changed);
+    }
+
+    /// Conta as mudanças quando a pessoa para de digitar um instante.
+    fn sync_soon(&mut self, cx: &mut Context<Self>) {
+        if self.doc.is_none() {
+            return;
+        }
+        self.syncing = cx.spawn(async move |this, cx| {
+            let pause = Duration::from_millis(200);
+            cx.background_executor().timer(pause).await;
+            this.update(cx, |this, cx| {
+                if let Some(doc) = &this.doc {
+                    doc.sync(this.state.read(cx).text());
+                }
+            })
+            .ok();
+        });
+    }
+
+    pub fn set_problems(
+        &mut self,
+        list: Vec<lsp_types::Diagnostic>,
+        text: &Rope,
+        utf16: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let list: Vec<_> = list
+            .into_iter()
+            .map(|mut d| {
+                d.range = edits::range_from_server(text, d.range, utf16);
+                d
+            })
+            .collect();
+        self.problems = list
+            .iter()
+            // dicas de estilo aparecem no texto, mas não contam como problema
+            .filter(|d| matches!(d.severity, Some(Severity::ERROR | Severity::WARNING) | None))
+            .map(|d| Problem {
+                line: d.range.start.line,
+                column: d.range.start.character,
+                error: d.severity != Some(Severity::WARNING),
+                message: d.message.clone(),
+            })
+            .collect();
+        self.problems.sort_by_key(|p| (p.line, p.column));
+        self.state.update(cx, |s, cx| {
+            let now = s.text().clone();
+            if let Some(set) = s.diagnostics_mut() {
+                set.reset(&now);
+                set.extend(list);
+            }
+            cx.notify();
+        });
+        cx.emit(Changed);
+    }
+
+    pub fn problems(&self) -> &[Problem] {
+        &self.problems
+    }
+
+    /// O problema da linha em que o cursor está; erros primeiro.
+    pub fn problem_here(&self, cx: &App) -> Option<&Problem> {
+        let line = self.state.read(cx).cursor_position().line;
+        let here = || self.problems.iter().filter(|p| p.line == line);
+        here().find(|p| p.error).or_else(|| here().next())
+    }
+
+    /// Vai para o próximo problema (ou o anterior), dando a volta no fim.
+    pub fn next_problem(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.state.read(cx).cursor_position();
+        let at = (at.line, at.character);
+        let place = |p: &&Problem| (p.line, p.column);
+        let all = &self.problems;
+        let next = if back {
+            let before = all.iter().rev().find(|p| place(p) < at);
+            before.or(all.last())
+        } else {
+            all.iter().find(|p| place(p) > at).or(all.first())
+        };
+        match next.cloned() {
+            Some(p) => self.go_to_column(p.line, p.column, window, cx),
+            None => cx.emit(Say("Nenhum erro neste arquivo.".into())),
+        }
+    }
+
+    /// Procura onde o nome embaixo do cursor é usado.
+    pub fn find_references(&mut self, cx: &mut Context<Self>) {
+        let Some(doc) = self.doc.clone() else {
+            return cx.emit(Say("Isto não funciona neste tipo de arquivo.".into()));
+        };
+        let s = self.state.read(cx);
+        let (text, offset) = (s.text().clone(), s.cursor());
+        let found = assist::references(&doc, &text, offset, cx);
+        cx.spawn(async move |this, cx| {
+            let found = found.await;
+            this.update(cx, |_, cx| match found {
+                Ok(list) if !list.is_empty() => cx.emit(Found(list)),
+                Ok(_) => cx.emit(Say("Não achei usos disto.".into())),
+                Err(e) => cx.emit(Say(format!("Não consegui procurar: {e}"))),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// O que o programa da linguagem está fazendo, ou quantos erros achou.
+    pub fn health(&self) -> Option<(String, bool)> {
+        let doc = self.doc.as_ref()?;
+        if let Some(status) = doc.client.status() {
+            return Some((status, false));
+        }
+        let errors = self.problems.iter().filter(|p| p.error).count();
+        let warnings = self.problems.len() - errors;
+        let count = |n: usize, one: &str, many: &str| {
+            (n > 0).then(|| format!("{n} {}", if n == 1 { one } else { many }))
+        };
+        let parts: Vec<_> = count(errors, "erro", "erros")
+            .into_iter()
+            .chain(count(warnings, "aviso", "avisos"))
+            .collect();
+        (!parts.is_empty()).then(|| (parts.join("  "), errors > 0))
+    }
+
+    /// A lista de sugestões está aberta?
+    pub fn suggesting(&self, cx: &App) -> bool {
+        self.state.read(cx).completion_menu_state().open
+    }
+
+    /// A lista de consertos está aberta?
+    pub fn fixing(&self, cx: &App) -> bool {
+        self.state.read(cx).code_action_menu_state().open
+    }
+
+    /// O campo de renomear está aberto?
+    pub fn renaming(&self, cx: &App) -> bool {
+        self.state.read(cx).rename_session().is_some()
+    }
+
+    pub fn connected(&self) -> bool {
+        self.doc.is_some()
+    }
+
+    /// Muda trechos (em bytes) como uma edição só, que o desfazer desfaz.
+    pub fn change(&mut self, list: Vec<edits::Change>, cx: &mut Context<Self>) {
+        if list.is_empty() {
+            return;
+        }
+        let state = self.state.clone();
+        // o editor precisa da janela dele, que pode não ser a de quem chamou
+        cx.defer(move |cx| {
+            let Some(window) = cx.windows().into_iter().next() else {
+                return;
+            };
+            window
+                .update(cx, |_, window, cx| {
+                    let focused = window.focused(cx);
+                    state.update(cx, |s, cx| {
+                        let at = s.cursor();
+                        // o cursor fica no mesmo lugar do código
+                        let mut new = at;
+                        for (r, text) in &list {
+                            if r.end <= at {
+                                new = new + text.len() - r.len();
+                            } else if r.start < at {
+                                new = new.min(r.start + text.len());
+                            }
+                        }
+                        s.replace_ranges(list, window, cx);
+                        let new = new.min(s.text().len());
+                        s.set_selected_range(new..new, cx);
+                    });
+                    if let Some(f) = focused {
+                        f.focus(window, cx);
+                    }
+                })
+                .ok();
+        });
+    }
+
+    /// Arruma a formatação, se der. `None`: não há o que esperar.
+    pub fn format(&self, cx: &mut Context<Self>) -> Option<Task<()>> {
+        let doc = self.doc.clone()?;
+        if !config::get().formatar_ao_salvar || servers::is_library(&self.path) {
+            return None;
+        }
+        let text = self.state.read(cx).text().clone();
+        let edits = doc.format(&text, self.tab, cx);
+        let late = cx.background_executor().timer(Duration::from_secs(2));
+        Some(cx.spawn(async move |this, cx| {
+            // com erro no código não dá para formatar: salva como está
+            let edits = futures::future::select(edits, late).await;
+            let futures::future::Either::Left((answer, _)) = edits else {
+                return;
+            };
+            this.update(cx, |this, cx| match answer {
+                Ok(list) if *this.state.read(cx).text() == text => this.change(list, cx),
+                Err(e) if e == lsp::NO_RUFF => cx.emit(Say(e)),
+                _ => {}
+            })
+            .ok();
+        }))
+    }
+
+    /// Linha e coluna a partir de 0.
+    pub fn go_to_column(
+        &mut self,
+        line: u32,
+        column: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.state.update(cx, |s, cx| {
+            s.set_cursor_position(Position::new(line, column), window, cx)
+        });
+    }
+
+    /// Onde o cursor está, para poder voltar.
+    pub fn here(&self, cx: &App) -> Jump {
+        let at = self.state.read(cx).cursor_position();
+        Jump {
+            path: self.path.clone(),
+            line: at.line,
+            column: at.character,
+        }
     }
 
     /// Vai para uma linha (a partir de 1).
@@ -260,6 +633,11 @@ impl FileEditor {
                 s.set_value(text, window, cx);
                 s.set_cursor_position(at, window, cx);
             });
+            // esta troca não avisa ninguém: conta ao programa da linguagem
+            if let Some(doc) = &self.doc {
+                doc.sync(self.state.read(cx).text());
+                doc.saved();
+            }
             // mexer no cursor puxa o foco para cá: devolve para quem estava
             if let Some(f) = focused {
                 f.focus(window, cx);
@@ -290,6 +668,10 @@ impl FileEditor {
         self.saved = text;
         self.dirty = false;
         self.conflict = false;
+        if let Some(doc) = &self.doc {
+            doc.sync(self.state.read(cx).text());
+            doc.saved();
+        }
         cx.emit(Changed);
         Ok(())
     }
