@@ -108,6 +108,10 @@ pub struct Config {
     pub gemini: String,
     /// Comando do Cmd+Shift+O: o Codex CLI, da OpenAI.
     pub gpt: String,
+    /// Quantos terminais de cada agente o overkill abre, de 0 a `MOST_AGENTS`. 0 = não usar.
+    pub overkill_claude: u8,
+    pub overkill_gemini: u8,
+    pub overkill_gpt: u8,
     /// Prompt só com a seta, em vez do que está no Starship do usuário.
     pub prompt_minimo: bool,
     /// Copiar o que foi selecionado com o mouse: "tudo", "terminal" ou "nao".
@@ -150,6 +154,9 @@ impl Default for Config {
             claude: "claude".into(),
             gemini: "agy".into(),
             gpt: "codex".into(),
+            overkill_claude: 1,
+            overkill_gemini: 1,
+            overkill_gpt: 0,
             prompt_minimo: true,
             copiar_ao_selecionar: "tudo".into(),
             inteligencia: true,
@@ -160,6 +167,9 @@ impl Default for Config {
         }
     }
 }
+
+/// Quantos terminais de um mesmo agente o overkill abre de uma vez, no máximo.
+pub const MOST_AGENTS: u8 = 4;
 
 /// O desfoque de quem só o liga, sem dizer quanto.
 pub const BLUR: f32 = 50.0;
@@ -210,6 +220,12 @@ fn parse(text: &str) -> Result<Config, String> {
     }
     if fractions.iter().any(|f| !(0.01..=1.0).contains(f)) {
         return Err("passo e larguras devem ficar entre 0.01 e 1".into());
+    }
+    let agents = [c.overkill_claude, c.overkill_gemini, c.overkill_gpt];
+    if agents.iter().any(|n| *n > MOST_AGENTS) {
+        return Err(format!(
+            "overkill_claude, overkill_gemini e overkill_gpt devem ficar entre 0 e {MOST_AGENTS}"
+        ));
     }
     c.andar.check()?;
     Ok(c)
@@ -270,6 +286,13 @@ fn store(text: &str, new: &Config) -> Result<String, String> {
         new.formatar_ao_salvar.into(),
     );
     put(old.avisos != new.avisos, "avisos", new.avisos.into());
+    for (old, new, key) in [
+        (old.overkill_claude, new.overkill_claude, "overkill_claude"),
+        (old.overkill_gemini, new.overkill_gemini, "overkill_gemini"),
+        (old.overkill_gpt, new.overkill_gpt, "overkill_gpt"),
+    ] {
+        put(old != new, key, i64::from(new).into());
+    }
     Ok(doc.to_string())
 }
 
@@ -362,6 +385,8 @@ mod tests {
         assert_eq!(parse("tema = \"latte\"").unwrap().tema, "latte");
         assert!(parse("opacidade = 3.0").is_err());
         assert!(parse("palavra_errada = 1").is_err());
+        assert_eq!(parse("overkill_gpt = 2").unwrap().overkill_gpt, 2);
+        assert!(parse("overkill_gpt = 9").is_err());
         // o desfoque era só sim ou não
         for (text, want) in [("true", BLUR), ("false", 0.0), ("30", 30.0), ("7.5", 7.5)] {
             let c = parse(&format!("desfoque = {text}")).unwrap();
@@ -407,6 +432,7 @@ mod tests {
         assert_eq!(store(text, &c).unwrap(), text);
         c.opacidade = 0.8;
         c.cantos = 4.0;
+        c.overkill_gemini = 3;
         let new = store(text, &c).unwrap();
         assert!(new.starts_with("# minha nota\nclaude = \"x\" # fica\nopacidade = 0.8\n"));
         assert_eq!(parse(&new).unwrap(), c);

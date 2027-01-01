@@ -2,6 +2,7 @@
 
 mod alerts;
 mod ansi;
+mod board;
 mod dropped;
 mod find;
 mod keys;
@@ -9,6 +10,7 @@ mod links;
 #[cfg(target_os = "macos")]
 mod mac;
 mod menu;
+mod overkill;
 mod remote;
 mod session;
 mod shortcuts;
@@ -25,16 +27,18 @@ mod app_tests;
 use std::path::PathBuf;
 
 use gpui::{
-    App, Bounds, Context, Entity, TitlebarOptions, Window, WindowBounds, WindowOptions, point,
+    AnyView, App, Bounds, Context, TitlebarOptions, Window, WindowBounds, WindowOptions, point,
     prelude::*, px, size,
 };
 use gpui_component::Root;
+use overkill::Overkill;
 use workspace::{Start, Workspace};
 
 const HELP: &str = "\
 latty                abre com um terminal na pasta atual
 latty <pasta>        abre a pasta no explorador
 latty <arquivo>      abre o arquivo no editor
+overkill             abre uma janela só de agentes, na pasta atual
 
 Num terminal do latty, `lacode .` abre a pasta, `lagit` abre o Git dela,
 `lanotes` abre as notas, `lapdf livro.pdf` abre um PDF e `ladata vendas.csv`
@@ -69,13 +73,14 @@ pub fn init(cx: &mut App) {
     lapdf::bind_keys(cx);
     ladata::bind_keys(cx);
     workspace::bind_keys(cx);
+    overkill::bind_keys(cx);
     // por último: numa nota, Shift+Enter não é o "rodar" do editor
     lanotes::bind_keys(cx);
 }
 
 /// O que envolve a janela toda. Por padrão ele pinta um fundo sólido, que esconderia a
-/// transparência: quem pinta o fundo é o `Workspace`.
-fn frame(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Root>) -> Root {
+/// transparência: quem pinta o fundo é o `Workspace` ou o `Overkill`.
+fn frame(workspace: impl Into<AnyView>, window: &mut Window, cx: &mut Context<Root>) -> Root {
     Root::new(workspace, window, cx).bg(gpui::transparent_black())
 }
 
@@ -182,8 +187,10 @@ fn main() {
     }
     let git = arg.as_deref().is_some_and(|a| a == remote::NEW_GIT);
     let notes = arg.as_deref().is_some_and(|a| a == remote::NEW_NOTES);
+    let overkill = arg.as_deref().is_some_and(|a| a == remote::NEW_OVERKILL);
     if !git
         && !notes
+        && !overkill
         && arg
             .as_deref()
             .is_some_and(|a| a.to_string_lossy().starts_with('-'))
@@ -209,6 +216,9 @@ fn main() {
         }
     } else if notes {
         (parse(None, cwd, home).0, Start::Notes)
+    } else if overkill {
+        let folder = std::env::args_os().nth(2).map(PathBuf::from);
+        (parse(folder, cwd, home).0, Start::Terminal)
     } else {
         parse(arg, cwd, home)
     };
@@ -217,7 +227,10 @@ fn main() {
     mac::install();
 
     // antes do primeiro terminal, que precisa saber o endereço
-    let asked = state().and_then(|s| remote::start(&s.join("janelas")).ok());
+    // (o overkill não atende: nele não há onde abrir um arquivo, e os comandos abrem um latty)
+    let asked = state()
+        .filter(|_| !overkill)
+        .and_then(|s| remote::start(&s.join("janelas")).ok());
 
     gpui_platform::application().run(move |cx| {
         init(cx);
@@ -244,7 +257,7 @@ fn main() {
                 cx,
             ))),
             titlebar: Some(TitlebarOptions {
-                title: Some("latty".into()),
+                title: Some(if overkill { "overkill" } else { "latty" }.into()),
                 appears_transparent: true,
                 traffic_light_position: Some(point(px(14.0), px(13.0))),
             }),
@@ -253,6 +266,15 @@ fn main() {
             app_id: Some("latty".into()),
             ..Default::default()
         };
+        if overkill {
+            cx.open_window(options, |window, cx| {
+                workspace::set_background(window);
+                let view = cx.new(|cx| Overkill::new(root, window, cx));
+                cx.new(|cx| frame(view, window, cx))
+            })
+            .detach_and_log_err(cx);
+            return cx.activate(true);
+        }
         cx.open_window(options, |window, cx| {
             workspace::set_background(window);
             let workspace = cx.new(|cx| Workspace::new(root, start, window, cx));

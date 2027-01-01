@@ -1,0 +1,20 @@
+#!/bin/sh
+# overkill [pasta]   abre uma janela só de agentes (Claude, Gemini...), soltos num mapa
+case "$1" in
+-h | --help)
+  echo "overkill             abre os agentes na pasta atual"
+  echo "overkill <pasta>     abre os agentes em outra pasta"
+  exit
+  ;;
+esac
+if [ ! -d "${1:-.}" ]; then
+  echo "Não é uma pasta: $1" >&2
+  exit 1
+fi
+APP="$HOME/Applications/latty.app/Contents/MacOS/latty"
+[ -x "$APP" ] || APP="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/target/release/latty"
+if [ ! -x "$APP" ]; then
+  echo "Falta instalar. Rode: ~/latty/bin/instalar" >&2
+  exit 1
+fi
+nohup "$APP" --overkill "${1:-.}" >/dev/null 2>&1 &

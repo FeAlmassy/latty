@@ -16,6 +16,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 |---|---|
 | `src/main.rs` | argumentos, cria a janela |
 | `src/workspace.rs` | junta tudo: tiles, barras, atalhos (`bind_keys`), `commands()`, o que abre por cima (`Overlay`) |
+| `src/overkill.rs` | o overkill: a janela dos agentes, o menu dela, mouse, teclas e desenho |
+| `src/board.rs` | o mapa do overkill, só matemática: câmera, zoom, vizinho, lugar livre |
 | `src/menu.rs` | menu iniciar, em três abas |
 | `src/dropped.rs` | arquivos arrastados para o terminal: o caminho escrito e a cópia dos prints provisórios |
 | `src/find.rs` | achar um texto no que já passou no terminal |
@@ -76,6 +78,11 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Tiles:** `Strip` guarda colunas, foco e larguras. `Strip::layout` devolve a posição
   de todos, inclusive os fora da tela. `Workspace::animate` desliza até lá em 180 ms.
   Tile fora da tela não é desenhado, mas o processo dele continua.
+- **Overkill:** é outro processo (`latty --overkill <pasta>`), com `Overkill` no lugar do `Workspace`. Cada `Node` tem um lugar no mapa;
+  `Camera` diz o ponto do meio da tela e o zoom. O terminal fica com 100 colunas e 30 linhas sempre (`put_on_map`), e o zoom só
+  muda a escala do desenho (`show_on_map`): se mudasse o tamanho, cada programa refaria a tela a cada passo. Não atende
+  `lacode`, `lagit` e `lanotes` (`LATTY_SOCKET` vazio): dali, eles abrem um latty. Agente que fecha em menos de 4 s fica na
+  tela, com o erro.
 - **Sobra de espaço:** vai para o último editor, menos se ele for a coluna focada que o
   usuário redimensionou (senão `Cmd =` não faria nada).
 - **Terminal:** uma thread lê o shell e manda avisos por um canal. A interface junta os
@@ -215,6 +222,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   arquivos vazios. Acha erro de código, não de funcionamento.
 
 ## Armadilhas
+- **Terminal com zoom:** use `Terminal::cell()` e `font_size()`, nunca `theme::line_height()` direto, senão o mouse e o desenho
+  saem do lugar no overkill. O tamanho da letra anda de 1/4 em 1/4 de ponto, para não encher a placa de vídeo.
+- **Rodar o programa de testes sem o `cargo`** pede `DYLD_LIBRARY_PATH` com a pasta do DuckDB (em `target/duckdb-download`).
 - **Olhar dentro da Mesa, dos Documentos ou dos Downloads faz o macOS pedir permissão.** O explorador só procura o `.git`
   delas depois de abertas.
 - **O `Root` do gpui-component pinta um fundo sólido** na janela toda, e a transparência some. Abra janelas com

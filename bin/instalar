@@ -19,13 +19,13 @@ if [ ! -f "$DUCKDB" ]; then
   echo "Não achei a biblioteca do DuckDB em target/duckdb-download; não instalei." >&2
   exit 1
 fi
-# os comandos `lacode`, `lagit`, `lanotes`, `lapdf` e `ladata`, ao lado do `latty`; nunca troca um que já exista
+# os comandos `lacode`, `lagit`, `lanotes`, `lapdf`, `ladata` e `overkill`, ao lado do `latty`; nunca troca um que já exista
 BIN="$HOME/.local/bin"
 if [ "$(uname)" = Linux ] && [ ! -e "$BIN/latty" ] && [ ! -L "$BIN/latty" ]; then
   mkdir -p "$BIN"
   ln -s "$PWD/bin/latty" "$BIN/latty"
 fi
-for name in lacode lagit lanotes lapdf ladata; do
+for name in lacode lagit lanotes lapdf ladata overkill; do
   if [ -L "$BIN/latty" ] && [ ! -e "$BIN/$name" ] && [ ! -L "$BIN/$name" ]; then
     ln -s "$PWD/bin/$name" "$BIN/$name"
   fi

@@ -29,6 +29,7 @@ enum Row {
     Claude,
     Gemini,
     Gpt,
+    Overkill,
     Learn,
     Commands,
     Theme,
@@ -43,15 +44,29 @@ enum Row {
     Format,
     Alerts,
     Startup,
+    ManyClaude,
+    ManyGemini,
+    ManyGpt,
 }
 
 use Row::*;
 
-const ACTIONS: [Row; 7] = [Terminal, Explorer, Git, Notes, Claude, Learn, Commands];
+const ACTIONS: [Row; 8] = [
+    Terminal, Explorer, Git, Notes, Claude, Overkill, Learn, Commands,
+];
 /// Fora da lista, para ela ficar curta, mas a letra funciona.
 const HIDDEN: [Row; 4] = [Files, Text, Gemini, Gpt];
 const LOOK: [Row; 7] = [Theme, Opacity, Blur, Corners, Font, FontSize, Prompt];
-const BEHAVIOR: [Row; 5] = [CopySelection, Smart, Format, Alerts, Startup];
+const BEHAVIOR: [Row; 8] = [
+    CopySelection,
+    Smart,
+    Format,
+    Alerts,
+    Startup,
+    ManyClaude,
+    ManyGemini,
+    ManyGpt,
+];
 const TABS: [&str; 3] = ["Começar", "Aparência", "Comportamento"];
 const LOOK_TAB: usize = 1;
 
@@ -76,6 +91,7 @@ impl Row {
             Claude => "Claude Code",
             Gemini => "Gemini",
             Gpt => "GPT",
+            Overkill => "overkill",
             Learn => "Tutorial",
             Commands => "Todos os comandos",
             Theme => "Tema",
@@ -90,6 +106,9 @@ impl Row {
             Format => "Formatar ao salvar",
             Alerts => "Avisar quando algo terminar",
             Startup => "Telas de início ao abrir",
+            ManyClaude => "Claude no overkill",
+            ManyGemini => "Gemini no overkill",
+            ManyGpt => "GPT no overkill",
         }
     }
 
@@ -107,6 +126,7 @@ impl Row {
             // o G já é do Git
             Gemini => ("m", "\u{f0674}", Box::new(workspace::OpenGemini)),
             Gpt => ("o", "\u{f0b79}", Box::new(workspace::OpenGpt)),
+            Overkill => ("k", "\u{f135}", Box::new(workspace::OpenOverkill)),
             Learn => ("u", "\u{f19d}", Box::new(workspace::Learn)),
             Commands => ("p", "\u{f0e7}", Box::new(workspace::Palette)),
             _ => return None,
@@ -115,6 +135,10 @@ impl Row {
 
     fn value(self, c: &Config) -> String {
         let on = |b| if b { "sim" } else { "não" }.to_string();
+        let many = |n: u8| match n {
+            0 => "não usar".to_string(),
+            n => n.to_string(),
+        };
         match self {
             Theme => theme::find(&c.tema)
                 .map_or(c.tema.as_str(), |p| p.name)
@@ -137,6 +161,9 @@ impl Row {
             Format => on(c.formatar_ao_salvar),
             Alerts => on(c.avisos),
             Startup => on(c.menu_ao_abrir),
+            ManyClaude => many(c.overkill_claude),
+            ManyGemini => many(c.overkill_gemini),
+            ManyGpt => many(c.overkill_gpt),
             _ => String::new(),
         }
     }
@@ -173,8 +200,19 @@ impl Row {
             Format => c.formatar_ao_salvar = !c.formatar_ao_salvar,
             Alerts => c.avisos = !c.avisos,
             Startup => c.menu_ao_abrir = !c.menu_ao_abrir,
+            ManyClaude => c.overkill_claude = agents(c.overkill_claude, more),
+            ManyGemini => c.overkill_gemini = agents(c.overkill_gemini, more),
+            ManyGpt => c.overkill_gpt = agents(c.overkill_gpt, more),
             _ => {}
         }
+    }
+}
+
+/// Um agente a mais ou a menos no overkill.
+fn agents(n: u8, more: bool) -> u8 {
+    match more {
+        true => (n + 1).min(config::MOST_AGENTS),
+        false => n.saturating_sub(1),
     }
 }
 
@@ -462,6 +500,14 @@ mod tests {
         }
         assert_eq!(Opacity.value(&c), "0%");
         assert_eq!(Corners.value(&c), "retos");
+        for _ in 0..9 {
+            ManyGpt.change(&mut c, true);
+        }
+        assert_eq!(ManyGpt.value(&c), "4");
+        for _ in 0..9 {
+            ManyGpt.change(&mut c, false);
+        }
+        assert_eq!(ManyGpt.value(&c), "não usar");
         // percorre todos os temas e volta ao inicial
         assert_eq!(Theme.value(&c), "Mocha");
         for _ in 0..theme::THEMES.len() {

@@ -46,6 +46,9 @@ fn letter(c: char) -> [&'static str; LINES] {
         'I' => [
             "######", "######", "  ##  ", "  ##  ", "  ##  ", "  ##  ", "######", "######",
         ],
+        'K' => [
+            "##   ##", "##  ## ", "## ##  ", "####   ", "#####  ", "##  ## ", "##   ##", "##   ##",
+        ],
         'L' => [
             "##     ", "##     ", "##     ", "##     ", "##     ", "##     ", "#######", "#######",
         ],
@@ -56,11 +59,18 @@ fn letter(c: char) -> [&'static str; LINES] {
         'O' => [
             " ##### ", "#######", "##   ##", "##   ##", "##   ##", "##   ##", "#######", " ##### ",
         ],
+        'R' => [
+            "###### ", "#######", "##   ##", "#######", "###### ", "## ##  ", "##  ## ", "##   ##",
+        ],
         'S' => [
             " ######", "#######", "##     ", "###### ", " ######", "     ##", "#######", "###### ",
         ],
         'T' => [
             "########", "########", "   ##   ", "   ##   ", "   ##   ", "   ##   ", "   ##   ",
+            "   ##   ",
+        ],
+        'V' => [
+            "##    ##", "##    ##", "##    ##", "##    ##", "###  ###", " ###### ", "  ####  ",
             "   ##   ",
         ],
         'Y' => [
@@ -188,8 +198,8 @@ fn paint_sleepers(
     }
 }
 
-/// O nome em letras grandes, de uma cor para a outra, com sombra, e os z subindo ao lado.
-fn logo(name: &'static str, colors: (u32, u32)) -> impl IntoElement {
+/// O nome em letras grandes, de uma cor para a outra, com sombra. `sleepy`: com os z subindo ao lado.
+pub fn logo(name: &'static str, colors: (u32, u32), sleepy: bool) -> impl IntoElement {
     let shadow = theme::c(theme::palette().surface1);
     canvas(
         |_, _, _| {},
@@ -199,7 +209,7 @@ fn logo(name: &'static str, colors: (u32, u32)) -> impl IntoElement {
             let width = f32::from(bounds.size.width);
             let fit = |columns: usize| (width / (columns as f32 + 1.0)).min(DOT).floor();
             let with_sleep = fit(columns + SLEEP_COLUMNS);
-            let sleeps = with_sleep >= TINY;
+            let sleeps = sleepy && with_sleep >= TINY;
             let dot = if sleeps { with_sleep } else { fit(columns) };
             let mut left = (width - dot * columns as f32) / 2.0;
             if sleeps {
@@ -355,7 +365,7 @@ pub fn card(
                 div()
                     .w_full()
                     .flex_none()
-                    .child(logo(banner.name, banner.colors)),
+                    .child(logo(banner.name, banner.colors, true)),
             )
         })
         .child(small(&banner.about))
@@ -467,7 +477,7 @@ mod tests {
 
     #[test]
     fn letras_dos_nomes() {
-        for name in ["LATTY", "LACODE", "LAGIT", "LANOTES"] {
+        for name in ["LATTY", "LACODE", "LAGIT", "LANOTES", "OVERKILL"] {
             for c in name.chars() {
                 let rows = letter(c);
                 assert!(rows.iter().any(|r| r.contains('#')), "falta desenhar {c}");

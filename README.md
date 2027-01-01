@@ -56,6 +56,13 @@ lacode .              # abre o explorador já nesta pasta, com o teclado nele
 lacode arquivo.rs     # abre o arquivo no editor (se não existir, é criado ao salvar)
 ```
 
+Para pôr vários agentes para trabalhar, `overkill` abre uma janela só deles (veja [Overkill](#overkill)):
+
+```sh
+overkill              # na pasta atual
+overkill ~/projeto    # em outra pasta
+```
+
 E `lagit` abre o Git, também na mesma janela:
 
 ```sh
@@ -95,6 +102,30 @@ Depois, abra pelo menu de programas ou com `latty`. Para atualizar: `git pull` n
 - A força do desfoque é a do Hyprland, na configuração dele.
 - Os terminais usam o shell do sistema (no Omarchy, o bash). O menu do `Tab`, as sugestões e as cores do Mac vêm do zsh
   de lá, e não aparecem.
+
+## Overkill
+
+Uma janela só de agentes, para brainstorm e para construir muita coisa de uma vez. Abre com o comando `overkill`, ou com `k` na tela
+de início. Primeiro você escolhe quantos terminais quer de cada agente (Claude, Gemini, GPT), de 0 a 4; `espaço` desmarca um que
+você não usa. A escolha fica guardada, e também está nas preferências (`Cmd + ,`, aba Comportamento). O GPT começa desmarcado.
+
+Os terminais ficam soltos num mapa:
+
+| Atalho | Ação |
+|---|---|
+| `Cmd + setas` | andar pelos terminais |
+| `Cmd + +` / `Cmd + -` | aproximar / afastar |
+| `Cmd + 0` | ver tudo |
+| `Cmd + F` | chegar perto do terminal em uso; de novo, ver tudo |
+| `Cmd + Shift + setas` | empurrar o terminal |
+| `Cmd + Shift + C` / `G` / `O` | mais um Claude / Gemini / GPT |
+| `Cmd + Enter` | um terminal comum |
+| `Cmd + W` / `Cmd + Q` | fechar o terminal / o overkill |
+
+Com o mouse: arraste o fundo para andar, e o título para mudar um terminal de lugar. Dois dedos andam pelo mapa (em cima do
+terminal em uso, rolam o texto dele), e a pinça ou `Cmd` + rolagem dá zoom. Quem espera você fica com a borda laranja e um sino.
+
+Todos trabalham na mesma pasta: cuidado ao pedir a dois que mexam no mesmo arquivo. Fechar a janela fecha os agentes, sem perguntar.
 
 ## Atalhos
 

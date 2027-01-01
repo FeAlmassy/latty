@@ -17,6 +17,7 @@ use gpui_component::Root;
 use lacode::explorer::Home;
 
 use crate::{
+    overkill::Overkill,
     terminal::{self, Terminal},
     workspace::{Start, Workspace},
 };
@@ -4252,4 +4253,248 @@ fn foto_sql() {
         ("atalhos", "escape cmd-k"),
     ];
     tile_photos("sql", &folder, folder.join("vendas.csv"), &shots);
+}
+
+// ---------------------------------------------------------------- overkill
+
+/// Abre o overkill com programas de mentira no lugar dos agentes.
+fn open_overkill<'a>(
+    root: &Path,
+    command: &str,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Overkill>, &'a mut VisualTestContext) {
+    cx.executor().allow_parking();
+    cx.update(crate::init);
+    let root = root.canonicalize().unwrap();
+    let mut view = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let v = cx.new(|cx| {
+            let mut o = Overkill::new(root, window, cx);
+            o.pretend(command);
+            o
+        });
+        view = Some(v.clone());
+        crate::frame(v, window, cx)
+    });
+    cx.simulate_resize(size(px(1400.0), px(840.0)));
+    cx.run_until_parked();
+    (view.unwrap(), cx)
+}
+
+#[gpui::test]
+fn overkill_anda_e_da_zoom(cx: &mut TestAppContext) {
+    let dir = project();
+    let (o, cx) = open_overkill(dir.path(), "sh -c 'echo sou NOME; stty size; exec cat'", cx);
+    let names = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        o.read_with(cx, |o, _| o.names())
+    };
+    // o GPT começa desmarcado
+    cx.simulate_keystrokes("enter");
+    assert_eq!(names(cx), ["[Claude 1]", "Gemini 1"]);
+    let (claude, gemini) = o.read_with(cx, |o, _| (o.terminal(0), o.terminal(1)));
+    wait(&claude, cx, "o Claude", |s| s.contains("sou Claude"));
+    wait(&gemini, cx, "o Gemini", |s| s.contains("sou Gemini"));
+
+    // o que se digita vai só para o terminal em uso
+    cx.simulate_input("para um");
+    cx.simulate_keystrokes("cmd-right");
+    assert_eq!(names(cx), ["Claude 1", "[Gemini 1]"]);
+    cx.simulate_input("para dois");
+    wait(&claude, cx, "o texto", |s| {
+        s.contains("para um") && !s.contains("dois")
+    });
+    wait(&gemini, cx, "o texto", |s| {
+        s.contains("para dois") && !s.contains("um")
+    });
+
+    // o zoom muda o desenho, mas não o tamanho que o programa vê
+    let grid = claude.read_with(cx, |t, _| t.grid());
+    assert_eq!(grid, (100, 30));
+    let before = o.read_with(cx, |o, _| o.camera());
+    cx.simulate_keystrokes("cmd-= cmd-=");
+    assert!(o.read_with(cx, |o, _| o.camera()).zoom > before.zoom);
+    cx.simulate_keystrokes("cmd-- cmd-- cmd-- cmd-- cmd-- cmd-- cmd--");
+    assert!(o.read_with(cx, |o, _| o.camera()).zoom < before.zoom);
+    for t in [&claude, &gemini] {
+        assert_eq!(t.read_with(cx, |t, _| t.grid()), grid);
+    }
+    cx.simulate_keystrokes("cmd-0");
+    assert_eq!(o.read_with(cx, |o, _| o.camera()), before);
+    // chega perto, e volta a mostrar tudo
+    cx.simulate_keystrokes("cmd-f");
+    assert!(o.read_with(cx, |o, _| o.camera()).zoom > before.zoom);
+    cx.simulate_keystrokes("cmd-f");
+    assert_eq!(o.read_with(cx, |o, _| o.camera()), before);
+
+    // mais um do mesmo ganha outro número; fechar leva o teclado ao mais perto
+    cx.simulate_keystrokes("cmd-shift-c");
+    assert_eq!(names(cx), ["Claude 1", "Gemini 1", "[Claude 2]"]);
+    cx.simulate_keystrokes("cmd-w");
+    assert_eq!(names(cx), ["Claude 1", "[Gemini 1]"]);
+    // os atalhos abrem e fecham sem perder o teclado
+    cx.simulate_keystrokes("cmd-k escape");
+    cx.simulate_input("!");
+    wait(&gemini, cx, "o texto depois da ajuda", |s| {
+        s.contains("para dois!")
+    });
+    // sem nenhum, volta ao menu
+    cx.simulate_keystrokes("cmd-w cmd-w");
+    assert!(names(cx).is_empty() && o.read_with(cx, |o, _| o.in_menu()));
+}
+
+#[gpui::test]
+fn overkill_com_o_mouse(cx: &mut TestAppContext) {
+    let dir = project();
+    let (o, cx) = open_overkill(dir.path(), "sh -c 'echo sou NOME; exec cat'", cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let none = Modifiers::none();
+    let at = |cx: &mut VisualTestContext, name: &'static str| {
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        cx.debug_bounds(name).unwrap()
+    };
+    let drag = |cx: &mut VisualTestContext, from: gpui::Point<gpui::Pixels>, x: f32, y: f32| {
+        let to = from + point(px(x), px(y));
+        cx.simulate_mouse_down(from, MouseButton::Left, none);
+        cx.simulate_mouse_move(to, MouseButton::Left, none);
+        cx.simulate_mouse_up(to, MouseButton::Left, none);
+        // soltou: mexer de novo não arrasta mais nada
+        cx.simulate_mouse_move(from, None, none);
+    };
+    let near = |a: gpui::Pixels, b: gpui::Pixels| (a - b).abs() < px(1.5);
+
+    // clicar num terminal leva o teclado para ele
+    let (one, two) = (at(cx, "no-1"), at(cx, "no-2"));
+    cx.simulate_click(two.center(), none);
+    assert_eq!(
+        o.read_with(cx, |o, _| o.names()),
+        ["Claude 1", "[Gemini 1]"]
+    );
+
+    // pelo título, só aquele muda de lugar
+    drag(cx, two.origin + point(px(60.0), px(8.0)), 30.0, 50.0);
+    let moved = at(cx, "no-2");
+    assert!(near(moved.left(), two.left() + px(30.0)) && near(moved.top(), two.top() + px(50.0)));
+    assert!(near(at(cx, "no-1").left(), one.left()));
+
+    // pelo fundo, o mapa todo anda
+    drag(cx, point(px(700.0), px(60.0)), -40.0, 20.0);
+    assert!(near(at(cx, "no-1").left(), one.left() - px(40.0)));
+    assert!(near(at(cx, "no-2").top(), moved.top() + px(20.0)));
+
+    // a rolagem com a tecla aproxima, e o canto embaixo do mouse não sai do lugar
+    let corner = at(cx, "no-1").origin;
+    cx.simulate_event(gpui::ScrollEvent {
+        position: corner,
+        delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(60.0))),
+        modifiers: Modifiers::command(),
+        ..Default::default()
+    });
+    let closer = at(cx, "no-1");
+    assert!(near(closer.left(), corner.x) && near(closer.top(), corner.y));
+    assert!(closer.size.width > one.size.width * 1.2);
+
+    // no fundo, a rolagem anda pelo mapa; parada, volta a ser do terminal em uso
+    cx.simulate_keystrokes("cmd-0");
+    std::thread::sleep(Duration::from_millis(250));
+    let roll = |cx: &mut VisualTestContext, position: gpui::Point<gpui::Pixels>| {
+        cx.simulate_event(gpui::ScrollEvent {
+            position,
+            delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(-30.0))),
+            ..Default::default()
+        });
+    };
+    let still = at(cx, "no-2");
+    roll(cx, point(px(5.0), px(60.0)));
+    let rolled = at(cx, "no-2");
+    assert!(near(rolled.top(), still.top() - px(30.0)));
+    std::thread::sleep(Duration::from_millis(250));
+    roll(cx, rolled.center());
+    assert!(near(at(cx, "no-2").top(), rolled.top()));
+}
+
+#[gpui::test]
+fn overkill_agente_que_nao_abre(cx: &mut TestAppContext) {
+    let dir = project();
+    let (o, cx) = open_overkill(dir.path(), "sh -c 'echo nao achei NOME; exit 1'", cx);
+    // tudo desmarcado: não começa
+    cx.simulate_keystrokes("space down space enter");
+    assert!(o.read_with(cx, |o, _| o.in_menu()));
+    cx.simulate_keystrokes("space up space enter");
+    let t = o.read_with(cx, |o, _| o.terminal(0));
+    // o erro continua na tela, para a pessoa ler
+    wait(&t, cx, "o erro", |s| s.contains("nao achei Claude"));
+    std::thread::sleep(Duration::from_millis(300));
+    cx.run_until_parked();
+    assert_eq!(o.read_with(cx, |o, _| o.names()).len(), 2);
+    cx.simulate_keystrokes("cmd-w cmd-w");
+    assert!(o.read_with(cx, |o, _| o.in_menu()));
+}
+
+/// O overkill em fotos: `cargo test -p latty foto_overkill -- --ignored`
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; rode quando mexer no visual"]
+fn foto_overkill() {
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = project();
+    let root = dir.path().canonicalize().unwrap();
+    let script = root.join("agente.sh");
+    let lines = "printf '\\033[35m╭──────────────────────────────╮\\n│ Oi, eu sou o %-15s │\\n╰──────────────────────────────╯\\033[0m\\n' \"$1\"\nprintf '\\033[42m  feito  \\033[0m src/main.rs\\n\\n'\nseq -f 'linha %g do que ele contou' 1 18\nprintf '\\n❯ '\nexec cat\n";
+    std::fs::write(&script, lines).unwrap();
+    let command = format!("sh {} NOME", script.display());
+    let window = cx
+        .open_window(size(px(1440.0), px(900.0)), |window, cx| {
+            let view = cx.new(|cx| {
+                let mut o = Overkill::new(root, window, cx);
+                o.pretend(&command);
+                o
+            });
+            cx.new(|cx| crate::frame(view, window, cx))
+        })
+        .unwrap();
+    for (name, keys) in [
+        ("60-overkill-menu", ""),
+        ("60-overkill-mapa", "enter"),
+        ("60-overkill-perto", "cmd-f"),
+        (
+            "60-overkill-mais",
+            "cmd-f cmd-shift-c cmd-shift-g cmd-shift-down",
+        ),
+        ("60-overkill-tudo", "cmd-0"),
+        ("60-overkill-longe", "cmd-- cmd-- cmd--"),
+        ("60-overkill-atalhos", "cmd-0 cmd-k"),
+    ] {
+        for key in keys.split_whitespace() {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        for _ in 0..30 {
+            cx.advance_clock(Duration::from_millis(25));
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(25));
+            cx.update_window(window.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+        }
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(out.join(format!("{name}.png")))
+            .unwrap();
+    }
 }

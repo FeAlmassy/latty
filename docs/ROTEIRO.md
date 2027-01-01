@@ -131,7 +131,12 @@
 ## Feito na v0.39.0
 - [x] SQL: bancos SQLite e DuckDB como tabela, e arquivos `.sql`: escrever, rodar, exemplos, escolher e proteger o banco
 
+## Feito na v0.40.0
+- [x] Overkill, etapa 1: janela de agentes num mapa, com menu, setas, zoom e mouse
+
 ## Próximo
+- [ ] Overkill, etapa 2: cada subagente do Claude num painel embaixo dele, só para ler, com uma linha curva. Ver se dá no Gemini
+- [ ] Overkill, etapa 3: ligar um agente a outro (chega escrito, a pessoa aperta Enter), e uma cópia do projeto para cada um
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)
 - [ ] Notebooks: sugestões e erros dentro das células, busca, fórmulas

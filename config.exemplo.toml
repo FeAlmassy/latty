@@ -19,6 +19,9 @@
 # claude = "claude"
 # gemini = "agy"
 # gpt = "codex"
+# overkill_claude = 1  # quantos terminais de cada agente o overkill abre, de 0 (não usar) a 4
+# overkill_gemini = 1
+# overkill_gpt = 0
 # prompt_minimo = true
 # copiar_ao_selecionar = "tudo"
 # inteligencia = true

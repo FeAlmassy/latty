@@ -10,8 +10,10 @@ use std::{
         ffi::{OsStrExt, OsStringExt},
         fs::{DirBuilderExt, PermissionsExt},
         net::{UnixListener, UnixStream},
+        process::CommandExt,
     },
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     sync::OnceLock,
     time::Duration,
 };
@@ -28,6 +30,8 @@ pub const OPEN_NOTES: &str = "--lanotes";
 pub const NEW_NOTES: &str = "--notas";
 /// Abre uma janela nova já no Git da pasta.
 pub const NEW_GIT: &str = "--git";
+/// Abre uma janela nova só de agentes, na pasta.
+pub const NEW_OVERKILL: &str = "--overkill";
 /// Onde cada terminal acha a janela em que está.
 pub const SOCKET: &str = "LATTY_SOCKET";
 
@@ -113,6 +117,21 @@ pub fn listen(path: &Path) -> io::Result<UnboundedReceiver<Asked>> {
         }
     });
     Ok(rx)
+}
+
+/// Abre outro latty, que continua vivo se este fechar.
+pub fn launch(args: &[OsString], folder: &Path) -> io::Result<()> {
+    let mut child = Command::new(std::env::current_exe()?)
+        .args(args)
+        .current_dir(folder)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()?;
+    // alguém precisa esperar o fim dele, senão o sistema guarda o processo morto
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// Pede à janela para abrir. Dá erro se ela não existir mais.

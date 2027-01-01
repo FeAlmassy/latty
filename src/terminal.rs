@@ -146,8 +146,19 @@ pub struct Terminal {
     /// Processo do shell, para saber em que pasta ele está.
     pid: u32,
     scroll_rest: f32,
+    /// Num mapa com zoom (o overkill), como ele aparece agora. `None`: num tile, que dita o tamanho.
+    map: Option<OnMap>,
     /// A pessoa já mandou alguma coisa para ele.
     used: bool,
+}
+
+/// Um terminal num mapa. O zoom só muda o desenho: linhas e colunas ficam as mesmas, senão o
+/// programa teria que arrumar a tela de novo a cada passo.
+#[derive(Clone, Copy)]
+struct OnMap {
+    scale: f32,
+    /// É o terminal em uso: a rolagem é dele. Nos outros, ela move o mapa.
+    live: bool,
 }
 
 impl EventEmitter<TerminalEvent> for Terminal {}
@@ -331,6 +342,7 @@ impl Terminal {
             pressed: None,
             pid,
             scroll_rest: 0.0,
+            map: None,
             used: false,
         }
     }
@@ -405,6 +417,39 @@ impl Terminal {
             self.size = new;
             self.term.lock().resize(new);
             self.pty.send(Msg::Resize(new.window_size())).ok();
+        }
+    }
+
+    /// Passa a viver num mapa, com este tamanho até fechar.
+    pub fn put_on_map(&mut self, cols: usize, rows: usize, cell_w: Pixels) {
+        self.map = Some(OnMap {
+            scale: 1.0,
+            live: false,
+        });
+        self.resize(GridSize { cols, rows, cell_w });
+    }
+
+    /// Como o mapa o mostra agora.
+    pub fn show_on_map(&mut self, scale: f32, live: bool) {
+        self.map = Some(OnMap { scale, live });
+    }
+
+    fn scale(&self) -> f32 {
+        self.map.map_or(1.0, |m| m.scale)
+    }
+
+    /// Largura e altura de uma célula na tela.
+    fn cell(&self) -> (Pixels, Pixels) {
+        let scale = self.scale();
+        (self.size.cell_w * scale, theme::line_height() * scale)
+    }
+
+    /// O tamanho da letra na tela. Com zoom, anda de 1/4 em 1/4 de ponto: cada tamanho fica
+    /// guardado na placa de vídeo, e um zoom suave criaria centenas.
+    fn font_size(&self) -> Pixels {
+        match self.scale() {
+            1.0 => theme::font_size(),
+            s => px(((f32::from(theme::font_size()) * s * 4.0).round() / 4.0).max(1.0)),
         }
     }
 
@@ -710,8 +755,9 @@ impl Terminal {
 
     /// Célula embaixo do mouse: coluna, linha da tela e lado da célula.
     fn cell_at(&self, p: Point<Pixels>) -> (usize, usize, Side) {
-        let x = ((p.x - self.origin.x) / self.size.cell_w).max(0.0);
-        let y = ((p.y - self.origin.y) / theme::line_height()).max(0.0);
+        let (cw, lh) = self.cell();
+        let x = ((p.x - self.origin.x) / cw).max(0.0);
+        let y = ((p.y - self.origin.y) / lh).max(0.0);
         let side = if x.fract() < 0.5 && x < self.size.cols as f32 {
             Side::Left
         } else {
@@ -726,10 +772,8 @@ impl Terminal {
 
     /// O link embaixo do mouse, se houver.
     fn link_at(&self, p: Point<Pixels>) -> Option<Link> {
-        let grid = size(
-            self.size.cell_w * self.size.cols as f32,
-            theme::line_height() * self.size.rows as f32,
-        );
+        let (cw, lh) = self.cell();
+        let grid = size(cw * self.size.cols as f32, lh * self.size.rows as f32);
         if !Bounds::new(self.origin, grid).contains(&p) {
             return None;
         }
@@ -807,6 +851,12 @@ impl Terminal {
     }
 
     fn scroll(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        // no mapa, a rolagem pode ser para andar por ele ou dar zoom
+        if let Some(map) = self.map
+            && (!map.live || latty_base::links::key_held(&e.modifiers))
+        {
+            return;
+        }
         self.scroll_rest += match e.delta {
             ScrollDelta::Lines(l) => l.y * 3.0,
             ScrollDelta::Pixels(p) => p.y / theme::line_height(),
@@ -969,14 +1019,9 @@ impl EntityInputHandler for Terminal {
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
         let p = self.term.lock().grid().cursor.point;
-        let at = point(
-            self.size.cell_w * p.column.0 as f32,
-            theme::line_height() * p.line.0.max(0) as f32,
-        );
-        Some(Bounds::new(
-            bounds.origin + at,
-            size(self.size.cell_w, theme::line_height()),
-        ))
+        let (cw, lh) = self.cell();
+        let at = point(cw * p.column.0 as f32, lh * p.line.0.max(0) as f32);
+        Some(Bounds::new(bounds.origin + at, size(cw, lh)))
     }
 
     fn character_index_for_point(
@@ -1060,17 +1105,21 @@ impl Element for Screen {
         let cell_w = text_system
             .ch_advance(font_id, theme::font_size())
             .unwrap_or(px(9.0));
-        let grid = GridSize {
-            cols: ((bounds.size.width / cell_w) as usize).max(2),
-            rows: ((bounds.size.height / theme::line_height()) as usize).max(1),
-            cell_w,
-        };
-        self.0.update(cx, |t, _| {
+        let grid = self.0.update(cx, |t, _| {
             t.origin = bounds.origin;
-            t.resize(grid);
+            if t.map.is_none() {
+                t.resize(GridSize {
+                    cols: ((bounds.size.width / cell_w) as usize).max(2),
+                    rows: ((bounds.size.height / theme::line_height()) as usize).max(1),
+                    cell_w,
+                });
+            }
+            t.size
         });
 
         let terminal = self.0.read(cx);
+        let (cell_w, _) = terminal.cell();
+        let font_size = terminal.font_size();
         let (runs, mut frame) = {
             let marks = terminal.marks();
             snapshot(&terminal.term.lock(), &marks, cell_w)
@@ -1109,7 +1158,7 @@ impl Element for Screen {
                 };
             // largura fixa por célula, menos em caracteres largos e compostos
             let force = (run.cells == run.text.chars().count()).then_some(cell_w);
-            let line = text_system.shape_line(run.text.into(), theme::font_size(), &[style], force);
+            let line = text_system.shape_line(run.text.into(), font_size, &[style], force);
             frame.lines.push((run.row, run.col, line));
         }
         if latty_base::links::key_held(&window.modifiers())
@@ -1137,9 +1186,10 @@ impl Element for Screen {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let (focus, composing) = {
+        let (focus, composing, (_, lh), font_size, scale) = {
             let t = self.0.read(cx);
-            (t.focus.clone(), t.composing.clone())
+            let (focus, composing) = (t.focus.clone(), t.composing.clone());
+            (focus, composing, t.cell(), t.font_size(), t.scale())
         };
         // na janela toda, para a seleção seguir o mouse mesmo fora do tile
         let terminal = self.0.clone();
@@ -1155,12 +1205,19 @@ impl Element for Screen {
         });
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.0.clone()), cx);
 
-        let (cw, lh) = (frame.cell_w, theme::line_height());
+        let cw = frame.cell_w;
+        let dots = window.scale_factor();
+        // com zoom, a borda de uma célula cai no meio de um ponto da tela, e sobrariam frestas
+        let snap = |v: Pixels| match scale {
+            1.0 => v,
+            _ => px((f32::from(v) * dots).round() / dots),
+        };
         let cell = |row: usize, col: usize, cells: usize| {
-            Bounds::new(
-                bounds.origin + point(cw * col as f32, lh * row as f32),
-                size(cw * cells as f32, lh),
-            )
+            let at = |row: usize, col: usize| {
+                let p = bounds.origin + point(cw * col as f32, lh * row as f32);
+                point(snap(p.x), snap(p.y))
+            };
+            Bounds::from_corners(at(row, col), at(row + 1, col + cells))
         };
         let p = theme::palette();
         let focused = focus.is_focused(window);
@@ -1220,12 +1277,10 @@ impl Element for Screen {
                     }),
                     strikethrough: None,
                 };
-                let line = window.text_system().shape_line(
-                    composing.into(),
-                    theme::font_size(),
-                    &[run],
-                    None,
-                );
+                let line =
+                    window
+                        .text_system()
+                        .shape_line(composing.into(), font_size, &[run], None);
                 line.paint(
                     cell(row, col, 1).origin,
                     lh,

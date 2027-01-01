@@ -44,7 +44,7 @@ use latty_base::{
 use crate::{
     alerts,
     menu::{Menu, MenuEvent},
-    remote::Asked,
+    remote::{self, Asked},
     session::{self, Saved, Session, SessionFile},
     shortcuts::{self, Keys, Page},
     strip::{Dir, Rect, Strip, TileId},
@@ -76,6 +76,7 @@ gpui::actions!(
         OpenClaude,
         OpenGemini,
         OpenGpt,
+        OpenOverkill,
         ToggleExplorer,
         ToggleGit,
         ToggleNotes,
@@ -115,7 +116,7 @@ const FOOT: f32 = 36.0;
 
 /// Junta a tecla principal das preferências. O GPUI só aceita texto que dure o
 /// programa todo; são poucos, e montados uma vez só.
-fn with_mod(key: &str) -> &'static str {
+pub(crate) fn with_mod(key: &str) -> &'static str {
     format!("{}-{key}", config::get().tecla).leak()
 }
 
@@ -323,7 +324,7 @@ pub enum Start {
     Notes,
 }
 
-fn slide_time() -> Duration {
+pub(crate) fn slide_time() -> Duration {
     Duration::from_millis(config::get().animacao_ms)
 }
 
@@ -416,6 +417,7 @@ fn home_rows(session: bool) -> Vec<Row> {
         Row::new("g", "\u{e702}", "lagit", ShowGit),
         Row::new("n", "\u{f249}", "lanotes", ShowNotes),
         Row::new("c", "\u{f06a9}", "Claude Code", OpenClaude),
+        Row::new("k", "\u{f135}", "overkill", OpenOverkill),
         Row::new("u", "\u{f19d}", "Tutorial", Learn).apart(),
         Row::new("p", "\u{f0e7}", "Todos os comandos", Palette),
         Row::new(",", "\u{f013}", "Preferências", Preferences),
@@ -453,6 +455,7 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Claude Code", "Shift C", Box::new(OpenClaude)),
         ("Gemini", "Shift G", Box::new(OpenGemini)),
         ("GPT", "Shift O", Box::new(OpenGpt)),
+        ("Overkill: janela só de agentes", "", Box::new(OpenOverkill)),
         ("Explorador de arquivos", "E", Box::new(ToggleExplorer)),
         ("Git", "G", Box::new(ToggleGit)),
         ("Notas", "N", Box::new(ToggleNotes)),
@@ -1811,6 +1814,19 @@ impl Workspace {
             return self.sync(window, cx);
         }
         self.gemini = self.new_terminal(Some(&config::get().gemini), false, window, cx);
+    }
+
+    /// Outra janela, na pasta em uso. Esta fica como está.
+    fn open_overkill(&mut self, cx: &mut Context<Self>) {
+        // nos testes, abriria o programa dos testes
+        if cfg!(test) {
+            return;
+        }
+        let folder = self.folder(cx);
+        let args = [remote::NEW_OVERKILL.into(), folder.clone().into()];
+        if let Err(e) = remote::launch(&args, &folder) {
+            self.say(format!("Não consegui abrir o overkill: {e}"), cx);
+        }
     }
 
     /// O mesmo, para o GPT.
@@ -3315,6 +3331,7 @@ impl Render for Workspace {
             OpenClaude => |this, window, cx| this.open_claude(window, cx),
             OpenGemini => |this, window, cx| this.open_gemini(window, cx),
             OpenGpt => |this, window, cx| this.open_gpt(window, cx),
+            OpenOverkill => |this, _w, cx| this.open_overkill(cx),
             ToggleExplorer => |this, window, cx| this.toggle_explorer(window, cx),
             ToggleGit => |this, window, cx| this.toggle_git(window, cx),
             ToggleNotes => |this, window, cx| this.toggle_notes(window, cx),
