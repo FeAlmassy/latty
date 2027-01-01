@@ -37,6 +37,9 @@ pub struct Config {
     pub copiar_ao_selecionar: String,
     /// Barra com os principais atalhos do tile em uso.
     pub dicas: bool,
+    /// Sugestões, erros e navegação no código, com o programa de cada linguagem.
+    pub inteligencia: bool,
+    pub formatar_ao_salvar: bool,
     /// Mostra o menu iniciar quando o tpp abre sem arquivo nem pasta.
     pub menu_ao_abrir: bool,
 }
@@ -66,6 +69,8 @@ impl Default for Config {
             prompt_minimo: true,
             copiar_ao_selecionar: "tudo".into(),
             dicas: true,
+            inteligencia: true,
+            formatar_ao_salvar: true,
             menu_ao_abrir: true,
         }
     }
@@ -143,6 +148,16 @@ fn store(text: &str, new: &Config) -> Result<String, String> {
         old.copiar_ao_selecionar != new.copiar_ao_selecionar,
         "copiar_ao_selecionar",
         new.copiar_ao_selecionar.as_str().into(),
+    );
+    put(
+        old.inteligencia != new.inteligencia,
+        "inteligencia",
+        new.inteligencia.into(),
+    );
+    put(
+        old.formatar_ao_salvar != new.formatar_ao_salvar,
+        "formatar_ao_salvar",
+        new.formatar_ao_salvar.into(),
     );
     put(old.dicas != new.dicas, "dicas", new.dicas.into());
     Ok(doc.to_string())

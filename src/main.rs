@@ -78,6 +78,7 @@ fn main() {
 
     gpui_platform::application().run(move |cx| {
         init(cx);
+        lide::lsp::enable(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();

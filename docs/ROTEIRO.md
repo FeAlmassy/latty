@@ -34,6 +34,10 @@
 ## Feito na v0.7.0
 - [x] `tpp.app` com ícone
 
+## Feito na v0.8.0
+- [x] Sugestões, erros, definição, usos, renomear e consertos em Rust, Python e C/C++
+- [x] Rodar o arquivo aberto, comentar linha, formatar ao salvar
+
 ## Próximo
 - [ ] Usar no dia a dia e corrigir o que incomodar
 - [ ] Git, parte 4: tela para resolver conflitos, stash
@@ -42,12 +46,17 @@
 - [ ] Auxílios do terminal embutidos, para funcionar em computador sem os plugins
       (hoje vêm do `~/.zshrc`)
 - [ ] Testar no Linux, com atalho no menu de programas
-- [ ] Autocomplete e erros no editor (LSP)
+- [ ] Ajuda no código em outras linguagens (JavaScript, Go...)
+- [ ] Depurador
 - [ ] Lembrar a sessão, workspaces, layouts prontos
 - [ ] Cores nas preferências
 
 ## Limitações conhecidas
 - Nunca foi aberta no Linux.
+- Ajuda no código só em Rust, Python e C/C++, e em arquivos de até 2 MB.
+- O `rust-analyzer` pode usar mais de 1 GB de memória em projeto grande.
+- Não renomeia quando seria preciso renomear também arquivos.
+- Se o programa da linguagem parar, é preciso fechar e abrir o arquivo.
 - Precisa da fonte JetBrainsMono Nerd Font instalada.
 - Terminal novo abre na pasta do projeto, não na pasta do terminal atual.
 - Clique do mouse não é enviado a programas do terminal (a rolagem é).

@@ -17,11 +17,12 @@ use gpui::{
     MouseButton, NoAction, PromptLevel, SharedString, Window, div, prelude::*, px,
 };
 
+use gpui_component::input;
 use lagit::{GitView, git::Status, view::Worked};
 use lide::{
-    editor::{Changed, FileEditor},
+    editor::{Changed, FileEditor, Found, Jump, Say, language},
     explorer::{Explorer, ExplorerEvent},
-    files,
+    files, run,
     search::{self, Hit},
 };
 use tpp_base::{
@@ -68,6 +69,11 @@ gpui::actions!(
         ToggleMenu,
         TileMenu,
         Save,
+        Run,
+        GoBack,
+        NextProblem,
+        PreviousProblem,
+        References,
         ToggleHelp,
         Quit
     ]
@@ -105,12 +111,27 @@ pub fn bind_keys(cx: &mut App) {
         "f" => ToggleZoom, "w" => CloseTile,
         "enter" => NewTerminal, "shift-enter" => StackTerminal,
         "shift-c" => OpenClaude, "e" => ToggleExplorer, "g" => ToggleGit,
-        "p" => FindFile, "t" => FindText, "shift-p" => Palette, "," => ToggleMenu, "j" => TileMenu,
+        "b" => GoBack, "p" => FindFile, "t" => FindText, "shift-p" => Palette, "," => ToggleMenu, "j" => TileMenu,
         "s" => Save, "k" => ToggleHelp, "q" => Quit,
     }
+    // só no editor de código, para não valer num campo de busca
+    let code = Some("Tpp > Input && mode == editor");
+    keys.extend([
+        KeyBinding::new("f2", input::Rename, code),
+        KeyBinding::new("f5", Run, code),
+        KeyBinding::new("shift-enter", Run, code),
+        KeyBinding::new("f8", NextProblem, code),
+        KeyBinding::new("shift-f8", PreviousProblem, code),
+        KeyBinding::new("f12", input::GoToDefinition, code),
+        KeyBinding::new("shift-f12", References, code),
+        KeyBinding::new("ctrl-space", input::ShowCompletions, code),
+        KeyBinding::new("f1", input::ShowHover, code),
+        KeyBinding::new(with_mod("/"), input::ToggleComments, code),
+        KeyBinding::new(with_mod("."), input::ToggleCodeActions, code),
+    ]);
     keys.push(KeyBinding::new(
         with_mod("shift-f"),
-        gpui_component::input::Search,
+        input::Search,
         Some("Tpp > Input"),
     ));
 
@@ -229,11 +250,30 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Explorador de arquivos", "E", Box::new(ToggleExplorer)),
         ("Git", "G", Box::new(ToggleGit)),
         ("Salvar", "S", Box::new(Save)),
+        ("Buscar no arquivo", "Shift F", Box::new(input::Search)),
+        ("Rodar o código", "F5", Box::new(Run)),
+        ("Sugestões", "Ctrl espaço", Box::new(input::ShowCompletions)),
         (
-            "Buscar no arquivo",
-            "Shift F",
-            Box::new(gpui_component::input::Search),
+            "Explicar o nome no cursor",
+            "F1",
+            Box::new(input::ShowHover),
         ),
+        (
+            "Ir para a definição",
+            "F12",
+            Box::new(input::GoToDefinition),
+        ),
+        ("Onde isto é usado", "Shift F12", Box::new(References)),
+        ("Voltar para onde estava", "B", Box::new(GoBack)),
+        ("Renomear em todo o projeto", "F2", Box::new(input::Rename)),
+        ("Próximo erro", "F8", Box::new(NextProblem)),
+        ("Erro anterior", "Shift F8", Box::new(PreviousProblem)),
+        (
+            "Consertos sugeridos",
+            ".",
+            Box::new(input::ToggleCodeActions),
+        ),
+        ("Comentar a linha", "/", Box::new(input::ToggleComments)),
         ("Ir para o tile da esquerda", "←", Box::new(FocusLeft)),
         ("Ir para o tile da direita", "→", Box::new(FocusRight)),
         ("Ir para o tile de cima", "↑", Box::new(FocusUp)),
@@ -260,6 +300,20 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
     ]
 }
 
+/// Quase tudo é com a tecla principal; os F1..F12 e o Ctrl são sozinhos.
+fn full_key(key: &str) -> String {
+    let last = key.rsplit(' ').next().unwrap_or(key);
+    let alone = key.starts_with("Ctrl")
+        || last
+            .strip_prefix('F')
+            .is_some_and(|n| n.parse::<u8>().is_ok());
+    if alone {
+        key.into()
+    } else {
+        format!("{} {key}", config::key_name())
+    }
+}
+
 pub struct Workspace {
     root: PathBuf,
     strip: Strip,
@@ -273,6 +327,10 @@ pub struct Workspace {
     explorer: Option<TileId>,
     claude: Option<TileId>,
     git: Option<TileId>,
+    /// O tile que mostra o programa rodando, e de onde ele foi chamado.
+    runner: Option<(TileId, TileId)>,
+    /// Lugares de onde se pulou para uma definição.
+    trail: Vec<Jump>,
     overlay: Overlay,
     notice: Option<SharedString>,
     notice_n: usize,
@@ -295,6 +353,8 @@ impl Workspace {
             explorer: None,
             claude: None,
             git: None,
+            runner: None,
+            trail: Vec::new(),
             overlay: Overlay::None,
             notice: None,
             notice_n: 0,
@@ -535,6 +595,18 @@ impl Workspace {
         };
         cx.subscribe(&view, |_, _, _: &Changed, cx| cx.notify())
             .detach();
+        cx.subscribe(&view, |this, _, say: &Say, cx| this.say(say.0.clone(), cx))
+            .detach();
+        cx.subscribe_in(&view, window, |this, view, to: &Jump, window, cx| {
+            let from = view.read(cx).here(cx);
+            this.jump(from, to, window, cx);
+        })
+        .detach();
+        cx.subscribe_in(&view, window, |this, view, found: &Found, window, cx| {
+            let from = view.read(cx).here(cx);
+            this.show_found(from, &found.0, window, cx);
+        })
+        .detach();
         if let Some(line) = line {
             view.update(cx, |e, cx| e.go_to(line, window, cx));
         }
@@ -549,6 +621,149 @@ impl Workspace {
         self.strip
             .insert(id, after, config::get().largura_editor, true);
         self.sync(window, cx);
+    }
+
+    /// Vai para um lugar, guardando de onde saiu.
+    fn jump(&mut self, from: Jump, to: &Jump, window: &mut Window, cx: &mut Context<Self>) {
+        self.trail.push(from);
+        if self.trail.len() > 100 {
+            self.trail.remove(0);
+        }
+        self.show_place(to, window, cx);
+    }
+
+    fn show_place(&mut self, to: &Jump, window: &mut Window, cx: &mut Context<Self>) {
+        let path = to.path.canonicalize().unwrap_or(to.path.clone());
+        self.open_file(path.clone(), None, window, cx);
+        if let Some(Tile::Editor(e)) = self.strip.focused().and_then(|id| self.tiles.get(&id)) {
+            let e = e.clone();
+            if e.read(cx).path() == path {
+                e.update(cx, |e, cx| e.go_to_column(to.line, to.column, window, cx));
+            }
+        }
+    }
+
+    fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.trail.pop() {
+            Some(place) => self.show_place(&place, window, cx),
+            None => self.say("Não há para onde voltar.", cx),
+        }
+    }
+
+    /// Lista dos lugares em que um nome é usado.
+    fn show_found(
+        &mut self,
+        from: Jump,
+        found: &[(Jump, String)],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let items = found
+            .iter()
+            .map(|(at, text)| {
+                let path = at.path.strip_prefix(&self.root).unwrap_or(&at.path);
+                Item::new(text.clone(), format!("{}:{}", path.display(), at.line + 1))
+            })
+            .collect();
+        let title = match found.len() {
+            1 => "1 uso".to_string(),
+            n => format!("{n} usos"),
+        };
+        let picker = Picker::open(title, items, "Nada assim.", window, cx);
+        let places: Vec<Jump> = found.iter().map(|(at, _)| at.clone()).collect();
+        cx.subscribe_in(
+            &picker,
+            window,
+            move |this, _, e: &PickerEvent, window, cx| {
+                let to = match e {
+                    PickerEvent::Moved(_) | PickerEvent::Query(_) => return,
+                    PickerEvent::Picked(i) => places.get(*i).cloned(),
+                    PickerEvent::Canceled => None,
+                };
+                this.sync(window, cx);
+                if let Some(to) = to {
+                    this.jump(from.clone(), &to, window, cx);
+                }
+            },
+        )
+        .detach();
+        self.overlay = Overlay::Picker(picker);
+        cx.notify();
+    }
+
+    fn editor(&self) -> Option<(TileId, Entity<FileEditor>)> {
+        let id = self.strip.focused()?;
+        match self.tiles.get(&id)? {
+            Tile::Editor(e) => Some((id, e.clone())),
+            _ => None,
+        }
+    }
+
+    /// Salva e roda o arquivo aberto, num terminal ao lado.
+    fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, editor)) = self.editor() else {
+            return self.say("Abra um arquivo de código para rodar.", cx);
+        };
+        let e = editor.read(cx);
+        let (path, dirty) = (e.path().to_path_buf(), e.dirty());
+        let Some(run) = run::command(&path, language(&path)) else {
+            return self.say(format!("Não sei rodar {}.", e.name()), cx);
+        };
+        if dirty {
+            if e.changed_on_disk() {
+                return self.say("O arquivo mudou no disco. Salve antes de rodar.", cx);
+            }
+            self.write(id, false, window, cx);
+            if editor.read(cx).dirty() {
+                return;
+            }
+        }
+        if let Some((old, _)) = self.runner.take() {
+            self.remove(old, window, cx);
+        }
+        // `trap`: o Ctrl+C para o programa, mas a tela continua para ler
+        let script = format!(
+            "trap : INT\nprintf '\\033[2m%s\\033[0m\\n\\n' {}\n{}\ncode=$?\n\
+             if [ $code = 0 ]; then printf '\\n\\033[32mterminou\\033[0m'\n\
+             else printf '\\n\\033[31mterminou com erro (%s)\\033[0m' $code; fi\n\
+             printf ' · Enter fecha '\nread -r _\n",
+            run::quote(&run.command),
+            run.command
+        );
+        let command = format!("/bin/sh -c {}", run::quote(&script));
+        let session = match terminal::spawn(Some(&command), run.folder) {
+            Ok(session) => session,
+            Err(e) => return self.say(format!("Não consegui rodar: {e}"), cx),
+        };
+        let new = self.add_terminal("rodar".into(), session, false, window, cx);
+        self.runner = Some((new, id));
+        cx.notify();
+    }
+
+    /// Põe um terminal na fita e leva o teclado até ele.
+    fn add_terminal(
+        &mut self,
+        title: String,
+        session: terminal::Session,
+        stack: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> TileId {
+        let view = cx.new(|cx| Terminal::new(title, session, cx));
+        let id = self.add(Tile::Terminal(view.clone()));
+        cx.subscribe_in(&view, window, move |this, _, e, window, cx| match e {
+            TerminalEvent::TitleChanged => cx.notify(),
+            TerminalEvent::Exited => this.remove(id, window, cx),
+        })
+        .detach();
+        let width = config::get().largura_terminal;
+        if stack {
+            self.strip.stack(id, width);
+        } else {
+            self.strip.insert(id, self.strip.focused(), width, false);
+        }
+        self.sync(window, cx);
+        id
     }
 
     fn new_terminal(
@@ -570,34 +785,25 @@ impl Workspace {
             Ok(session) => session,
             Err(e) => return self.say(format!("Não consegui abrir o terminal: {e}"), cx),
         };
-        let view = cx.new(|cx| Terminal::new(title, session, cx));
-        let id = self.add(Tile::Terminal(view.clone()));
-        cx.subscribe_in(&view, window, move |this, _, e, window, cx| match e {
-            TerminalEvent::TitleChanged => cx.notify(),
-            TerminalEvent::Exited => this.remove(id, window, cx),
-        })
-        .detach();
+        let id = self.add_terminal(title, session, stack, window, cx);
         if command.is_some() {
             self.claude = Some(id);
         }
-        if stack {
-            self.strip.stack(id, config::get().largura_terminal);
-        } else {
-            self.strip.insert(
-                id,
-                self.strip.focused(),
-                config::get().largura_terminal,
-                false,
-            );
-        }
-        self.sync(window, cx);
     }
 
     fn remove(&mut self, id: TileId, window: &mut Window, cx: &mut Context<Self>) {
         if self.tiles.remove(&id).is_none() {
             return;
         }
+        let had_focus = self.strip.focused() == Some(id);
         self.strip.remove(id);
+        // acabou de rodar: volta para o código
+        if let Some((_, from)) = self.runner.take_if(|(run, _)| *run == id)
+            && had_focus
+            && self.tiles.contains_key(&from)
+        {
+            self.strip.focus_id(from);
+        }
         self.slides.remove(&id);
         for slot in [&mut self.explorer, &mut self.claude, &mut self.git] {
             if *slot == Some(id) {
@@ -644,9 +850,37 @@ impl Workspace {
         let Some(Tile::Editor(editor)) = self.tiles.get(&id).cloned() else {
             return;
         };
-        if !editor.read(cx).changed_on_disk() {
-            return self.write(id, close, window, cx);
+        if editor.read(cx).changed_on_disk() {
+            return self.ask_overwrite(id, close, window, cx);
         }
+        let Some(format) = editor.update(cx, |e, cx| e.format(cx)) else {
+            return self.write(id, close, window, cx);
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            format.await;
+            this.update_in(cx, |this, window, cx| {
+                // alguém pode ter mexido no arquivo enquanto formatava
+                if editor.read(cx).changed_on_disk() {
+                    this.ask_overwrite(id, close, window, cx);
+                } else {
+                    this.write(id, close, window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn ask_overwrite(
+        &mut self,
+        id: TileId,
+        close: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Tile::Editor(editor)) = self.tiles.get(&id).cloned() else {
+            return;
+        };
         let answer = window.prompt(
             PromptLevel::Warning,
             &format!("{} mudou no disco", editor.read(cx).name()),
@@ -753,7 +987,15 @@ impl Workspace {
 
     /// Passa a usar estas preferências, na hora.
     fn apply(&mut self, c: Config, window: &mut Window, cx: &mut Context<Self>) {
+        let smart = c.inteligencia != config::get().inteligencia;
         config::set(c);
+        if smart {
+            for tile in self.tiles.values() {
+                if let Tile::Editor(e) = tile {
+                    e.update(cx, |e, cx| e.connect(cx));
+                }
+            }
+        }
         theme::init(cx);
         window.set_background_appearance(theme::background());
         cx.refresh_windows();
@@ -803,10 +1045,9 @@ impl Workspace {
         if matches!(self.overlay, Overlay::Picker(_)) {
             return self.sync(window, cx);
         }
-        let key = config::key_name();
         let items = commands()
             .iter()
-            .map(|(label, keys, _)| Item::new(*label, format!("{key} {keys}")))
+            .map(|(label, keys, _)| Item::new(*label, full_key(keys)))
             .collect();
         let picker = Picker::open(
             "O que você quer fazer?",
@@ -892,7 +1133,37 @@ impl Workspace {
         cx.notify();
     }
 
+    /// O erro da linha do cursor, no lugar dos atalhos: dá para ler sem o mouse.
+    fn render_problem(&self, cx: &App) -> Option<AnyElement> {
+        let (_, editor) = self.editor()?;
+        let editor = editor.read(cx);
+        let p = editor.problem_here(cx)?;
+        let color = if p.error { theme::RED } else { theme::YELLOW };
+        let mut lines = p.message.lines().filter(|l| !l.trim().is_empty());
+        Some(
+            div()
+                .h(px(TIPS))
+                .flex_none()
+                .overflow_hidden()
+                .px_4()
+                .pt(px(5.0))
+                .text_size(px(13.0))
+                .text_color(theme::c(color))
+                .children(lines.next().map(|l| div().truncate().child(l.to_string())))
+                .children(lines.next().map(|l| {
+                    div()
+                        .truncate()
+                        .text_color(theme::c(theme::SUBTEXT))
+                        .child(l.trim().to_string())
+                }))
+                .into_any_element(),
+        )
+    }
+
     fn render_tips(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(problem) = self.render_problem(cx) {
+            return problem;
+        }
         let tips = self.tips(cx).into_iter().enumerate().map(|(i, tip)| {
             let click = !matches!(tip.act, Act::Show);
             div()
@@ -1315,6 +1586,7 @@ impl Workspace {
             _ => p.display().to_string(),
         };
         let (mode, color) = self.mode();
+        let health = self.editor().and_then(|(_, e)| e.read(cx).health());
         let (left, right) = match self.strip.focused().and_then(|id| self.tiles.get(&id)) {
             Some(Tile::Editor(e)) => {
                 let e = e.read(cx);
@@ -1354,6 +1626,12 @@ impl Workspace {
             )
             .child(self.render_git_info(pill(theme::SURFACE0, theme::TEXT)))
             .child(div().flex_1().truncate().child(left))
+            .children(health.map(|(text, bad)| {
+                div()
+                    .flex_none()
+                    .text_color(theme::c(if bad { theme::RED } else { theme::YELLOW }))
+                    .child(text)
+            }))
             .child(div().flex_none().child(right))
             .into_any_element()
     }
@@ -1471,7 +1749,6 @@ impl Workspace {
     }
 
     fn render_help(&self, focus: &FocusHandle) -> AnyElement {
-        let m = config::key_name();
         let commands = commands();
         let half = commands.len().div_ceil(2);
         let columns = commands.chunks(half).map(|part| {
@@ -1484,7 +1761,7 @@ impl Workspace {
                             .w(px(150.0))
                             .flex_none()
                             .text_color(theme::c(theme::BLUE))
-                            .child(format!("{m} {key}")),
+                            .child(full_key(key)),
                     )
                     .child(*what)
             }))
@@ -1591,6 +1868,11 @@ impl Render for Workspace {
             ToggleMenu => |this, window, cx| this.toggle_menu(window, cx),
             Save => |this, window, cx| if let Some(id) = this.strip.focused() { this.save(id, false, window, cx) },
             ToggleHelp => |this, window, cx| this.toggle_help(window, cx),
+            Run => |this, window, cx| this.run(window, cx),
+            GoBack => |this, window, cx| this.go_back(window, cx),
+            NextProblem => |this, window, cx| if let Some((_, e)) = this.editor() { e.update(cx, |e, cx| e.next_problem(false, window, cx)) },
+            PreviousProblem => |this, window, cx| if let Some((_, e)) = this.editor() { e.update(cx, |e, cx| e.next_problem(true, window, cx)) },
+            References => |this, _w, cx| if let Some((_, e)) = this.editor() { e.update(cx, |e, cx| e.find_references(cx)) },
             Quit => |this, window, cx| if this.should_close(window, cx) { window.remove_window() },
         )
         .child(bar)
@@ -1617,6 +1899,16 @@ impl Workspace {
             Tile::Editor(e) => Some(e.clone()),
             _ => None,
         }
+    }
+
+    pub fn focus_editor(
+        &mut self,
+        editor: &Entity<FileEditor>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = editor.read(cx).path().to_path_buf();
+        self.open_file(path, None, window, cx);
     }
 
     pub fn git_branch(&self) -> Option<String> {

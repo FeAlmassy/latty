@@ -34,6 +34,11 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 | `~/lide/src/explorer.rs` | árvore de arquivos: navegar, criar, renomear, Lixeira |
 | `~/lide/src/files.rs` | lista os arquivos do projeto para a busca |
 | `~/lide/src/search.rs` | busca de texto no projeto |
+| `~/lide/src/servers.rs` | qual programa entende cada linguagem, a pasta do projeto, o PATH da pessoa |
+| `~/lide/src/lsp.rs` | liga o programa e conversa com ele (protocolo LSP); mudanças em vários arquivos |
+| `~/lide/src/assist.rs` | liga o editor ao programa: sugestões, definição, renomear, consertos |
+| `~/lide/src/edits.rs` | posições e mudanças no texto, sem tela |
+| `~/lide/src/run.rs` | o comando para rodar cada tipo de arquivo |
 | `~/lagit/src/git.rs` | conversa com o programa `git`, sem tela |
 | `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches e histórico |
 
@@ -54,6 +59,15 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 - **Busca de texto:** o `Picker` com `searching` só avisa o que foi digitado (`Query`); `find_text`
   espera 120 ms, busca em segundo plano e devolve com `set_results`. Cada letra para a busca anterior.
 - **Onde buscar:** `Workspace::project`, o repositório da pasta em uso.
+- **Ajuda no código:** ao abrir, `FileEditor::connect` pede a `lsp::client_for` o programa daquela
+  linguagem e projeto. Ler e escrever acontecem em threads próprias. O texto vai inteiro 200 ms depois
+  da última letra, e sempre antes de uma pergunta. Erros chegam sozinhos (`set_problems`). As
+  janelinhas são do `gpui-component`.
+- **Da Lide para a janela:** o editor emite `Jump` (ir para um lugar), `Found` (lista de usos) e `Say`
+  (aviso); o `Workspace` abre o arquivo e guarda o caminho de volta em `trail`.
+- **Salvar:** se der para formatar, espera até 2 s; com erro no código, salva como está.
+- **Rodar:** `Workspace::run` abre um terminal com `/bin/sh -c`, que espera um Enter no final.
+- **Linguagem nova:** `Kind` em `servers.rs`; para só rodar, `run.rs`.
 - **Comando novo:** ação em `actions!`, tecla em `bind_keys`, linha em `commands()` (aparece
   sozinha na paleta e na ajuda) e o que fazer no `render`.
 - **Dicas:** cada tile tem uma lista de `tpp_base::Tip`. A mesma lista vira a barra (`render_tips`) e
@@ -72,11 +86,27 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 ## O app do Mac
 - `bin/instalar` monta o `tpp.app` com `assets/Info.plist` e `assets/tpp.icns`. O ícone é desenhado
   por `assets/icone.swift`; mudou o desenho, gere o `.icns` de novo (`sips` e `iconutil`).
+- Para medir a abertura, use `open -n`, como o Dock. Rodando o executável direto, o macOS às vezes deixa
+  a janela pronta fora da tela por até 30 s, e parece que o app é lento.
 - `src/mac.rs` faz o "Encerrar" do Dock perguntar sobre arquivos não salvos.
 - Aberto pelo Dock não há `LANG` nem o PATH do usuário: o terminal define o idioma, e o PATH vem do
   shell (`-l -i`). O lagit roda fora do shell, só com o PATH básico do Mac.
 
 ## Armadilhas
+- **Os programas de linguagem não veem o que muda no disco por fora.** `Client::refresh` conta a eles
+  antes de renomear e de pedir consertos. `apply_all` ainda confere cada trecho, e grava tudo ou nada.
+- **Quem o editor chama (`Assist`) não pode ler o editor na hora**, porque ele está no meio de uma
+  mudança, e o app cairia. Leia dentro da tarefa (`cx.spawn`).
+- **`set_value` não avisa que o texto mudou:** depois dele, chame `doc.sync`.
+- **Programas de linguagem só ligam depois de `lide::lsp::enable`**, que o `main` chama. Nos testes,
+  fica desligado, a não ser nos que pedem.
+- **Colunas:** o programa pode contar em UTF-16, o editor conta em caracteres, e as mudanças são em
+  bytes. Passe sempre por `edits.rs`, senão acento e emoji deslocam tudo.
+- **Pelo Dock, o app não acha o Rust nem o `ty`.** `servers::user_path` pergunta o PATH ao shell.
+- **A lista de sugestões fecha a cada letra** e só reabre com a resposta. Por isso `assist.rs` guarda a
+  última e filtra na hora.
+- **Testes com programas de verdade:** `ide_em_c` roda sempre (se houver `clangd`); `ide_em_rust` e
+  `ide_em_python` só com `--ignored`. `foto_codigo` gera as fotos 20 a 26 e precisa do `ty`.
 - **`mac.rs` depende do nome de uma classe interna do gpui.** Se mudar numa atualização, um teste falha.
 - **`on_mouse_move` só vale com o mouse em cima do elemento.** Para arrastar para fora, registre
   com `window.on_mouse_event` no `paint` (veja o terminal).

@@ -13,7 +13,7 @@ São três partes, cada uma no seu repositório:
 
 As três pastas precisam ficar lado a lado: o tpp usa as outras duas para compilar.
 
-> Status: **v0.7.0, protótipo** (31/12/2026). Usado só no Mac até agora.
+> Status: **v0.8.0, protótipo** (31/12/2026). Usado só no Mac até agora.
 
 ## Como abrir
 
@@ -50,6 +50,15 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + G` | Git (mostra, foca, esconde) |
 | `Cmd + S` | salvar |
 | `Cmd + Shift + F` | buscar no arquivo |
+| `F5` ou `Shift + Enter` | salvar e rodar o arquivo aberto |
+| `Ctrl + espaço` | abrir as sugestões |
+| `F1` | explicar o nome no cursor |
+| `F12` / `Shift + F12` | ir para a definição / onde é usado |
+| `Cmd + B` | voltar para onde estava |
+| `F2` | renomear em todo o projeto |
+| `F8` / `Shift + F8` | próximo erro / erro anterior |
+| `Cmd + .` | consertos sugeridos |
+| `Cmd + /` | comentar a linha |
 | `Cmd + K` | todos os atalhos |
 | `Cmd + Q` | sair |
 
@@ -71,6 +80,25 @@ nos arquivos salvos; `Enter` abre na linha. As duas olham o projeto da pasta em 
 **Editor:** sem modos, é só digitar. `Cmd+Z` desfaz, `Cmd+C/X/V`, `Shift+setas`
 seleciona, `Alt+setas` anda por palavra, `Ctrl+A` / `Ctrl+E` vão ao começo / fim da linha.
 
+**Ajuda no código:** sugestões enquanto digita (`↑ ↓` escolhe, `Enter` aceita), erros sublinhados,
+explicações, renomear e consertos. O erro da linha do cursor aparece embaixo, no lugar dos atalhos, e
+a barra de baixo conta erros e avisos. Precisa do programa de cada linguagem:
+
+| Linguagem | O que instalar |
+|---|---|
+| Rust | `rustup component add rust-analyzer` |
+| Python | `brew install ty ruff` |
+| C e C++ | `xcode-select --install` (traz o `clangd`) |
+
+Salvar também arruma a formatação. Em C e C++, só se o projeto tiver um `.clang-format`. Os dois se
+desligam no menu iniciar. Código de bibliotecas abre só para leitura.
+
+**Rodar (`F5`):** Rust, Python, C, C++, shell, JavaScript, Go e Lua, num terminal ao lado; `Enter`
+fecha quando terminar. Projeto Rust sem programa principal roda os testes. Python usa o `.venv` do
+projeto, se houver.
+
+No Mac, as teclas `F1` a `F12` podem precisar do `fn` junto.
+
 **Explorador:** setas, `Enter` abre, `←` fecha a pasta, `a` cria (termine com `/` para
 pasta), `r` renomeia, `d` manda para a Lixeira, `-` sobe uma pasta, `Shift+C` entra na
 pasta, `.` mostra ocultos.
@@ -86,7 +114,8 @@ Starship volta desligando "Prompt minimalista" no menu iniciar. `Shift+PageUp/Pa
 
 ## Preferências
 
-Transparência, desfoque, cantos, fonte e prompt mudam na hora pelo menu iniciar (`Cmd + ,`).
+Transparência, desfoque, cantos, fonte e prompt mudam na hora pelo menu iniciar (`Cmd + ,`). A ajuda
+no código (`inteligencia`) e o `formatar_ao_salvar` também ficam lá.
 O resto (tecla principal, larguras, animação) fica em `~/.config/tpp/config.toml`; o modelo
 é o `config.exemplo.toml`.
 

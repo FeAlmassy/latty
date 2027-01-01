@@ -18,4 +18,6 @@
 # prompt_minimo = true
 # copiar_ao_selecionar = "tudo"
 # dicas = true
+# inteligencia = true
+# formatar_ao_salvar = true
 # menu_ao_abrir = true

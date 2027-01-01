@@ -528,6 +528,363 @@ fn busca_de_texto_no_projeto(cx: &mut TestAppContext) {
     assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "IDE");
 }
 
+/// Espera de verdade, fazendo o relógio dos testes andar junto.
+fn until(
+    cx: &mut VisualTestContext,
+    what: &str,
+    mut ok: impl FnMut(&mut VisualTestContext) -> bool,
+) {
+    let start = Instant::now();
+    loop {
+        cx.executor().advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
+        if ok(cx) {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "esperei demais por: {what}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn code<'a>(
+    dir: &Path,
+    file: &str,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Workspace>, &'a mut VisualTestContext) {
+    cx.update(lide::lsp::enable);
+    let (w, cx) = open(dir, Start::File(dir.join(file)), cx);
+    until(cx, "ligar", |cx| {
+        let e = w.read_with(cx, |w, _| w.focused_editor().unwrap());
+        e.read_with(cx, |e, _| e.connected())
+    });
+    (w, cx)
+}
+
+fn editor_text(w: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
+    w.read_with(cx, |w, cx| {
+        w.focused_editor()
+            .map_or(String::new(), |e| e.read(cx).text(cx))
+    })
+}
+
+fn editor_text_of(e: &Entity<lide::editor::FileEditor>, cx: &mut VisualTestContext) -> String {
+    e.read_with(cx, |e, cx| e.text(cx))
+}
+
+fn errors(w: &Entity<Workspace>, cx: &mut VisualTestContext) -> usize {
+    w.read_with(cx, |w, cx| {
+        let e = w.focused_editor().unwrap();
+        e.read(cx).problems().iter().filter(|p| p.error).count()
+    })
+}
+
+fn place(w: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
+    w.read_with(cx, |w, cx| {
+        let e = w.focused_editor().unwrap();
+        let at = e.read(cx).here(cx);
+        let name = at.path.file_name().unwrap().to_string_lossy().into_owned();
+        format!("{name}:{}:{}", at.line + 1, at.column + 1)
+    })
+}
+
+fn menu_open(w: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
+    w.read_with(cx, |w, cx| {
+        w.focused_editor()
+            .is_some_and(|e| e.read(cx).suggesting(cx))
+    })
+}
+
+/// Com o clangd de verdade, que já vem no Mac com as ferramentas da Apple.
+#[gpui::test]
+fn ide_em_c(cx: &mut TestAppContext) {
+    if !Path::new("/usr/bin/clangd").exists() {
+        return eprintln!("sem clangd: pulei");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("compile_flags.txt"), "-Wall\n").unwrap();
+    std::fs::write(root.join("soma.h"), "int somar(int a, int b);\n").unwrap();
+    let main = "#include \"soma.h\"\n// 😀 ação\nint main(void) {\n  return somar(1, 2);\n}\n";
+    std::fs::write(root.join("main.c"), main).unwrap();
+    let (w, cx) = code(root, "main.c", cx);
+
+    // sugestão: escreve o começo, aceita com Enter
+    cx.simulate_keystrokes("down down end enter");
+    cx.simulate_input("som");
+    until(cx, "sugestões", |cx| menu_open(&w, cx));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let text = editor_text(&w, cx);
+    assert!(text.contains("{\n  somar"), "{text}");
+
+    // do jeito que ficou está errado: aparece o erro, e desfazer limpa
+    until(cx, "erro", |cx| errors(&w, cx) > 0);
+    cx.simulate_keystrokes("f8");
+    cx.run_until_parked();
+    assert!(place(&w, cx).starts_with("main.c:"));
+    while editor_text(&w, cx) != main {
+        let before = editor_text(&w, cx);
+        cx.simulate_keystrokes("cmd-z");
+        assert_ne!(before, editor_text(&w, cx), "desfazer não voltou ao começo");
+    }
+    until(cx, "sem erro", |cx| errors(&w, cx) == 0);
+
+    // ir para a definição, em outro arquivo, e voltar
+    let e = w.read_with(cx, |w, _| w.focused_editor().unwrap());
+    cx.update(|window, cx| e.update(cx, |e, cx| e.go_to_column(3, 11, window, cx)));
+    cx.simulate_keystrokes("f12");
+    until(cx, "definição", |cx| place(&w, cx) == "soma.h:1:5");
+    cx.simulate_keystrokes("cmd-b");
+    cx.run_until_parked();
+    assert_eq!(place(&w, cx), "main.c:4:12");
+
+    // renomear muda os dois abertos, depois que o clangd leu o segundo
+    for _ in 0..40 {
+        cx.executor().advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    cx.simulate_keystrokes("f2");
+    until(cx, "campo de renomear", |cx| {
+        e.read_with(cx, |e, cx| e.renaming(cx))
+    });
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("juntar");
+    cx.simulate_keystrokes("enter");
+    until(cx, "renomear", |cx| {
+        editor_text(&w, cx).contains("juntar(1, 2)")
+    });
+    cx.simulate_keystrokes("cmd-left");
+    cx.run_until_parked();
+    w.read_with(cx, |w, cx| {
+        assert!(
+            w.summary(cx).contains("soma.h \u{25cf}"),
+            "{}",
+            w.summary(cx)
+        )
+    });
+
+    // conserto sugerido: falta um ";"
+    std::fs::write(root.join("soma.h"), "int juntar(int a, int b);\n").unwrap();
+    let broken = editor_text_of(&e, cx).replace("2);", "2)");
+    std::fs::write(root.join("main.c"), &broken).unwrap();
+    cx.update(|window, cx| {
+        e.update(cx, |e, cx| {
+            // o de antes não interessa mais
+            e.save(cx).unwrap();
+            std::fs::write(e.path(), &broken).unwrap();
+            e.check_disk(window, cx);
+            e.focus_handle(cx).focus(window, cx);
+        })
+    });
+    w.update_in(cx, |w, window, cx| w.focus_editor(&e, window, cx));
+    until(cx, "erro do ;", |cx| errors(&w, cx) == 1);
+    cx.simulate_keystrokes("f8 cmd-.");
+    until(cx, "consertos", |cx| e.read_with(cx, |e, cx| e.fixing(cx)));
+    cx.simulate_keystrokes("enter");
+    until(cx, "consertar", |cx| {
+        editor_text_of(&e, cx).contains("(1, 2);")
+    });
+
+    // comentar
+    cx.update(|window, cx| {
+        e.update(cx, |e, cx| {
+            e.focus_handle(cx).focus(window, cx);
+            e.go_to_column(3, 3, window, cx)
+        })
+    });
+    cx.simulate_keystrokes("cmd-/");
+    assert!(
+        e.read_with(cx, |e, cx| e.text(cx))
+            .contains("// return juntar")
+    );
+}
+
+/// Com o rust-analyzer e o ty de verdade. Demora uns segundos:
+/// cargo test -p tpp ide_ -- --ignored
+#[gpui::test]
+#[ignore]
+fn ide_em_rust(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join("src")).unwrap();
+    let write = |f: &str, t: &str| std::fs::write(root.join(f), t).unwrap();
+    write(
+        "Cargo.toml",
+        "[package]\nname = \"p\"\nedition = \"2024\"\n",
+    );
+    write(
+        "src/conta.rs",
+        "pub fn dobro(x: i32) -> i32 {\n    x * 2\n}\n",
+    );
+    write(
+        "src/main.rs",
+        "mod conta;\n\nfn main() {\n    let nomes: Vec<String> = Vec::new();\n    println!(\"{}\", conta::dobro(2));\n}\n",
+    );
+    let (w, cx) = code(root, "src/main.rs", cx);
+    let e = w.read_with(cx, |w, _| w.focused_editor().unwrap());
+    let go = |cx: &mut VisualTestContext, line, column| {
+        cx.update(|window, cx| e.update(cx, |e, cx| e.go_to_column(line, column, window, cx)))
+    };
+    // espera ele entender o projeto
+    until(cx, "ficar pronto", |cx| {
+        if place(&w, cx).starts_with("main.rs") {
+            go(cx, 4, 27);
+            cx.simulate_keystrokes("f12");
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(300));
+            cx.run_until_parked();
+        }
+        place(&w, cx).starts_with("conta.rs:1:8")
+    });
+    cx.simulate_keystrokes("cmd-b");
+    cx.run_until_parked();
+    assert!(place(&w, cx).starts_with("main.rs"), "{}", place(&w, cx));
+
+    // métodos depois do ponto
+    go(cx, 3, 40);
+    cx.simulate_keystrokes("end enter");
+    cx.simulate_input("nomes.");
+    until(cx, "métodos", |cx| menu_open(&w, cx));
+    // daqui em diante não espera o rust-analyzer: Enter logo depois vale
+    cx.simulate_input("is_em");
+    cx.run_until_parked();
+    assert!(menu_open(&w, cx), "a lista não pode fechar entre as letras");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(
+        editor_text(&w, cx).contains("nomes.is_empty()"),
+        "{}",
+        editor_text(&w, cx)
+    );
+
+    // salvar formata: o recuo torto é consertado
+    cx.simulate_keystrokes("home home");
+    cx.simulate_input("          let  a=1;");
+    cx.simulate_keystrokes("cmd-s");
+    cx.run_until_parked();
+    until(cx, "salvar", |cx| e.read_with(cx, |e, _| !e.dirty()));
+    // onde é usado
+    go(cx, 0, 5);
+    cx.simulate_keystrokes("shift-f12");
+    until(cx, "usos", |cx| {
+        w.read_with(cx, |w, _| w.mode_name()) == "LISTA"
+    });
+    cx.simulate_keystrokes("escape");
+
+    // renomear mexe no arquivo fechado também
+    let conta = root.join("src/conta.rs");
+    let line = editor_text(&w, cx)
+        .lines()
+        .position(|l| l.contains("dobro"))
+        .unwrap() as u32;
+    go(cx, line, 28);
+    cx.simulate_keystrokes("f2");
+    until(cx, "campo", |cx| e.read_with(cx, |e, cx| e.renaming(cx)));
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("vezes2");
+    cx.simulate_keystrokes("enter");
+    until(cx, "renomear", |cx| {
+        editor_text(&w, cx).contains("vezes2(2)")
+    });
+    until(cx, "o outro arquivo", |cx| {
+        w.read_with(cx, |w, cx| w.summary(cx))
+            .contains("conta.rs \u{25cf}")
+            || std::fs::read_to_string(&conta).unwrap().contains("vezes2")
+    });
+}
+
+#[gpui::test]
+#[ignore]
+fn ide_em_python(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let text = "class Pessoa:\n    def falar(self) -> str:\n        return 1\n\np = Pessoa()\n";
+    std::fs::write(root.join("a.py"), text).unwrap();
+    let (w, cx) = code(root, "a.py", cx);
+    until(cx, "erro de tipo", |cx| errors(&w, cx) == 1);
+    cx.simulate_keystrokes("f8");
+    assert!(place(&w, cx).starts_with("a.py:3:"), "{}", place(&w, cx));
+    cx.simulate_keystrokes("cmd-a right");
+    cx.simulate_input("p.fal");
+    until(cx, "sugestão", |cx| menu_open(&w, cx));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(
+        editor_text(&w, cx).contains("p.falar"),
+        "{}",
+        editor_text(&w, cx)
+    );
+    cx.simulate_keystrokes("escape end enter");
+    cx.simulate_input("x   =  1");
+    cx.simulate_keystrokes("cmd-s");
+    until(cx, "formatar e salvar", |_| {
+        std::fs::read_to_string(root.join("a.py"))
+            .unwrap()
+            .ends_with("x = 1\n")
+    });
+}
+
+/// O Claude mexe num arquivo fechado e logo depois a pessoa renomeia.
+#[gpui::test]
+#[ignore]
+fn ide_em_python_renomeia_o_que_mudou_por_fora(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("pyproject.toml"), "").unwrap();
+    std::fs::write(root.join("a.py"), "def dobro(x):\n    return x * 2\n").unwrap();
+    let b = root.join("b.py");
+    std::fs::write(&b, "from a import dobro\nprint(dobro(1))\n").unwrap();
+    let (w, cx) = code(root, "a.py", cx);
+    let e = w.read_with(cx, |w, _| w.focused_editor().unwrap());
+    cx.update(|window, cx| e.update(cx, |e, cx| e.go_to_column(0, 5, window, cx)));
+    // primeiro ele aprende onde cada coisa está
+    cx.simulate_keystrokes("shift-f12");
+    until(cx, "usos", |cx| {
+        w.read_with(cx, |w, _| w.mode_name()) == "LISTA"
+    });
+    cx.simulate_keystrokes("escape");
+    std::fs::write(
+        &b,
+        "import os\nimport sys\n\nfrom a import dobro\nprint(dobro(1))\n",
+    )
+    .unwrap();
+    cx.simulate_keystrokes("f2");
+    until(cx, "campo", |cx| e.read_with(cx, |e, cx| e.renaming(cx)));
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("vezes2");
+    cx.simulate_keystrokes("enter");
+    until(cx, "renomear", |cx| {
+        editor_text_of(&e, cx).contains("def vezes2")
+    });
+    assert_eq!(
+        std::fs::read_to_string(&b).unwrap(),
+        "import os\nimport sys\n\nfrom a import vezes2\nprint(vezes2(1))\n"
+    );
+}
+
+/// Roda num shell de verdade, mas sem passar pelo histórico.
+#[gpui::test]
+fn roda_o_codigo(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("oi d'água.sh");
+    std::fs::write(&file, "echo $((40+2)) fim; exit 3\n").unwrap();
+    let (w, cx) = open(dir.path(), Start::File(file), cx);
+    cx.simulate_keystrokes("f5");
+    let t = w.read_with(cx, |w, _| w.focused_terminal().unwrap());
+    wait(&t, cx, "o resultado", |s| {
+        s.contains("42 fim") && s.contains("com erro (3)")
+    });
+    cx.simulate_keystrokes("enter");
+    until(cx, "voltar ao código", |cx| {
+        w.read_with(cx, |w, _| w.focused_editor().is_some())
+    });
+    assert!(!summary(&w, cx).contains("rodar"));
+}
+
 #[gpui::test]
 fn menu_iniciar(cx: &mut TestAppContext) {
     let dir = project();
@@ -675,4 +1032,65 @@ fn foto() {
     );
     shot("13-fontes", "down enter");
     shot("14-fonte-outra", "down down");
+}
+
+/// Fotos do editor com o ty ligado.
+#[test]
+#[ignore]
+fn foto_codigo() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let text = "class Conta:\n    \"\"\"Uma conta no banco.\"\"\"\n\n    def __init__(self, dono: str):\n        self.dono = dono\n        self.saldo = 0.0\n\n    def depositar(self, valor: float) -> float:\n        \"\"\"Soma o valor ao saldo.\"\"\"\n        self.saldo += valor\n        return self.saldo\n\n\nconta = Conta(\"Ana\")\nprint(conta.depositar(\"dez\"))\n";
+    std::fs::write(root.join("conta.py"), text).unwrap();
+    let system = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(system, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    cx.update(lide::lsp::enable);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    let window = cx
+        .open_window(size(px(1440.0), px(900.0)), |window, cx| {
+            let start = Start::File(root.join("conta.py"));
+            let w = cx.new(|cx| Workspace::new(root.clone(), start, window, cx));
+            cx.new(|cx| Root::new(w, window, cx))
+        })
+        .unwrap();
+    let mut shot = |name: &str, keys: &str| {
+        for key in keys.split_whitespace() {
+            let key = Keystroke::parse(key.to_string().leak()).unwrap();
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_keystroke(key, cx)
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        for _ in 0..50 {
+            cx.advance_clock(Duration::from_millis(25));
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        // duas vezes: as janelinhas se posicionam pelo desenho anterior
+        for _ in 0..2 {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(out.join(format!("{name}.png")))
+            .unwrap();
+    };
+    shot("20-abriu", "");
+    shot("21-erro", "f8");
+    shot("22-explica", "left left left left f1");
+    shot("23-renomear", "escape f2");
+    shot("24-sugestoes", "escape cmd-a right c o n t a .");
+    shot("25-assinatura", "d e p enter");
+    shot("26-rodar", "escape cmd-z cmd-z cmd-z cmd-z f5");
 }

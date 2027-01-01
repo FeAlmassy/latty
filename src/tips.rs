@@ -1,5 +1,6 @@
 //! Os principais comandos e atalhos de cada tile, para a barra e o menu de dicas.
 
+use gpui_component::input;
 use tpp_base::{Act, Tip, config};
 
 /// Comandos do terminal. Escolher um só escreve; quem aperta Enter é a pessoa.
@@ -68,7 +69,28 @@ pub fn editor() -> Vec<Tip> {
         Tip::run(
             main("Cmd Shift F", "Alt Shift F", "Ctrl Shift F"),
             "buscar no arquivo",
-            gpui_component::input::Search,
+            input::Search,
+        ),
+        Tip::run("F5", "rodar", crate::workspace::Run),
+        Tip::run("F12", "ir para a definição", input::GoToDefinition),
+        Tip::run(
+            main("Cmd B", "Alt B", "Ctrl B"),
+            "voltar",
+            crate::workspace::GoBack,
+        ),
+        Tip::run("Shift F12", "onde é usado", crate::workspace::References),
+        Tip::run("F2", "renomear", input::Rename),
+        Tip::run("F8", "próximo erro", crate::workspace::NextProblem),
+        Tip::run("F1", "explicar", input::ShowHover),
+        Tip::run(
+            main("Cmd .", "Alt .", "Ctrl ."),
+            "consertos",
+            input::ToggleCodeActions,
+        ),
+        Tip::run(
+            main("Cmd /", "Alt /", "Ctrl /"),
+            "comentar",
+            input::ToggleComments,
         ),
         Tip::show(sys("Cmd Z", "Ctrl Z"), "desfazer"),
         Tip::show(sys("Cmd C", "Ctrl C"), "copiar"),

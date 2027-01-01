@@ -34,13 +34,15 @@ enum Row {
     Prompt,
     CopySelection,
     Tips,
+    Smart,
+    Format,
     Startup,
 }
 
 use Row::*;
 
 const ACTIONS: [Row; 7] = [Terminal, Files, Text, Explorer, Git, Claude, Commands];
-const LOOK: [Row; 9] = [
+const LOOK: [Row; 11] = [
     Opacity,
     Blur,
     Corners,
@@ -49,6 +51,8 @@ const LOOK: [Row; 9] = [
     Prompt,
     CopySelection,
     Tips,
+    Smart,
+    Format,
     Startup,
 ];
 /// Posição da linha "Fonte", para voltar a ela depois de escolher uma.
@@ -72,6 +76,8 @@ impl Row {
             Prompt => "Prompt minimalista",
             CopySelection => "Copiar ao selecionar com o mouse",
             Tips => "Barra de atalhos",
+            Smart => "Sugestões e erros no código",
+            Format => "Formatar ao salvar",
             Startup => "Abrir este menu ao iniciar",
         }
     }
@@ -106,6 +112,8 @@ impl Row {
                 other => other.into(),
             },
             Tips => on(c.dicas),
+            Smart => on(c.inteligencia),
+            Format => on(c.formatar_ao_salvar),
             Startup => on(c.menu_ao_abrir),
             _ => String::new(),
         }
@@ -133,6 +141,8 @@ impl Row {
                 c.copiar_ao_selecionar = all[next % 3].into();
             }
             Tips => c.dicas = !c.dicas,
+            Smart => c.inteligencia = !c.inteligencia,
+            Format => c.formatar_ao_salvar = !c.formatar_ao_salvar,
             Startup => c.menu_ao_abrir = !c.menu_ao_abrir,
             _ => {}
         }
@@ -163,7 +173,10 @@ impl Menu {
             cx.emit(MenuEvent::Run(action));
         } else if row == Font {
             cx.emit(MenuEvent::PickFont);
-        } else if matches!(row, Blur | Prompt | CopySelection | Tips | Startup) {
+        } else if matches!(
+            row,
+            Blur | Prompt | CopySelection | Tips | Smart | Format | Startup
+        ) {
             self.change(row, true, cx);
         }
     }
