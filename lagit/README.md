@@ -4,6 +4,8 @@ O Git do [latty](https://github.com/FeAlmassy/latty), no teclado. A ideia é a d
 
 É uma parte do latty: abre com `Cmd + G` ou, num terminal, com `lagit` (pasta atual) ou `lagit <pasta>`.
 
+Na primeira vez em cada janela, o nome e as teclas principais aparecem no lugar do detalhe, até a primeira tecla.
+
 São cinco abas: `1` mudanças, `2` branches, `3` histórico, `4` guardadas, `5` o que o Claude mudou. `← →` também muda de aba.
 
 **Em todas:** `↑ ↓` escolhe, `Shift + ↑ ↓` rola o detalhe, `p` envia para o GitHub (na hora, sem

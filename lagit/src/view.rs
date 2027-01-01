@@ -7,15 +7,16 @@ use std::{path::PathBuf, time::Duration};
 
 use gpui::{
     AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, MouseButton,
-    PromptLevel, ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, div,
-    prelude::*, px, relative, uniform_list,
+    PromptLevel, ScrollHandle, ScrollStrategy, SharedString, Stateful, UniformListScrollHandle,
+    Window, div, prelude::*, px, relative, uniform_list,
 };
 
 use latty_base::{
     OpenFile, Tip,
     ask::{Answer, Ask},
-    theme,
+    config, theme,
     trash::trash,
+    welcome::{self, Banner, Row},
 };
 
 use crate::{
@@ -149,6 +150,19 @@ const TABS: [(Tab, &str); 5] = [
     (Tab::Claude, "Claude"),
 ];
 
+/// O que dá para fazer ao chegar. São as teclas de sempre do lagit.
+fn first_steps() -> Vec<Row> {
+    vec![
+        Row::new("c", "\u{f00c}", "Fazer um commit", Commit),
+        Row::new("p", "\u{f093}", "Enviar ao GitHub", Push),
+        Row::new("b", "\u{f019}", "Baixar", Pull),
+        Row::new("2", "\u{e0a0}", "Branches", Branches),
+        Row::new("3", "\u{f1da}", "Histórico", History),
+        Row::new("4", "\u{f187}", "Guardadas", Stashes),
+        Row::new("5", "\u{f06a9}", "O que o Claude mudou", Claude),
+    ]
+}
+
 /// O item escolhido, cujo detalhe aparece à direita.
 #[derive(Clone, PartialEq)]
 enum Target {
@@ -209,6 +223,8 @@ pub struct GitView {
     /// Resultado do último comando; `true` se foi erro.
     message: Option<(SharedString, bool)>,
     ask: Option<Entity<Ask>>,
+    /// Boas-vindas no lugar do detalhe, até a primeira tecla.
+    welcome: bool,
     focus: FocusHandle,
     list_scroll: UniformListScrollHandle,
     diff_scroll: UniformListScrollHandle,
@@ -257,6 +273,7 @@ impl GitView {
             busy: None,
             message: None,
             ask: None,
+            welcome: false,
             focus: cx.focus_handle(),
             list_scroll: UniformListScrollHandle::new(),
             diff_scroll: UniformListScrollHandle::new(),
@@ -467,6 +484,7 @@ impl GitView {
             return;
         }
         self.tab = tab;
+        self.welcome = false;
         self.inside = None;
         self.message = None;
         self.diff.clear();
@@ -515,6 +533,18 @@ impl GitView {
         Some((c, index, self.inside?))
     }
 
+    /// Mostra ou tira as boas-vindas.
+    pub fn set_welcome(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.welcome != on {
+            self.welcome = on;
+            cx.notify();
+        }
+    }
+
+    pub fn welcoming(&self) -> bool {
+        self.welcome
+    }
+
     pub fn on_claude(&self) -> bool {
         self.tab == Tab::Claude
     }
@@ -524,6 +554,7 @@ impl GitView {
         self.back = 0;
         self.diff_of = None;
         self.inside = None;
+        self.welcome = false;
         match self.tab {
             Tab::Claude => self.refresh(cx),
             _ => self.show_tab(Tab::Claude, cx),
@@ -1073,6 +1104,7 @@ impl GitView {
                                 MouseButton::Left,
                                 cx.listener(move |this, _, _, cx| {
                                     this.inside = None;
+                                    this.welcome = false;
                                     this.select(i, cx)
                                 }),
                             );
@@ -1089,6 +1121,32 @@ impl GitView {
         uniform_list("lista", self.len(), rows)
             .size_full()
             .track_scroll(&self.list_scroll)
+    }
+
+    fn render_welcome(&self, window: &Window) -> AnyElement {
+        let p = theme::palette();
+        let about = match self.status.changes.len() {
+            0 => "Nada mudou desde o último commit.".into(),
+            1 => "1 arquivo mudou desde o último commit.".into(),
+            n => format!("{n} arquivos mudaram desde o último commit."),
+        };
+        let banner = Banner {
+            name: "LAGIT",
+            colors: (p.peach, p.pink),
+            about: about.into(),
+            foot: match self.len() {
+                0 => "".into(),
+                _ => "↑↓ mostra o que mudou em cada arquivo".into(),
+            },
+        };
+        let rows = first_steps();
+        let click = |i: usize, window: &mut Window, cx: &mut App| {
+            if let Some(row) = first_steps().into_iter().nth(i) {
+                window.dispatch_action(row.action, cx);
+            }
+        };
+        let scroll = ScrollHandle::new();
+        welcome::card(&banner, &rows, None, &scroll, window, click).into_any_element()
     }
 
     fn render_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1352,6 +1410,13 @@ impl Render for GitView {
         };
         let body = if let Some(prob) = &self.problem {
             empty(prob.clone())
+        } else if self.len() == 0
+            && self.tab == Tab::Changes
+            && self.root.is_some()
+            && self.status.merging.is_none()
+            && config::get().menu_ao_abrir
+        {
+            self.render_welcome(window)
         } else if self.len() == 0 {
             empty(match self.tab {
                 Tab::Changes if self.status.merging.is_some() => {
@@ -1397,7 +1462,11 @@ impl Render for GitView {
                         .h_full()
                         .border_l_1()
                         .border_color(theme::c(p.surface0))
-                        .child(self.render_diff(cx)),
+                        .child(if self.welcome {
+                            self.render_welcome(window)
+                        } else {
+                            self.render_diff(cx).into_any_element()
+                        }),
                 )
                 .into_any_element()
         };
