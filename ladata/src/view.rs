@@ -1,8 +1,9 @@
-//! Tile de tabela. Só as células à vista são desenhadas, então o tamanho do arquivo não
-//! pesa na tela. Filtrar, ordenar e resumir acontecem em segundo plano.
+//! Tile de tabela. Só as células à vista são buscadas e desenhadas, então o tamanho do
+//! arquivo não pesa na tela. Tudo que toca no arquivo acontece em segundo plano.
 
 use std::{
     cell::Cell,
+    ops::Range,
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -21,7 +22,8 @@ use latty_base::{
 };
 
 use crate::{
-    query::{self, Filter, Sort, Summary},
+    db::{Control, Guard},
+    query::{self, Filter, Page, Rows, Sort, Summary},
     table::{self, Kind, Table},
     value,
 };
@@ -45,11 +47,29 @@ enum Panel {
     Record,
 }
 
+/// Uma tabela e as linhas dela que estão em uso.
+struct Shown {
+    table: Arc<Table>,
+    rows: Arc<Rows>,
+    /// O pedaço que já veio do arquivo, um pouco maior que a tela.
+    page: Page,
+}
+
 enum Data {
     Loading,
     Failed(String),
-    Ready(Arc<Table>),
+    Ready(Shown),
 }
+
+/// Um trabalho em segundo plano. Largar dele o interrompe.
+struct Job {
+    _task: Task<()>,
+    guard: Guard,
+}
+
+/// Quantas linhas e colunas buscar além das que aparecem, para andar sem esperar.
+const AHEAD: usize = 200;
+const ASIDE: usize = 6;
 
 /// Espaço dos números das linhas.
 const GUTTER: f32 = 64.0;
@@ -58,8 +78,10 @@ pub struct DataView {
     path: PathBuf,
     data: Data,
     mtime: Option<SystemTime>,
-    /// As linhas que passam no filtro, na ordem pedida.
-    rows: Arc<Vec<u32>>,
+    /// O arquivo mudou há pouco: espera parar de mudar.
+    changing: Option<SystemTime>,
+    /// A tabela mais nova, que pode ainda não estar na tela. O filtro e a ordem são dela.
+    newest: Option<Arc<Table>>,
     filter: Filter,
     sort: Option<Sort>,
     /// A célula em uso: posição em `rows` e coluna.
@@ -74,13 +96,19 @@ pub struct DataView {
     wheel: (f32, f32),
     panel: Panel,
     summary: Option<Summary>,
+    /// O filtro ou a tabela mudaram: o resumo na tela é o de antes.
+    outdated: bool,
+    /// A linha em uso, com todas as colunas.
+    record: Option<(usize, Page)>,
     /// A barra do gráfico embaixo do mouse.
     hover: Option<usize>,
     ask: Option<Entity<Ask>>,
     focus: FocusHandle,
-    loading: Task<()>,
-    searching: Task<()>,
-    summing: Task<()>,
+    loading: Option<Job>,
+    searching: Option<Job>,
+    summing: Option<Job>,
+    fetching: Option<Job>,
+    reading: Option<Job>,
 }
 
 impl EventEmitter<OpenText> for DataView {}
@@ -131,6 +159,15 @@ fn one_line(text: &str) -> SharedString {
     short.map(plain).collect::<String>().into()
 }
 
+fn widths(table: &Table) -> Vec<f32> {
+    let fit = |(c, letters): (&table::Column, &usize)| {
+        // o nome ainda divide o espaço com a seta da ordem
+        let widest = (c.name.chars().count() + 2).max(*letters);
+        widest.clamp(4, 34) as f32 * letter() + 20.0
+    };
+    table.columns.iter().zip(&table.letters).map(fit).collect()
+}
+
 impl DataView {
     pub fn open(path: PathBuf, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
@@ -138,7 +175,8 @@ impl DataView {
                 path,
                 data: Data::Loading,
                 mtime: None,
-                rows: Arc::default(),
+                changing: None,
+                newest: None,
                 filter: Filter::default(),
                 sort: None,
                 row: 0,
@@ -150,24 +188,23 @@ impl DataView {
                 wheel: (0.0, 0.0),
                 panel: Panel::None,
                 summary: None,
+                outdated: false,
+                record: None,
                 hover: None,
                 ask: None,
                 focus: cx.focus_handle(),
-                loading: Task::ready(()),
-                searching: Task::ready(()),
-                summing: Task::ready(()),
+                loading: None,
+                searching: None,
+                summing: None,
+                fetching: None,
+                reading: None,
             };
             this.load(0, cx);
             // o arquivo pode ser refeito por um notebook, ou pelo Claude
             cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(Duration::from_secs(1)).await;
-                    let look = this.update(cx, |this: &mut Self, cx| {
-                        let now = mtime(&this.path);
-                        if now.is_some() && now != this.mtime {
-                            this.load(this.table().map_or(0, |t| t.sheet), cx);
-                        }
-                    });
+                    let look = this.update(cx, |this: &mut Self, cx| this.look(cx));
                     if look.is_err() {
                         break;
                     }
@@ -187,9 +224,25 @@ impl DataView {
         name.to_string_lossy().into_owned()
     }
 
+    fn shown(&self) -> Option<&Shown> {
+        match &self.data {
+            Data::Ready(shown) => Some(shown),
+            _ => None,
+        }
+    }
+
+    fn table(&self) -> Option<&Arc<Table>> {
+        self.shown().map(|s| &s.table)
+    }
+
+    /// Quantas linhas passam no filtro.
+    fn len(&self) -> usize {
+        self.shown().map_or(0, |s| s.rows.len)
+    }
+
     /// "linha 3 de 2.000", para a barra de baixo.
     pub fn place(&self) -> String {
-        match self.rows.len() {
+        match self.len() {
             0 => String::new(),
             n => format!(
                 "linha {} de {}",
@@ -201,8 +254,7 @@ impl DataView {
 
     /// O texto da célula em uso.
     pub fn cell(&self) -> Option<&str> {
-        let row = *self.rows.get(self.row)? as usize;
-        Some(self.table()?.columns.get(self.column)?.text(row))
+        Some(&self.shown()?.page.cell(self.row, self.column)?.text)
     }
 
     pub fn tips(&self) -> Vec<Tip> {
@@ -216,35 +268,95 @@ impl DataView {
         tips().into_iter().filter(fits).collect()
     }
 
-    fn table(&self) -> Option<&Arc<Table>> {
-        match &self.data {
-            Data::Ready(table) => Some(table),
-            _ => None,
+    /// O arquivo mudou? Um grande só é lido de novo quando param de escrever nele.
+    fn look(&mut self, cx: &mut Context<Self>) {
+        let now = mtime(&self.path);
+        if now.is_none() || now == self.mtime {
+            return;
         }
+        let size = std::fs::metadata(&self.path).map_or(0, |m| m.len());
+        if size >= table::BIG && self.changing != now {
+            self.changing = now;
+            return;
+        }
+        self.load(self.newest.as_ref().map_or(0, |t| t.sheet), cx);
+    }
+
+    /// Faz `work` fora da tela e entrega o resultado a `done`.
+    fn job<T: Send + 'static>(
+        cx: &mut Context<Self>,
+        work: impl FnOnce(&Control) -> T + Send + 'static,
+        done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+    ) -> Option<Job> {
+        let control = Control::default();
+        let guard = Guard(control.clone());
+        let work = cx.background_spawn(async move { work(&control) });
+        let task = cx.spawn(async move |this, cx| {
+            let found = work.await;
+            this.update(cx, |this, cx| {
+                done(this, found, cx);
+                cx.notify();
+            })
+            .ok();
+        });
+        Some(Job { _task: task, guard })
     }
 
     fn load(&mut self, sheet: usize, cx: &mut Context<Self>) {
         self.mtime = mtime(&self.path);
         let path = self.path.clone();
-        let read = cx.background_spawn(async move { table::load(&path, sheet) });
-        self.loading = cx.spawn(async move |this, cx| {
-            let read = read.await;
-            this.update(cx, |this, cx| {
+        if self.newest.is_some() {
+            return self.load_all(sheet, cx);
+        }
+        // primeiro o começo, se o arquivo for demorar
+        self.loading = Self::job(
+            cx,
+            move |control| table::preview(&path, control),
+            move |this, start, cx| {
+                if let Some(table) = start {
+                    this.show(table, cx);
+                }
+                this.load_all(sheet, cx);
+            },
+        );
+    }
+
+    fn load_all(&mut self, sheet: usize, cx: &mut Context<Self>) {
+        let path = self.path.clone();
+        self.loading = Self::job(
+            cx,
+            move |control| table::load(&path, sheet, control),
+            |this, read, cx| {
+                this.loading = None;
                 match read {
                     Ok(table) => this.show(table, cx),
                     // pego no meio de uma gravação: fica a de antes até a próxima olhada
-                    Err(_) if this.table().is_some() => {}
+                    Err(_) if this.newest.as_ref().is_some_and(|t| !t.partial) => {}
                     Err(e) => this.data = Data::Failed(e),
                 }
-                cx.notify();
-            })
-            .ok();
-        });
+            },
+        );
+        // o andamento, enquanto converte
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
+                let busy = this.update(cx, |this, cx| {
+                    cx.notify();
+                    this.loading.is_some()
+                });
+                if !busy.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
-    /// Troca a tabela, mantendo o filtro e a ordem se as colunas ainda existirem.
+    /// Recebe uma tabela nova, mantendo o filtro e a ordem se as colunas ainda existirem.
     fn show(&mut self, table: Table, cx: &mut Context<Self>) {
-        let old = self.table().cloned();
+        let old = self.newest.take();
         let same_sheet = old.as_ref().is_some_and(|t| t.sheet == table.sheet);
         let filter = old
             .as_ref()
@@ -256,71 +368,168 @@ impl DataView {
             let column = table.columns.iter().position(|c| c.name == *name)?;
             Some(Sort { column, ..sort })
         });
-        if !same_sheet {
-            (self.row, self.column, self.top, self.left) = (0, 0, 0, 0);
-        }
-        let fit = |c: &table::Column| {
-            let cells = (0..table.rows.min(300)).map(|r| c.text(r).chars().take(40).count());
-            // o nome ainda divide o espaço com a seta da ordem
-            let widest = cells.chain([c.name.chars().count() + 2]).max();
-            widest.unwrap_or(0).clamp(4, 34) as f32 * letter() + 20.0
-        };
-        self.widths = table.columns.iter().map(fit).collect();
-        self.column = self.column.min(table.columns.len().saturating_sub(1));
-        // a lista de linhas é da tabela de antes: até a busca terminar, só valem as que
-        // ainda existem (o arquivo pode ter encolhido)
-        let still = self.rows.iter().copied();
-        let still = still.filter(|r| same_sheet && (*r as usize) < table.rows);
-        self.rows = Arc::new(still.collect());
-        self.summary = None;
-        self.data = Data::Ready(Arc::new(table));
-        self.search(false, cx);
+        self.newest = Some(Arc::new(table));
+        self.search(!same_sheet, cx);
     }
 
     /// Refaz a lista de linhas. `from_top`: volta ao começo dela.
     fn search(&mut self, from_top: bool, cx: &mut Context<Self>) {
-        let Some(table) = self.table().cloned() else {
+        let Some(table) = self.newest.clone() else {
             return;
         };
+        // numa tabela grande, as primeiras em ordem aparecem antes da ordem completa
+        let quick = self.sort.is_some() && table.rows > query::MANY;
+        self.outdated = true;
+        self.look_up(table, quick, from_top, cx);
+    }
+
+    fn look_up(&mut self, table: Arc<Table>, quick: bool, from_top: bool, cx: &mut Context<Self>) {
         let (filter, sort) = (self.filter.clone(), self.sort);
-        let found = cx.background_spawn(async move { query::rows(&table, &filter, sort) });
-        self.searching = cx.spawn(async move |this, cx| {
-            let rows = found.await;
-            this.update(cx, |this, cx| {
-                this.rows = Arc::new(rows);
+        let top = if from_top { 0 } else { self.top };
+        let (fits, columns) = (self.fits(), self.wanted_columns());
+        self.searching = Self::job(
+            cx,
+            move |control| {
+                let rows = query::find(&table, &filter, sort, quick, control)?;
+                let top = top.min(rows.len.saturating_sub(fits));
+                let wanted = top.saturating_sub(AHEAD)..top + fits + AHEAD;
+                let page = query::page(&rows, wanted, columns, control)?;
+                Ok::<_, String>(Shown {
+                    table,
+                    rows: Arc::new(rows),
+                    page,
+                })
+            },
+            move |this, found, cx| {
+                this.searching = None;
+                let found = match found {
+                    Ok(found) => found,
+                    Err(e) if this.shown().is_none() => {
+                        this.data = Data::Failed(e);
+                        return;
+                    }
+                    Err(_) => return,
+                };
+                let table = found.table.clone();
+                if !this.table().is_some_and(|t| Arc::ptr_eq(t, &table)) {
+                    this.widths = widths(&table);
+                    if from_top {
+                        (this.column, this.left) = (0, 0);
+                    }
+                }
+                this.fetching = None;
+                this.record = None;
+                this.data = Data::Ready(found);
                 if from_top {
                     (this.row, this.top) = (0, 0);
                 }
                 this.go(this.row, this.column, cx);
-                this.summary = None;
-                this.sum(cx);
-            })
-            .ok();
-        });
+                if quick {
+                    this.look_up(table, false, false, cx);
+                }
+            },
+        );
     }
 
     /// Resume a coluna em uso, se o gráfico estiver aberto.
     fn sum(&mut self, cx: &mut Context<Self>) {
-        let Some(table) = self.table().cloned().filter(|_| self.panel == Panel::Chart) else {
+        let Some(shown) = self.shown().filter(|_| self.panel == Panel::Chart) else {
             return;
         };
-        let column = self.column;
-        if column >= table.columns.len()
-            || self.summary.as_ref().is_some_and(|s| s.column == column)
-        {
+        let (table, column) = (shown.table.clone(), self.column);
+        let fresh = !self.outdated && self.summary.as_ref().is_some_and(|s| s.column == column);
+        if column >= table.columns.len() || fresh {
             return;
         }
-        let rows = self.rows.clone();
-        let sum = cx.background_spawn(async move { query::summary(&table, &rows, column) });
-        self.summing = cx.spawn(async move |this, cx| {
-            let sum = sum.await;
-            this.update(cx, |this, cx| {
+        self.outdated = false;
+        let filter = self.filter.clone();
+        self.summing = Self::job(
+            cx,
+            {
+                let (table, filter) = (table.clone(), filter.clone());
+                move |control| query::summary(&table, &filter, column, control)
+            },
+            move |this, sum, cx| {
+                let Ok(sum) = sum else {
+                    return;
+                };
                 this.summary = Some(sum);
                 this.hover = None;
-                cx.notify();
-            })
-            .ok();
-        });
+                // a mediana demora mais: entra quando ficar pronta
+                this.summing = Self::job(
+                    cx,
+                    move |control| query::median(&table, &filter, column, control),
+                    |this, median, _| {
+                        if let (Ok(Some(median)), Some(s)) = (median, &mut this.summary) {
+                            s.facts.push(median);
+                        }
+                    },
+                );
+            },
+        );
+    }
+
+    /// As colunas a buscar: as que aparecem e mais algumas.
+    fn wanted_columns(&self) -> Range<usize> {
+        let seen = self.columns();
+        let last = seen.last().map_or(self.left + 20, |c| c.0 + 1);
+        self.left.saturating_sub(ASIDE)..last + ASIDE
+    }
+
+    /// Busca as linhas à vista, se ainda não vieram ou se estão quase acabando.
+    fn fetch(&mut self, cx: &mut Context<Self>) {
+        let Some(shown) = self.shown() else {
+            return;
+        };
+        let (have, len) = (&shown.page, shown.rows.len);
+        let (top, end) = (self.top, (self.top + self.fits() + 1).min(len));
+        let near = AHEAD / 3;
+        let rows =
+            have.rows.start <= top.saturating_sub(near) && (end + near).min(len) <= have.rows.end;
+        let (left, right) = match self.columns().as_slice() {
+            [first, .., last] => (first.0, last.0 + 1),
+            [only] => (only.0, only.0 + 1),
+            [] => return,
+        };
+        let columns = have.columns.start <= left && right <= have.columns.end;
+        // uma busca por vez; quando ela chega, confere de novo
+        if (rows && columns) || self.fetching.is_some() || shown.rows.partial() {
+            return;
+        }
+        let (rows, columns) = (shown.rows.clone(), self.wanted_columns());
+        let wanted = top.saturating_sub(AHEAD)..end + AHEAD;
+        self.fetching = Self::job(
+            cx,
+            move |control| query::page(&rows, wanted, columns, control),
+            |this, page, cx| {
+                this.fetching = None;
+                if let (Ok(page), Data::Ready(shown)) = (page, &mut this.data) {
+                    shown.page = page;
+                    this.fetch(cx);
+                }
+            },
+        );
+    }
+
+    /// Busca a linha em uso com todas as colunas, se ela estiver aberta embaixo.
+    fn read(&mut self, cx: &mut Context<Self>) {
+        let row = self.row;
+        let Some(shown) = self.shown().filter(|_| self.panel == Panel::Record) else {
+            return;
+        };
+        if self.record.as_ref().is_some_and(|r| r.0 == row) {
+            return;
+        }
+        let (rows, all) = (shown.rows.clone(), 0..shown.table.columns.len());
+        self.reading = Self::job(
+            cx,
+            move |control| query::page(&rows, row..row + 1, all, control),
+            move |this, page, _| {
+                if let Ok(page) = page {
+                    this.record = Some((row, page));
+                }
+            },
+        );
     }
 
     /// Quantas linhas inteiras cabem.
@@ -330,14 +539,14 @@ impl DataView {
 
     /// Vai para uma célula e a deixa à vista.
     fn go(&mut self, row: usize, column: usize, cx: &mut Context<Self>) {
-        self.row = row.min(self.rows.len().saturating_sub(1));
+        self.row = row.min(self.len().saturating_sub(1));
         self.column = column.min(self.widths.len().saturating_sub(1));
         let fits = self.fits();
         self.top = self
             .top
             .min(self.row)
             .max((self.row + 1).saturating_sub(fits))
-            .min(self.rows.len().saturating_sub(fits));
+            .min(self.len().saturating_sub(fits));
         self.left = self.left.min(self.column);
         let room = self.area.get().0 - GUTTER;
         while self.left < self.column
@@ -345,6 +554,8 @@ impl DataView {
         {
             self.left += 1;
         }
+        self.fetch(cx);
+        self.read(cx);
         self.sum(cx);
         cx.notify();
     }
@@ -366,12 +577,13 @@ impl DataView {
         };
         let down = whole(&mut self.wheel.1, row_height());
         let right = whole(&mut self.wheel.0, 90.0);
-        let last = self.rows.len().saturating_sub(self.fits());
+        let last = self.len().saturating_sub(self.fits());
         let top = self.top.saturating_add_signed(down).min(last);
         let left = self.left.saturating_add_signed(right);
         let left = left.min(self.widths.len().saturating_sub(1));
         if (top, left) != (self.top, self.left) {
             (self.top, self.left) = (top, left);
+            self.fetch(cx);
             cx.notify();
         }
     }
@@ -383,13 +595,13 @@ impl DataView {
     }
 
     fn ask_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(table) = self.table().cloned() else {
+        let Some(table) = self.newest.clone() else {
             return;
         };
         let label = "Filtrar: um texto, ou coluna e valor (cidade = Recife e valor > 100)";
         let ask = Ask::open(label, &self.filter.show(&table), window, cx);
         cx.subscribe_in(&ask, window, |this, ask, e: &Answer, window, cx| {
-            if let (Answer::Done(text), Some(table)) = (e, this.table()) {
+            if let (Answer::Done(text), Some(table)) = (e, &this.newest) {
                 match Filter::read(text, table) {
                     Ok(filter) => this.set_filter(filter, cx),
                     Err(e) => return ask.update(cx, |a, cx| a.fail(e, cx)),
@@ -405,8 +617,15 @@ impl DataView {
     }
 
     fn same(&mut self, cx: &mut Context<Self>) {
-        if let (Some(table), Some(row)) = (self.table(), self.rows.get(self.row)) {
-            let same = Filter::same(table, self.column, *row as usize);
+        // com uma tabela nova a caminho, a coluna pode ter mudado de lugar
+        let current = |s: &&Shown| {
+            self.newest
+                .as_ref()
+                .is_some_and(|t| Arc::ptr_eq(t, &s.table))
+        };
+        let cell = self.shown().filter(current);
+        if let Some(cell) = cell.and_then(|s| s.page.cell(self.row, self.column)) {
+            let same = Filter::same(self.column, cell);
             self.set_filter(self.filter.clone().and(same), cx);
         }
     }
@@ -440,12 +659,13 @@ impl DataView {
         } else {
             panel
         };
+        self.read(cx);
         self.sum(cx);
         cx.notify();
     }
 
     fn next_sheet(&mut self, cx: &mut Context<Self>) {
-        if let Some(table) = self.table().filter(|t| t.sheets.len() > 1) {
+        if let Some(table) = self.newest.clone().filter(|t| t.sheets.len() > 1) {
             let next = (table.sheet + 1) % table.sheets.len();
             self.load(next, cx);
         }
@@ -455,10 +675,16 @@ impl DataView {
         let p = theme::palette();
         let part = |text: String, color| div().flex_none().text_color(theme::c(color)).child(text);
         let all = value::show(table.rows as f64);
-        let count = if self.filter.is_empty() {
+        let loading = self.loading.as_ref().map(|l| match l.guard.0.percent() {
+            Some(n) => format!("carregando o resto: {n}%"),
+            None => "carregando o resto\u{2026}".into(),
+        });
+        let count = if let Some(loading) = loading.filter(|_| table.partial) {
+            format!("só o começo por enquanto, {loading}")
+        } else if self.filter.is_empty() {
             format!("{all} linhas")
         } else {
-            format!("{} de {all} linhas", value::show(self.rows.len() as f64))
+            format!("{} de {all} linhas", value::show(self.len() as f64))
         };
         let sheet = table
             .sheets
@@ -477,9 +703,8 @@ impl DataView {
                 part(at, p.mauve)
             }))
             .child(part(count, p.subtext))
-            .when(table.partial, |d| {
-                let text = "só o começo: o arquivo é grande demais";
-                d.child(part(text.into(), p.peach))
+            .when(self.searching.is_some(), |d| {
+                d.child(part("procurando\u{2026}".into(), p.overlay0))
             })
             .when(!self.filter.is_empty(), |d| {
                 d.child(
@@ -487,7 +712,11 @@ impl DataView {
                         .min_w_0()
                         .truncate()
                         .text_color(theme::c(p.yellow))
-                        .child(self.filter.show(table)),
+                        .child(
+                            self.newest
+                                .as_ref()
+                                .map_or(String::new(), |t| self.filter.show(t)),
+                        ),
                 )
             })
     }
@@ -506,8 +735,9 @@ impl DataView {
         columns
     }
 
-    fn render_grid(&self, table: &Table, cx: &mut Context<Self>) -> AnyElement {
+    fn render_grid(&self, shown: &Shown, cx: &mut Context<Self>) -> AnyElement {
         let p = theme::palette();
+        let table = &shown.table;
         let h = px(row_height());
         let columns = self.columns();
         let cell = |w: f32, kind: Kind| {
@@ -553,19 +783,28 @@ impl DataView {
             .child(gutter())
             .children(head);
         // uma a mais, para a última aparecer pela metade
-        let shown = self.top..(self.top + self.fits() + 1).min(self.rows.len());
-        let body = shown.map(|at| {
-            let row = self.rows[at] as usize;
+        let seen = self.top..(self.top + self.fits() + 1).min(self.len());
+        let body = seen.map(|at| {
             let here = at == self.row;
             let cells = columns.iter().map(|(i, w)| {
                 let (i, c) = (*i, &table.columns[*i]);
-                let color = if c.empty(row) { p.overlay0 } else { p.text };
+                // ainda não veio: fica em branco por um instante
+                let it = shown.page.cell(at, i);
+                let color = match it {
+                    Some(it) if !it.empty => p.text,
+                    _ => p.overlay0,
+                };
                 cell(*w, c.kind)
                     .text_color(theme::c(color))
                     .when(here && i == self.column, |d| {
                         d.rounded(theme::small_radius()).bg(theme::c(p.surface2))
                     })
-                    .child(div().min_w_0().truncate().child(one_line(c.text(row))))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .children(it.map(|it| one_line(&it.text))),
+                    )
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| this.go(at, i, cx)),
@@ -576,7 +815,7 @@ impl DataView {
                 .flex_none()
                 .h(h)
                 .when(here, |d| d.bg(theme::c(p.surface0)))
-                .child(gutter().child(value::show(row as f64 + 1.0)))
+                .child(gutter().children(shown.page.line(at).map(|n| value::show(n as f64 + 1.0))))
                 .children(cells)
         });
         // mede a grade; se mudou de tamanho, desenha de novo com o número certo de linhas
@@ -616,7 +855,7 @@ impl DataView {
 
     /// Onde a parte à vista fica no todo.
     fn render_thumb(&self) -> Option<Div> {
-        let (all, fits) = (self.rows.len(), self.fits());
+        let (all, fits) = (self.len(), self.fits());
         if all <= fits {
             return None;
         }
@@ -808,11 +1047,12 @@ impl DataView {
     /// A linha em uso, com uma coluna por linha.
     fn render_record(&self, table: &Table) -> AnyElement {
         let p = theme::palette();
-        let Some(row) = self.rows.get(self.row).map(|r| *r as usize) else {
+        let Some((row, page)) = &self.record else {
             return div().into_any_element();
         };
         let items = table.columns.iter().enumerate().map(|(i, c)| {
-            let text: String = c.text(row).chars().take(5000).collect();
+            let text = page.cell(*row, i).map_or("", |c| &c.text);
+            let text: String = text.chars().take(5000).collect();
             div()
                 .flex()
                 .gap_3()
@@ -855,11 +1095,11 @@ impl Render for DataView {
         let body = match &self.data {
             Data::Loading => self.render_message("Abrindo\u{2026}".into()),
             Data::Failed(e) => self.render_message(format!("Não consegui ler: {e}")),
-            Data::Ready(t) if t.columns.is_empty() => {
+            Data::Ready(s) if s.table.columns.is_empty() => {
                 self.render_message("A tabela está vazia.".into())
             }
-            Data::Ready(table) => {
-                let table = table.clone();
+            Data::Ready(shown) => {
+                let table = shown.table.clone();
                 let panel = match self.panel {
                     Panel::None => None,
                     Panel::Chart => Some(self.render_chart(&table, cx)),
@@ -870,7 +1110,7 @@ impl Render for DataView {
                     .flex()
                     .flex_col()
                     .child(self.render_head(&table))
-                    .child(self.render_grid(&table, cx))
+                    .child(self.render_grid(shown, cx))
                     .children(panel.map(|panel| {
                         div()
                             .flex_none()

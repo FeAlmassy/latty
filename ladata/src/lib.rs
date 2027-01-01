@@ -1,9 +1,11 @@
-//! ladata: as tabelas do latty. `table` lê os arquivos, `query` filtra, ordena e resume,
-//! `value` entende números e datas, e `view` é a tela.
+//! ladata: as tabelas do latty. `table` abre os arquivos, `query` filtra, ordena e resume,
+//! `db` é a ligação com o motor, `value` e `formula` entendem números e datas, e `view` é a tela.
 
-pub mod query;
-pub mod table;
-pub mod value;
+mod db;
+mod formula;
+mod query;
+mod table;
+mod value;
 pub mod view;
 
 pub use table::{is, is_text};

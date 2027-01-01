@@ -142,6 +142,7 @@ fn civil(days: i64) -> (i64, i64, i64) {
 }
 
 /// "2026-12-31", e a hora se houver.
+#[cfg(test)]
 pub fn iso(seconds: f64) -> String {
     let all = seconds.floor() as i64;
     let (y, m, d) = civil(all.div_euclid(86400));

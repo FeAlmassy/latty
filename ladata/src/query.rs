@@ -1,8 +1,17 @@
 //! Filtrar, ordenar e resumir, sem tela.
 
-use std::{cmp::Ordering, collections::HashMap};
+use std::{
+    collections::HashMap,
+    ops::Range,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 use crate::{
+    db::{Control, Link, quote},
+    formula,
     table::{Column, Kind, Table},
     value::{self, fold},
 };
@@ -122,14 +131,12 @@ impl Filter {
     }
 
     /// Só as linhas com o mesmo valor desta célula.
-    pub fn same(table: &Table, column: usize, row: usize) -> Self {
-        let c = &table.columns[column];
-        let empty = c.empty(row);
+    pub fn same(column: usize, cell: &Cell) -> Self {
         Self(vec![Test::Column {
             column,
             op: Op::Is,
-            text: Word::new(if empty { "" } else { c.text(row).trim() }),
-            value: c.value(row),
+            text: Word::new(if cell.empty { "" } else { cell.text.trim() }),
+            value: cell.value,
         }])
     }
 
@@ -163,52 +170,75 @@ impl Filter {
         parts.collect::<Vec<_>>().join(" e ").trim().into()
     }
 
-    fn passes(&self, table: &Table, row: usize) -> bool {
-        self.0.iter().all(|test| match test {
-            Test::Anywhere(text) => table.columns.iter().any(|c| has(c.text(row), &text.plain)),
+    /// A condição para o motor.
+    fn sql(&self, table: &Table) -> String {
+        if self.0.is_empty() {
+            return "true".into();
+        }
+        let tests = self.0.iter().map(|test| match test {
+            Test::Anywhere(text) => {
+                let any = table.columns.iter().map(|c| has(c, text));
+                format!("({})", any.collect::<Vec<_>>().join(" OR "))
+            }
             Test::Column {
                 column,
                 op,
                 text,
                 value,
-            } => {
-                let c = &table.columns[*column];
-                if *op == Op::Has {
-                    return has(c.text(row), &text.plain);
-                }
-                // "coluna =" acha as vazias, e "coluna !=" as preenchidas
-                if text.plain.is_empty() {
-                    return c.empty(row) == (*op == Op::Is);
-                }
-                if c.empty(row) {
-                    return *op == Op::Not;
-                }
-                let order = match (c.value(row), value) {
-                    (Some(a), Some(b)) => a.total_cmp(b),
-                    _ => fold(c.text(row).trim()).cmp(&text.plain),
-                };
-                match op {
-                    Op::Is => order == Ordering::Equal,
-                    Op::Not => order != Ordering::Equal,
-                    Op::More => order == Ordering::Greater,
-                    Op::Less => order == Ordering::Less,
-                    Op::MoreOrIs => order != Ordering::Less,
-                    Op::LessOrIs => order != Ordering::Greater,
-                    Op::Has => unreachable!("já visto acima"),
-                }
-            }
-        })
+            } => one(&table.columns[*column], *op, text, *value),
+        });
+        tests.collect::<Vec<_>>().join(" AND ")
     }
 }
 
-fn has(text: &str, folded: &str) -> bool {
-    if text.is_ascii() && folded.is_ascii() {
-        // o caso comum, sem criar um texto por célula
-        let (t, f) = (text.as_bytes(), folded.as_bytes());
-        return f.is_empty() || t.windows(f.len()).any(|w| w.eq_ignore_ascii_case(f));
-    }
-    fold(text).contains(folded)
+fn has(c: &Column, text: &Word) -> String {
+    format!(
+        "contains({}, {})",
+        formula::fold(&c.text),
+        formula::fold(&quote(&text.plain))
+    )
 }
+
+fn one(c: &Column, op: Op, text: &Word, value: Option<f64>) -> String {
+    let empty = c.empty();
+    let sign = match op {
+        Op::Has => return has(c, text),
+        // "coluna =" acha as vazias, e "coluna !=" as preenchidas
+        Op::Is if text.plain.is_empty() => return empty,
+        _ if text.plain.is_empty() => return format!("(NOT {empty})"),
+        Op::Is => "=",
+        Op::Not => "<>",
+        Op::More => ">",
+        Op::Less => "<",
+        Op::MoreOrIs => ">=",
+        Op::LessOrIs => "<=",
+    };
+    let compared = match value {
+        Some(v) => {
+            let code = text.shown.trim();
+            let digits = code.strip_prefix('-').unwrap_or(code);
+            // códigos compridos: o número não guarda todos os algarismos
+            let long = v.abs() >= EXACT && digits.bytes().all(|b| b.is_ascii_digit());
+            match op {
+                Op::Is | Op::Not if long => format!("trim({}) {sign} {}", c.text, quote(code)),
+                _ if v.fract() == 0.0 && v.abs() < EXACT => format!("{} {sign} {v:.0}", c.value),
+                _ => format!("{} {sign} {v:e}::{}", c.value, c.unit),
+            }
+        }
+        None => format!(
+            "{} {sign} {}",
+            formula::fold(&format!("trim({})", c.text)),
+            formula::fold(&quote(text.shown.trim()))
+        ),
+    };
+    match op {
+        Op::Not => format!("({empty} OR {compared})"),
+        _ => format!("(NOT {empty} AND {compared})"),
+    }
+}
+
+/// Até aqui um número guarda todos os algarismos.
+const EXACT: f64 = 9_007_199_254_740_992.0;
 
 /// "idade >= 30" em coluna, comparação e valor.
 fn split(text: &str) -> Option<(&str, Op, &str)> {
@@ -225,34 +255,194 @@ pub struct Sort {
     pub down: bool,
 }
 
-/// As linhas que passam, na ordem pedida. Vazias ficam sempre no fim.
-pub fn rows(table: &Table, filter: &Filter, sort: Option<Sort>) -> Vec<u32> {
-    let mut rows: Vec<u32> = (0..table.rows as u32)
-        .filter(|r| filter.passes(table, *r as usize))
-        .collect();
-    let Some(Sort { column, down }) = sort else {
-        return rows;
-    };
-    let c = &table.columns[column];
-    let (mut full, empty): (Vec<u32>, Vec<u32>) =
-        rows.drain(..).partition(|r| !c.empty(*r as usize));
-    let turn = |o: Ordering| if down { o.reverse() } else { o };
-    match c.kind {
-        Kind::Text => {
-            let mut keys: Vec<(String, u32)> = full
-                .iter()
-                .map(|r| (fold(c.text(*r as usize)), *r))
-                .collect();
-            keys.sort_by(|a, b| turn(a.0.cmp(&b.0)));
-            full = keys.into_iter().map(|k| k.1).collect();
+/// As linhas que passam, na ordem pedida. A lista fica no motor: aqui só se sabe onde.
+pub struct Rows {
+    pub len: usize,
+    list: List,
+    table: Arc<Table>,
+}
+
+enum List {
+    /// Todas, como no arquivo.
+    All,
+    /// Só as primeiras, enquanto a ordem completa não sai.
+    First(Vec<i64>),
+    Table(String),
+}
+
+impl Drop for Rows {
+    fn drop(&mut self) {
+        if let List::Table(name) = &self.list
+            && let Ok(link) = self.table.db.link(&Control::default())
+        {
+            link.run(&format!("DROP TABLE IF EXISTS {name}")).ok();
         }
-        _ => full.sort_by(|a, b| {
-            let v = |r: &u32| c.value(*r as usize).unwrap_or(f64::NAN);
-            turn(v(a).total_cmp(&v(b)))
-        }),
     }
-    full.extend(empty);
-    full
+}
+
+impl Rows {
+    pub fn partial(&self) -> bool {
+        matches!(self.list, List::First(_))
+    }
+}
+
+/// Quantas linhas a primeira resposta traz.
+const FIRST: usize = 400;
+/// Abaixo disto a ordem completa sai na hora.
+pub const MANY: usize = 300_000;
+
+/// `quick`: só as primeiras, que saem bem antes da ordem completa.
+pub fn find(
+    table: &Arc<Table>,
+    filter: &Filter,
+    sort: Option<Sort>,
+    quick: bool,
+    control: &Control,
+) -> Result<Rows, String> {
+    let done = |len: usize, list| Rows {
+        len,
+        list,
+        table: table.clone(),
+    };
+    if filter.is_empty() && sort.is_none() {
+        return Ok(done(table.rows, List::All));
+    }
+    let link = table.db.link(control)?;
+    let (from, id, test) = (&table.from, table.id, filter.sql(table));
+    let order = sort.map_or(String::new(), |Sort { column, down }| {
+        let c = &table.columns[column];
+        let key = match c.kind {
+            Kind::Text => format!(
+                "nullif({}, '')",
+                formula::fold(&format!("trim({})", c.text))
+            ),
+            _ => c.value.clone(),
+        };
+        let way = if down { "DESC" } else { "ASC" };
+        // as vazias ficam sempre no fim
+        format!("ORDER BY {key} {way} NULLS LAST, {id}")
+    });
+    if quick {
+        let len = if filter.is_empty() {
+            table.rows
+        } else {
+            let sql = format!("SELECT count(*) FROM {from} WHERE {test}");
+            link.one(&sql, |r| r.get::<_, i64>(0))? as usize
+        };
+        let sql = format!("SELECT {id}::BIGINT FROM {from} WHERE {test} {order} LIMIT {FIRST}");
+        return Ok(done(len, List::First(link.all(&sql, [], |r| r.get(0))?)));
+    }
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let name = format!("memory.main.lista{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let size = if table.rows < u32::MAX as usize {
+        "UINTEGER"
+    } else {
+        "BIGINT"
+    };
+    link.run(&format!(
+        "CREATE TABLE {name} AS SELECT {id}::{size} AS r FROM {from} WHERE {test} {order}"
+    ))?;
+    let mut rows = done(0, List::Table(name.clone()));
+    let sql = format!("SELECT count(*) FROM {name}");
+    rows.len = link.one(&sql, |r| r.get::<_, i64>(0))? as usize;
+    Ok(rows)
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Cell {
+    pub text: String,
+    pub value: Option<f64>,
+    pub empty: bool,
+}
+
+/// Um pedaço da tabela, pronto para a tela.
+#[derive(Default)]
+pub struct Page {
+    pub rows: Range<usize>,
+    pub columns: Range<usize>,
+    /// A linha no arquivo, a partir de 0, e as células.
+    lines: Vec<(i64, Vec<Cell>)>,
+}
+
+impl Page {
+    pub fn line(&self, at: usize) -> Option<i64> {
+        Some(self.lines.get(at.checked_sub(self.rows.start)?)?.0)
+    }
+
+    pub fn cell(&self, at: usize, column: usize) -> Option<&Cell> {
+        let (_, cells) = self.lines.get(at.checked_sub(self.rows.start)?)?;
+        cells.get(column.checked_sub(self.columns.start)?)
+    }
+}
+
+pub fn page(
+    rows: &Rows,
+    wanted: Range<usize>,
+    columns: Range<usize>,
+    control: &Control,
+) -> Result<Page, String> {
+    let table = &rows.table;
+    let wanted = wanted.start.min(rows.len)..wanted.end.min(rows.len);
+    let columns = columns.start.min(table.columns.len())..columns.end.min(table.columns.len());
+    let (from, id) = (&table.from, table.id);
+    let link = table.db.link(control)?;
+    let ids: Vec<i64> = match &rows.list {
+        List::All => (wanted.start as i64..wanted.end as i64).collect(),
+        List::First(ids) => ids[wanted.start.min(ids.len())..wanted.end.min(ids.len())].to_vec(),
+        List::Table(name) => link.all(
+            &format!(
+                "SELECT r::BIGINT FROM {name} WHERE rowid >= {} AND rowid < {} ORDER BY rowid",
+                wanted.start, wanted.end
+            ),
+            [],
+            |r| r.get(0),
+        )?,
+    };
+    let mut page = Page {
+        rows: wanted.start..wanted.start + ids.len(),
+        columns: columns.clone(),
+        lines: Vec::new(),
+    };
+    let (Some(min), Some(max)) = (ids.iter().min(), ids.iter().max()) else {
+        return Ok(page);
+    };
+    let chosen = &table.columns[columns];
+    let cells = chosen
+        .iter()
+        .map(|c| format!(", {}, ({})::DOUBLE", c.text, c.value));
+    // as linhas espalhadas são pedidas uma a uma; os limites já descartam o resto do arquivo
+    let listed = match max - min + 1 == ids.len() as i64 {
+        true => String::new(),
+        false => {
+            let ids: Vec<_> = ids.iter().map(i64::to_string).collect();
+            format!(" AND {id} IN ({})", ids.join(", "))
+        }
+    };
+    let sql = format!(
+        "SELECT {id}::BIGINT{} FROM {from} WHERE {id} BETWEEN {min} AND {max}{listed}",
+        cells.collect::<String>()
+    );
+    let found = link.all(&sql, [], |r| {
+        let cells = chosen.iter().enumerate().map(|(i, c)| {
+            let text: String = r.get(1 + i * 2)?;
+            let value: Option<f64> = r.get(2 + i * 2)?;
+            let empty = match c.kind {
+                Kind::Text => text.trim().is_empty(),
+                _ => value.is_none(),
+            };
+            Ok(Cell { text, value, empty })
+        });
+        Ok((
+            r.get::<_, i64>(0)?,
+            cells.collect::<duckdb::Result<Vec<_>>>()?,
+        ))
+    })?;
+    let mut found: HashMap<i64, Vec<Cell>> = found.into_iter().collect();
+    page.lines = ids
+        .into_iter()
+        .map(|id| (id, found.remove(&id).unwrap_or_default()))
+        .collect();
+    Ok(page)
 }
 
 /// Uma barra do gráfico.
@@ -277,74 +467,141 @@ pub struct Summary {
 const BINS: usize = 20;
 pub const TOP: usize = 12;
 
-pub fn summary(table: &Table, rows: &[u32], column: usize) -> Summary {
-    let c = &table.columns[column];
-    let full: Vec<usize> = rows
-        .iter()
-        .map(|r| *r as usize)
-        .filter(|r| !c.empty(*r))
-        .collect();
-    let count = |n: usize| value::show(n as f64);
-    let mut facts = vec![("preenchidas", count(full.len()))];
-    if full.len() < rows.len() {
-        facts.push(("vazias", count(rows.len() - full.len())));
-    }
+/// O resumo, sem a mediana: ela exige ordenar tudo, e vem depois por `median`.
+pub fn summary(
+    table: &Table,
+    filter: &Filter,
+    column: usize,
+    control: &Control,
+) -> Result<Summary, String> {
+    let link = table.db.link(control)?;
+    let (c, test, from) = (&table.columns[column], filter.sql(table), &table.from);
+    let count = |n: i64| value::show(n as f64);
+    let mut facts = Vec::new();
+    let mut counts = |all: i64, full: i64| {
+        facts.push(("preenchidas", count(full)));
+        if full < all {
+            facts.push(("vazias", count(all - full)));
+        }
+    };
     let mut others = 0;
     let bars = if c.kind == Kind::Text {
-        let mut groups: HashMap<&str, usize> = HashMap::new();
-        for r in &full {
-            *groups.entry(c.text(*r).trim()).or_default() += 1;
-        }
-        facts.push(("diferentes", count(groups.len())));
-        let mut groups: Vec<_> = groups.into_iter().collect();
-        groups.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-        others = groups.len().saturating_sub(TOP);
-        groups.truncate(TOP);
-        let bar = |(label, count): (&str, usize)| Bar {
-            label: label.into(),
-            count,
-        };
-        groups.into_iter().map(bar).collect()
-    } else {
-        let mut values: Vec<f64> = full.iter().filter_map(|r| c.value(*r)).collect();
-        values.sort_by(f64::total_cmp);
-        let show = |v: f64| match c.kind {
-            Kind::Date => value::day(v),
-            _ => value::show(v),
-        };
-        if let (Some(min), Some(max)) = (values.first(), values.last()) {
-            let n = values.len();
-            facts.push(("menor", show(*min)));
-            facts.push(("maior", show(*max)));
-            let middle = (values[(n - 1) / 2] + values[n / 2]) / 2.0;
-            facts.push(("mediana", show(middle)));
-            if c.kind == Kind::Number {
-                let sum: f64 = values.iter().sum();
-                facts.push(("média", show(sum / n as f64)));
-                facts.push(("soma", show(sum)));
+        let sql = format!(
+            "WITH g AS MATERIALIZED (SELECT trim({}) AS k, count(*) AS n FROM {from} WHERE {test} GROUP BY 1) \
+             SELECT '', coalesce(sum(n), 0)::BIGINT, 0::BIGINT FROM g \
+             UNION ALL SELECT '', count(*), 1 FROM g WHERE k <> '' \
+             UNION ALL SELECT '', coalesce(sum(n), 0)::BIGINT, 2 FROM g WHERE k <> '' \
+             UNION ALL (SELECT k, n, 3 FROM g WHERE k <> '' ORDER BY n DESC, k LIMIT {TOP})",
+            c.text
+        );
+        let (mut all, mut different, mut full, mut bars) = (0, 0, 0, Vec::new());
+        for (label, n, what) in link.all(&sql, [], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })? {
+            match what {
+                0 => all = n,
+                1 => different = n,
+                2 => full = n,
+                _ => bars.push(Bar {
+                    label,
+                    count: n as usize,
+                }),
             }
         }
-        bins(&values, c.kind, show)
+        bars.sort_by(|a, b| b.count.cmp(&a.count).then(a.label.cmp(&b.label)));
+        counts(all, full);
+        facts.push(("diferentes", count(different)));
+        others = (different as usize).saturating_sub(TOP);
+        bars
+    } else {
+        let source = format!(
+            "(SELECT ({})::DOUBLE AS v FROM {from} WHERE {test})",
+            c.value
+        );
+        let sql = format!(
+            "SELECT count(*), count(v), min(v), max(v), sum(v), coalesce(bool_and(v = floor(v)), false) FROM {source}"
+        );
+        type Row = (i64, i64, Option<f64>, Option<f64>, Option<f64>, bool);
+        let (all, full, min, max, sum, whole): Row = link.one(&sql, |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        })?;
+        counts(all, full);
+        match (min, max) {
+            (Some(min), Some(max)) => {
+                facts.push(("menor", show(c.kind, min)));
+                facts.push(("maior", show(c.kind, max)));
+                if let (Kind::Number, Some(sum)) = (c.kind, sum) {
+                    facts.push(("média", value::show(sum / full as f64)));
+                    facts.push(("soma", value::show(sum)));
+                }
+                bins(&link, &source, c.kind, (min, max), whole, full as usize)?
+            }
+            _ => Vec::new(),
+        }
     };
-    Summary {
+    Ok(Summary {
         column,
         kind: c.kind,
         facts,
         bars,
         others,
+    })
+}
+
+fn show(kind: Kind, v: f64) -> String {
+    match kind {
+        Kind::Date => value::day(v),
+        _ => value::show(v),
     }
 }
 
-/// Divide os valores (já em ordem) em faixas de tamanho redondo.
-fn bins(values: &[f64], kind: Kind, show: impl Fn(f64) -> String) -> Vec<Bar> {
-    let (Some(min), Some(max)) = (values.first().copied(), values.last().copied()) else {
-        return Vec::new();
-    };
+/// O valor do meio. `None` em coluna de texto ou vazia.
+pub fn median(
+    table: &Table,
+    filter: &Filter,
+    column: usize,
+    control: &Control,
+) -> Result<Option<(&'static str, String)>, String> {
+    let c = &table.columns[column];
+    if c.kind == Kind::Text {
+        return Ok(None);
+    }
+    let link = table.db.link(control)?;
+    let sql = format!(
+        "SELECT median(({})::DOUBLE) FROM {} WHERE {}",
+        c.value,
+        table.from,
+        filter.sql(table)
+    );
+    let middle: Option<f64> = link.one(&sql, |r| r.get(0))?;
+    Ok(middle.map(|v| ("mediana", show(c.kind, v))))
+}
+
+/// Divide os valores em faixas de tamanho redondo.
+fn bins(
+    link: &Link,
+    source: &str,
+    kind: Kind,
+    (min, max): (f64, f64),
+    whole: bool,
+    full: usize,
+) -> Result<Vec<Bar>, String> {
     if min == max {
-        return vec![Bar {
-            label: show(min),
-            count: values.len(),
-        }];
+        return Ok(vec![Bar {
+            label: show(kind, min),
+            count: full,
+        }]);
     }
     let step = match kind {
         Kind::Date => (((max - min) / 86400.0 / BINS as f64).ceil() * 86400.0).max(86400.0),
@@ -357,7 +614,6 @@ fn bins(values: &[f64], kind: Kind, show: impl Fn(f64) -> String) -> Vec<Bar> {
                 .find(|s| *s >= raw * 0.7)
                 .unwrap_or(raw);
             // quantidades inteiras não têm faixa de meio
-            let whole = values.iter().all(|v| v.fract() == 0.0);
             if whole { step.max(1.0) } else { step }
         }
     };
@@ -371,12 +627,17 @@ fn bins(values: &[f64], kind: Kind, show: impl Fn(f64) -> String) -> Vec<Bar> {
     let n = (at(max) - start) as usize + 1;
     let mut counts = vec![0; n.min(BINS * 2)];
     let last = counts.len() - 1;
-    for v in values {
-        counts[((at(*v) - start) as usize).min(last)] += 1;
+    let sql = format!(
+        "SELECT least(greatest(floor((v - {origin:e}) / {step:e}) - {start:e}, 0), {last})::BIGINT, count(*) \
+         FROM {source} WHERE v IS NOT NULL GROUP BY 1"
+    );
+    for (i, n) in link.all(&sql, [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+        counts[i as usize] = n as usize;
     }
-    let one = kind == Kind::Number && step == 1.0 && values.iter().all(|v| v.fract() == 0.0);
+    let one = kind == Kind::Number && step == 1.0 && whole;
     let label = |i: usize| {
         let from = origin + (start + i as f64) * step;
+        let show = |v| show(kind, v);
         match kind {
             _ if one => show(from),
             Kind::Date if step == 86400.0 => show(from),
@@ -385,31 +646,59 @@ fn bins(values: &[f64], kind: Kind, show: impl Fn(f64) -> String) -> Vec<Bar> {
         }
     };
     let bars = counts.iter().enumerate();
-    bars.map(|(i, count)| Bar {
-        label: label(i),
-        count: *count,
-    })
-    .collect()
+    Ok(bars
+        .map(|(i, count)| Bar {
+            label: label(i),
+            count: *count,
+        })
+        .collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::table::from_csv;
+    use crate::table::{from_csv, load};
 
-    fn people() -> Table {
+    fn people() -> Arc<Table> {
         from_csv(
             "nome,idade,cidade,dia\nAna,30,São Paulo,01/02/2026\nbia,9,Recife,03/01/2026\n\
              Caio,,Recife,\nÉlio,100,pão e leite,10/01/2026\n",
         )
     }
 
+    /// Os números das linhas, a partir de 0.
+    fn lines(t: &Arc<Table>, filter: &Filter, sort: Option<Sort>) -> Vec<i64> {
+        let control = Control::default();
+        let rows = find(t, filter, sort, false, &control).unwrap();
+        let p = page(&rows, 0..1000, 0..1000, &control).unwrap();
+        let lines: Vec<_> = (0..rows.len).map(|i| p.line(i).unwrap()).collect();
+        if sort.is_some() {
+            // a resposta rápida começa igual
+            let quick = find(t, filter, sort, true, &control).unwrap();
+            let p = page(&quick, 0..1000, 0..1, &control).unwrap();
+            assert_eq!((quick.len, p.rows.len()), (rows.len, rows.len));
+            assert!(lines.iter().enumerate().all(|(i, l)| p.line(i) == Some(*l)));
+        }
+        lines
+    }
+
+    fn cell(t: &Arc<Table>, column: usize, row: usize) -> Cell {
+        let control = Control::default();
+        let all = find(t, &Filter::default(), None, false, &control).unwrap();
+        let p = page(&all, row..row + 1, column..column + 1, &control).unwrap();
+        p.cell(row, column).unwrap().clone()
+    }
+
+    fn sum(t: &Table, column: usize) -> Summary {
+        summary(t, &Filter::default(), column, &Control::default()).unwrap()
+    }
+
     fn names(text: &str) -> String {
         let t = people();
-        let rows = rows(&t, &Filter::read(text, &t).unwrap(), None);
-        let names: Vec<_> = rows
+        let lines = lines(&t, &Filter::read(text, &t).unwrap(), None);
+        let names: Vec<_> = lines
             .iter()
-            .map(|r| t.columns[0].text(*r as usize))
+            .map(|r| cell(&t, 0, *r as usize).text)
             .collect();
         names.join(" ")
     }
@@ -437,18 +726,18 @@ mod tests {
     #[test]
     fn filtro_da_celula_se_escreve_igual() {
         let t = people();
-        let f = Filter::same(&t, 2, 1).and(Filter::same(&t, 1, 1));
+        let f = Filter::same(2, &cell(&t, 2, 1)).and(Filter::same(1, &cell(&t, 1, 1)));
         assert_eq!(f.show(&t), "cidade = Recife e idade = 9");
         let again = Filter::read(&f.show(&t), &t).unwrap();
-        assert_eq!(rows(&t, &again, None), [1]);
-        let empty = Filter::same(&t, 1, 2);
-        assert_eq!(rows(&t, &empty, None), [2]);
+        assert_eq!(lines(&t, &again, None), [1]);
+        let empty = Filter::same(1, &cell(&t, 1, 2));
+        assert_eq!(lines(&t, &empty, None), [2]);
     }
 
     #[test]
     fn ordena_com_vazias_no_fim() {
         let t = people();
-        let by = |column, down| rows(&t, &Filter::default(), Some(Sort { column, down }));
+        let by = |column, down| lines(&t, &Filter::default(), Some(Sort { column, down }));
         assert_eq!(by(1, false), [1, 0, 3, 2]);
         assert_eq!(by(1, true), [3, 0, 1, 2]);
         assert_eq!(by(0, false), [0, 1, 2, 3]);
@@ -458,23 +747,28 @@ mod tests {
     #[test]
     fn resume() {
         let t = people();
-        let all = [0, 1, 2, 3];
-        let s = summary(&t, &all, 1);
+        let s = sum(&t, 1);
         let fact = |name| s.facts.iter().find(|f| f.0 == name).unwrap().1.clone();
-        assert_eq!((fact("vazias"), fact("mediana")), ("1".into(), "30".into()));
+        assert_eq!(fact("vazias"), "1");
+        let none = Filter::read("nome = ninguém", &t).unwrap();
+        let control = Control::default();
+        let middle = |f: &Filter, c| median(&t, f, c, &control).unwrap().map(|m| m.1);
+        assert_eq!(middle(&Filter::default(), 1), Some("30".into()));
+        assert_eq!(middle(&none, 1), None);
         assert_eq!(fact("média"), "46,33");
         assert_eq!(s.bars.iter().map(|b| b.count).sum::<usize>(), 3);
-        let s = summary(&t, &all, 2);
+        let s = sum(&t, 2);
         assert_eq!((s.bars[0].label.as_str(), s.bars[0].count), ("Recife", 2));
         for column in 0..4 {
-            summary(&t, &[], column);
+            let s = summary(&t, &none, column, &control).unwrap();
+            assert_eq!(s.facts[0].1, "0");
         }
     }
 
     #[test]
     fn faixas_cobrem_tudo() {
         let t = from_csv("d\n2026-01-01\n2026-12-31\n");
-        let first = &summary(&t, &[0, 1], 0).bars[0].label;
+        let first = &sum(&t, 0).bars[0].label;
         assert!(first.starts_with("01/01/2026"), "{first}");
         for text in [
             "v\n0.1\n0.25\n0.3\n",
@@ -483,14 +777,70 @@ mod tests {
             "v\n7\n7\n",
         ] {
             let t = from_csv(text);
-            let all: Vec<u32> = (0..t.rows as u32).collect();
-            let s = summary(&t, &all, 0);
+            let s = sum(&t, 0);
             assert_eq!(
                 s.bars.iter().map(|b| b.count).sum::<usize>(),
                 t.rows,
                 "{text}"
             );
             assert!(s.bars.len() <= BINS * 2);
+        }
+    }
+
+    #[test]
+    fn tipos_do_parquet_e_do_duckdb() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = duckdb::Connection::open(dir.path().join("b.duckdb")).unwrap();
+        let file = dir.path().join("p.parquet");
+        conn.execute_batch(&format!(
+            "CREATE TABLE p AS SELECT * FROM (VALUES \
+             (123456789012345678, 0.1::FLOAT, 1.50::DECIMAL(9,2), DATE '2026-12-31', TIMESTAMP '2026-01-01', true, 'São'), \
+             (123456789012345679, 'nan'::FLOAT, NULL, NULL, TIMESTAMP '2026-01-01 10:30:00', false, NULL)) \
+             t(\"o id\", f, d, dia, quando, sim, \"te\"\"xto\"); CREATE TABLE z (a INTEGER); COPY p TO {}",
+            quote(&file.to_string_lossy())
+        ))
+        .unwrap();
+        drop(conn);
+        for path in [file, dir.path().join("b.duckdb")] {
+            let t = Arc::new(load(&path, 0, &Control::default()).unwrap());
+            assert_eq!((t.rows, t.columns.len()), (2, 7));
+            let row = |r| {
+                (0..7)
+                    .map(|c| cell(&t, c, r).text)
+                    .collect::<Vec<_>>()
+                    .join("|")
+            };
+            assert_eq!(
+                row(0),
+                "123456789012345678|0.1|1.50|2026-12-31|2026-01-01|verdadeiro|São"
+            );
+            assert_eq!(
+                row(1),
+                "123456789012345679|nan||||2026-01-01 10:30:00|falso|".replace("||||", "|||")
+            );
+            let count = |text: &str| lines(&t, &Filter::read(text, &t).unwrap(), None).len();
+            for text in [
+                "o id = 123456789012345678",
+                "f = 0,1",
+                "d = 1,5",
+                "dia = 31/12/2026",
+                "sim = falso",
+                "sao",
+                "te\"xto =",
+                "f =",
+                "quando = 01/01/2026",
+            ] {
+                assert_eq!(count(text), 1, "{text}");
+            }
+            // cada célula acha a própria linha
+            for c in 0..7 {
+                assert_eq!(
+                    lines(&t, &Filter::same(c, &cell(&t, c, 1)), None),
+                    [1],
+                    "{c}"
+                );
+                sum(&t, c);
+            }
         }
     }
 }
