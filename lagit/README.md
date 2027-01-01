@@ -2,7 +2,7 @@
 
 O Git do [latty](https://github.com/FeAlmassy/latty), no teclado. A ideia é a do lazygit, mas próprio.
 
-Não abre sozinho: é uma parte do latty, aberta com `Cmd + G`.
+É uma parte do latty: abre com `Cmd + G` ou, num terminal, com `lagit` (pasta atual) ou `lagit <pasta>`.
 
 São cinco abas: `1` mudanças, `2` branches, `3` histórico, `4` guardadas, `5` o que o Claude mudou. `← →` também muda de aba.
 
