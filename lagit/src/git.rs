@@ -1,9 +1,12 @@
 //! Conversa com o programa `git`. Nada de tela aqui.
 
 use std::{
+    io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+
+use crate::conflict;
 
 /// Diffs maiores que isto são cortados, para a tela não travar.
 const MAX_LINES: usize = 5000;
@@ -28,6 +31,16 @@ pub struct Status {
     pub ahead: usize,
     pub behind: usize,
     pub changes: Vec<Change>,
+    /// Há uma junção pela metade; aqui está a mensagem sugerida para o commit dela.
+    pub merging: Option<String>,
+    /// Há um rebase pela metade, que só pode ter começado fora do lagit.
+    pub rebasing: bool,
+}
+
+impl Status {
+    pub fn conflicts(&self) -> usize {
+        self.changes.iter().filter(|c| c.conflict).count()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,6 +50,9 @@ pub enum Kind {
     Added,
     Removed,
     Same,
+    /// Num conflito: o que está na branch atual e o que vem da outra.
+    Mine,
+    Other,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -73,8 +89,13 @@ pub struct Commit {
 
 const MAX_COMMITS: &str = "-n500";
 
-fn exec(root: &Path, args: &[&str]) -> Result<(bool, String, String), String> {
-    let out = Command::new("git")
+/// Saída do git: se deu certo, o que escreveu e os erros.
+pub(crate) type Output = Result<(bool, Vec<u8>, String), String>;
+
+/// Roda o git com os bytes exatos, na entrada e na saída.
+pub(crate) fn exec_bytes(root: &Path, args: &[&str], input: &[u8]) -> Output {
+    let fail = |e| format!("não consegui rodar o git: {e}");
+    let mut child = Command::new("git")
         // não trava o repositório: o Claude pode estar usando o git ao mesmo tempo
         .args(["--no-optional-locks", "--literal-pathspecs"])
         // sem isto, nomes com acento viriam como \303\247
@@ -83,11 +104,27 @@ fn exec(root: &Path, args: &[&str]) -> Result<(bool, String, String), String> {
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("não consegui rodar o git: {e}"))?;
-    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
-    Ok((out.status.success(), text(&out.stdout), text(&out.stderr)))
+        .stdin(if input.is_empty() {
+            Stdio::null()
+        } else {
+            Stdio::piped()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(fail)?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // se o git desistir antes de ler tudo, o erro dele explica melhor
+        stdin.write_all(input).ok();
+    }
+    let out = child.wait_with_output().map_err(fail)?;
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    Ok((out.status.success(), out.stdout, err))
+}
+
+fn exec(root: &Path, args: &[&str]) -> Result<(bool, String, String), String> {
+    let (ok, out, err) = exec_bytes(root, args, &[])?;
+    Ok((ok, String::from_utf8_lossy(&out).into_owned(), err))
 }
 
 /// Roda e devolve a saída, ou a mensagem de erro do git.
@@ -117,7 +154,24 @@ pub fn status(root: &Path) -> Result<Status, String> {
             "-z",
         ],
     )
-    .map(|out| parse_status(&out))
+    .map(|out| {
+        let mut s = parse_status(&out);
+        half_done(root, &mut s);
+        s
+    })
+}
+
+/// Vê se há uma junção ou um rebase pela metade.
+fn half_done(root: &Path, s: &mut Status) {
+    let Ok(dir) = run(root, &["rev-parse", "--absolute-git-dir"]) else {
+        return;
+    };
+    let dir = Path::new(dir.trim_end_matches('\n'));
+    s.rebasing = dir.join("rebase-merge").exists() || dir.join("rebase-apply").exists();
+    if dir.join("MERGE_HEAD").exists() {
+        let message = std::fs::read_to_string(dir.join("MERGE_MSG")).unwrap_or_default();
+        s.merging = Some(message.lines().next().unwrap_or_default().to_string());
+    }
 }
 
 fn parse_status(out: &str) -> Status {
@@ -164,6 +218,9 @@ fn parse_status(out: &str) -> Status {
 
 /// Marca ou desmarca um arquivo para o próximo commit.
 pub fn toggle(root: &Path, c: &Change) -> Result<(), String> {
+    if c.conflict {
+        return conflict::mark(root, c);
+    }
     if c.unstaged != '.' {
         run(root, &["add", "-A", "--", &c.path])?;
     } else {
@@ -176,8 +233,15 @@ pub fn toggle(root: &Path, c: &Change) -> Result<(), String> {
 
 /// Marca tudo; se já estava tudo marcado, desmarca tudo.
 pub fn toggle_all(root: &Path, s: &Status) -> Result<(), String> {
+    // marcar um arquivo em conflito diria ao git que ele está resolvido
+    if s.conflicts() > 0 {
+        return Err("Há conflitos: resolva antes, um arquivo de cada vez.".into());
+    }
     if s.changes.iter().any(|c| c.unstaged != '.') {
         run(root, &["add", "-A"])?;
+    } else if s.merging.is_some() {
+        // desmarcar tudo faria o git esquecer a junção
+        return Err("Está tudo marcado. c termina a junção.".into());
     } else {
         run(root, &["reset", "-q"])?;
     }
@@ -203,6 +267,9 @@ pub fn discard(
     if c.conflict {
         return Err("Este arquivo está em conflito; não dá para descartar por aqui.".into());
     }
+    if merging(root) {
+        return Err("Há uma junção pela metade. Termine (c) ou desista dela (x) antes.".into());
+    }
     let path = root.join(&c.path);
     if let Ok(meta) = path.symlink_metadata() {
         if meta.is_dir() {
@@ -225,84 +292,136 @@ pub fn discard(
     Ok(())
 }
 
-fn merging(root: &Path) -> bool {
+/// Manda para a Lixeira uma cópia do arquivo de agora; ele mesmo não muda.
+pub(crate) fn keep_copy(
+    path: &Path,
+    trash: impl Fn(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    if !path.is_file() {
+        return Ok(());
+    }
+    let now = std::time::SystemTime::UNIX_EPOCH.elapsed();
+    let now = now.map_or(0, |t| t.as_nanos());
+    let dir = std::env::temp_dir().join(format!("lagit-{}-{now}", std::process::id()));
+    let copy = dir.join(path.file_name().unwrap_or_default());
+    let made = std::fs::create_dir(&dir)
+        .and_then(|_| std::fs::copy(path, &copy).map(drop))
+        .map_err(|e| format!("não consegui guardar uma cópia: {e}"));
+    let done = made.and_then(|_| trash(&copy));
+    std::fs::remove_dir_all(&dir).ok();
+    done
+}
+
+pub(crate) fn merging(root: &Path) -> bool {
     run(root, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_ok()
 }
 
-/// Traz os commits de `b` para a branch atual. Se houver conflito, desfaz tudo
-/// e diz em quais arquivos. Devolve o que contar para a pessoa.
-pub fn merge(root: &Path, b: &Branch) -> Result<String, String> {
-    if merging(root) {
+/// Traz os commits de `from` (uma branch, chamada `name`) para a atual. Se houver
+/// conflito, a junção fica pela metade, para resolver na tela. Devolve o que contar.
+pub fn merge(root: &Path, from: &str, name: &str) -> Result<String, String> {
+    let now = status(root)?;
+    if now.merging.is_some() || now.rebasing {
         return Err("Já há uma junção pela metade neste repositório. Termine ela antes.".into());
     }
-    // com tudo em commits, desfazer é sempre seguro
-    let now = status(root)?;
+    // com tudo em commits, desistir no meio é sempre seguro
     if now.changes.iter().any(|c| c.unstaged != '?') {
-        return Err("Há mudanças sem commit. Faça o commit (ou descarte) antes de juntar.".into());
+        return Err(
+            "Há mudanças sem commit. Faça o commit ou guarde (g na aba 1) antes de juntar.".into(),
+        );
     }
-    let message = format!("Merge branch '{}'", b.name);
-    match run(root, &["merge", "--ff", "-m", &message, &b.full]) {
+    let message = format!("Merge branch '{name}'");
+    // rerere resolveria sozinho, sem a pessoa ver
+    let args = [
+        "-c",
+        "merge.conflictStyle=merge",
+        "-c",
+        "rerere.enabled=false",
+        "merge",
+        "--ff",
+        "--no-autostash",
+        "-m",
+        &message,
+        from,
+    ];
+    match run(root, &args) {
         Ok(out) if out.contains("Already up to date") => {
-            Ok(format!("{} já tem tudo de {}.", now.branch, b.name))
+            Ok(format!("{} já tem tudo de {name}.", now.branch))
         }
-        Ok(_) => Ok(format!("{} agora faz parte de {}.", b.name, now.branch)),
+        Ok(_) => Ok(format!("{name} agora faz parte de {}.", now.branch)),
         Err(e) if merging(root) => {
-            let files: Vec<String> = status(root)?
-                .changes
-                .into_iter()
-                .filter(|c| c.conflict)
-                .map(|c| c.path)
-                .collect();
-            run(root, &["merge", "--abort"])
-                .map_err(|a| format!("A junção parou no meio e não consegui desfazer: {a}"))?;
-            Err(if files.is_empty() {
-                format!("Não juntei, e está tudo como antes: {e}")
-            } else {
-                format!(
-                    "Não juntei, e está tudo como antes. As duas branches mudaram os mesmos trechos de: {}",
-                    files.join(", ")
-                )
-            })
+            let n = status(root)?.conflicts();
+            if n > 0 {
+                return Err(conflict::explain(n));
+            }
+            give_up(root)?;
+            Err(format!("Não juntei, e está tudo como antes: {e}"))
         }
         Err(e) => Err(e),
     }
 }
 
+/// Desiste da junção: tudo volta a ser como antes dela.
+pub fn give_up(root: &Path) -> Result<(), String> {
+    run(root, &["merge", "--abort"])
+        .map(drop)
+        .map_err(|e| format!("Não consegui desfazer a junção: {e}"))
+}
+
 /// Baixa, só avançando: com commits dos dois lados, avisa em vez de misturar.
 pub fn pull(root: &Path) -> Result<(), String> {
-    run(root, &["pull", "--ff-only"]).map(drop)
+    run(root, &["pull", "--ff-only"]).map(drop).map_err(|e| {
+        if e.contains("fast-forward") || e.contains("iverging") {
+            "Há commits aqui e no servidor. m junta os do servidor com os seus.".into()
+        } else {
+            e
+        }
+    })
+}
+
+/// Sem as preferências da pessoa, que mudariam o formato.
+const DIFF: [&str; 7] = [
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "-U3",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+];
+/// Título da parte do diff que já vai no commit.
+pub(crate) const STAGED: &str = "marcado para o commit";
+
+/// O comando que mostra a parte marcada ou a não marcada de um arquivo.
+pub(crate) fn diff_args(c: &Change, staged: bool) -> Vec<&str> {
+    let mut args = DIFF.to_vec();
+    if staged {
+        args.extend(["--cached", "-M"]);
+    }
+    args.extend(["--", &c.path]);
+    args.extend(c.from.as_deref().filter(|_| staged));
+    args
 }
 
 /// O que mudou num arquivo: primeiro o que não está marcado, depois o marcado.
 pub fn diff(root: &Path, c: &Change) -> Vec<Line> {
     let mut out = Vec::new();
-    let options = ["--no-color", "--no-ext-diff"];
+    let options = DIFF;
     if c.unstaged == '?' {
         // sai com código 1 quando há diferença, o que aqui é o normal
         let text = exec(
             root,
-            &[
-                "diff",
-                options[0],
-                options[1],
-                "--no-index",
-                "--",
-                "/dev/null",
-                &c.path,
-            ],
+            &[&options[..], &["--no-index", "--", "/dev/null", &c.path]].concat(),
         );
         add_part(&mut out, "arquivo novo", text);
+    } else if c.conflict {
+        return conflict::view(root, c);
     } else {
-        if c.unstaged != '.' || c.conflict {
-            let text = exec(root, &["diff", options[0], options[1], "--", &c.path]);
+        if c.unstaged != '.' {
+            let text = exec(root, &diff_args(c, false));
             add_part(&mut out, "não marcado", text);
         }
-        if c.staged != '.' && !c.conflict {
-            let mut args = vec![
-                "diff", options[0], options[1], "--cached", "-M", "--", &c.path,
-            ];
-            args.extend(c.from.as_deref());
-            add_part(&mut out, "marcado para o commit", exec(root, &args));
+        if c.staged != '.' {
+            add_part(&mut out, STAGED, exec(root, &diff_args(c, true)));
         }
     }
     out
@@ -327,10 +446,7 @@ fn parse_diff(text: &str) -> Vec<Line> {
     let mut inside = false;
     for l in text.lines() {
         if lines.len() == MAX_LINES {
-            lines.push(Line {
-                kind: Kind::Hunk,
-                text: "… cortado, é grande demais".into(),
-            });
+            lines.push(same("… cortado, é grande demais"));
             break;
         }
         // antes do primeiro @@ só há cabeçalhos; interessa saber se é binário
@@ -496,7 +612,7 @@ pub fn history(root: &Path) -> Result<Vec<Commit>, String> {
         .collect())
 }
 
-fn same(text: impl Into<String>) -> Line {
+pub(crate) fn same(text: impl Into<String>) -> Line {
     Line {
         kind: Kind::Same,
         text: text.into(),
@@ -536,7 +652,7 @@ pub fn show(root: &Path, c: &Commit) -> Vec<Line> {
 }
 
 /// Diff de vários arquivos, com o nome de cada um como título.
-fn parse_files(text: &str) -> Vec<Line> {
+pub(crate) fn parse_files(text: &str) -> Vec<Line> {
     let mut out = Vec::new();
     // dentro das mudanças toda linha começa com espaço, + ou -, então isto
     // só casa com o cabeçalho de verdade
@@ -580,15 +696,26 @@ pub fn branch_log(root: &Path, b: &Branch) -> Vec<Line> {
 
 /// Linha (a partir de 1) da primeira mudança, para abrir o editor nela.
 pub fn first_line(diff: &[Line]) -> Option<u32> {
-    let at = diff.iter().position(|l| l.kind == Kind::Hunk)?;
-    let start: u32 = diff[at]
-        .text
-        .split_once('+')?
-        .1
-        .split([',', ' '])
-        .next()?
-        .parse()
-        .ok()?;
+    line_of(diff, *blocks(diff).first()?)
+}
+
+/// Onde começa cada trecho (ou conflito) no detalhe de um arquivo.
+pub fn blocks(diff: &[Line]) -> Vec<usize> {
+    let hunks = diff.iter().enumerate();
+    hunks
+        .filter(|(_, l)| l.kind == Kind::Hunk)
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Linha do arquivo em que muda o trecho que começa em `at`.
+pub fn line_of(diff: &[Line], at: usize) -> Option<u32> {
+    let text = &diff[at].text;
+    if let Some((_, line)) = text.split_once(conflict::LINE) {
+        return line.parse().ok();
+    }
+    let start = text.split_once('+')?.1.split([',', ' ']).next()?;
+    let start: u32 = start.parse().ok()?;
     let before = diff[at + 1..]
         .iter()
         .take_while(|l| l.kind == Kind::Same)
@@ -597,11 +724,11 @@ pub fn first_line(diff: &[Line]) -> Option<u32> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Repositório de mentira, isolado das configurações do usuário.
-    fn repo() -> tempfile::TempDir {
+    pub(crate) fn repo() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         for args in [
             &["init", "-q", "-b", "main"][..],
@@ -615,7 +742,7 @@ mod tests {
         dir
     }
 
-    fn find(s: &Status, path: &str) -> Change {
+    pub(crate) fn find(s: &Status, path: &str) -> Change {
         s.changes
             .iter()
             .find(|c| c.path == path)
@@ -824,8 +951,12 @@ mod tests {
         commit(b.path(), "meu");
         commit(a.path(), "3");
         push(a.path(), &status(a.path()).unwrap()).unwrap();
-        assert!(pull(b.path()).is_err());
+        assert!(pull(b.path()).unwrap_err().contains("m junta"));
         assert_eq!(history(b.path()).unwrap()[0].subject, "meu");
+        // e aí dá para juntar os do servidor
+        merge(b.path(), "@{upstream}", "origin/main").unwrap();
+        let s = status(b.path()).unwrap();
+        assert_eq!((s.ahead, s.behind), (2, 0));
     }
 
     #[test]
@@ -913,44 +1044,51 @@ mod tests {
         // com mudança sem commit, não começa
         std::fs::write(root.join("a.txt"), "x\n").unwrap();
         assert!(
-            merge(root, &get("ideia"))
+            merge(root, &get("ideia").full, "ideia")
                 .unwrap_err()
                 .contains("sem commit")
         );
         git(&["checkout", "-q", "a.txt"]);
 
         assert!(
-            merge(root, &get("ideia"))
+            merge(root, &get("ideia").full, "ideia")
                 .unwrap()
                 .contains("faz parte de main")
         );
         assert!(root.join("b.txt").exists() && root.join("c.txt").exists());
         assert_eq!(history(root).unwrap()[0].subject, "Merge branch 'ideia'");
-        assert!(merge(root, &get("ideia")).unwrap().contains("já tem tudo"));
+        assert!(
+            merge(root, &get("ideia").full, "ideia")
+                .unwrap()
+                .contains("já tem tudo")
+        );
 
-        // conflito: volta exatamente ao que era, inclusive o arquivo solto
+        // conflito: fica pela metade, e desistir volta exatamente ao que era,
+        // inclusive o arquivo solto
         switch(root, &get("ideia")).unwrap();
         commit("a.txt", "da ideia\n");
         switch(root, &get("main")).unwrap();
         commit("a.txt", "da main\n");
         std::fs::write(root.join("solto.txt"), "s\n").unwrap();
         let before = git(&["rev-parse", "HEAD"]);
-        let e = merge(root, &get("ideia")).unwrap_err();
-        assert!(e.contains("como antes") && e.contains("a.txt"), "{e}");
+        let e = merge(root, &get("ideia").full, "ideia").unwrap_err();
+        assert!(e.contains("1 arquivo"), "{e}");
+        let s = status(root).unwrap();
+        assert_eq!(s.merging.as_deref(), Some("Merge branch 'ideia'"));
+        assert_eq!(s.conflicts(), 1);
+        assert!(toggle_all(root, &s).is_err());
+        assert!(
+            merge(root, &get("ideia").full, "ideia")
+                .unwrap_err()
+                .contains("pela metade")
+        );
+        give_up(root).unwrap();
         assert_eq!(git(&["rev-parse", "HEAD"]), before);
         assert_eq!(
             std::fs::read_to_string(root.join("a.txt")).unwrap(),
             "da main\n"
         );
         assert_eq!(git(&["status", "--porcelain"]).trim(), "?? solto.txt");
-
-        // uma junção começada por fora não é desfeita por nós
-        run(root, &["merge", "ideia"]).unwrap_err();
-        assert!(
-            merge(root, &get("ideia"))
-                .unwrap_err()
-                .contains("pela metade")
-        );
-        assert!(merging(root));
+        assert_eq!(status(root).unwrap().merging, None);
     }
 }

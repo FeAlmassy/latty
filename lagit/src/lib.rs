@@ -1,6 +1,9 @@
 //! lagit: o Git do latty. `git` conversa com o programa, `view` é a tela.
 
+pub mod conflict;
 pub mod git;
+pub mod hunks;
+pub mod stash;
 pub mod view;
 
 pub use view::GitView;
@@ -25,6 +28,15 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("1", view::Changes, Some("Git")),
         KeyBinding::new("2", view::Branches, Some("Git")),
         KeyBinding::new("3", view::History, Some("Git")),
+        KeyBinding::new("4", view::Stashes, Some("Git")),
+        KeyBinding::new("g", view::Save, Some("Git")),
+        KeyBinding::new("t", view::Blocks, Some("Git")),
+        KeyBinding::new("escape", view::Leave, Some("Git")),
+        KeyBinding::new("e", view::TakeMine, Some("Git")),
+        KeyBinding::new("o", view::TakeOther, Some("Git")),
+        KeyBinding::new("j", view::TakeBoth, Some("Git")),
+        KeyBinding::new("z", view::Restart, Some("Git")),
+        KeyBinding::new("x", view::GiveUp, Some("Git")),
         KeyBinding::new("n", view::NewBranch, Some("Git")),
         KeyBinding::new("m", view::Merge, Some("Git")),
         KeyBinding::new("d", view::Delete, Some("Git")),
