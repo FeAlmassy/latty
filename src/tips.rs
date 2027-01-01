@@ -148,6 +148,7 @@ pub fn editor() -> Vec<Tip> {
         ),
         Tip::run("Shift F12", "onde é usado", crate::workspace::References),
         Tip::run("F2", "renomear", input::Rename),
+        Tip::run("F6", "como era antes", crate::workspace::ShowBefore),
         Tip::run("F7", "próxima mudança", crate::workspace::NextChange),
         Tip::run("F8", "próximo erro", crate::workspace::NextProblem),
         Tip::run(

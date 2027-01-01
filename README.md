@@ -106,6 +106,7 @@ No Linux, troque `Cmd` por `Alt`.
 | `F12` / `Shift + F12` | ir para a definição / onde é usado |
 | `Cmd + B` | voltar para onde estava |
 | `F2` | renomear em todo o projeto |
+| `F6` | como este trecho era no último commit; ali, `Enter` desfaz só ele e `Esc` fecha |
 | `F7` / `Shift + F7` | próxima mudança desde o último commit / mudança anterior |
 | `F8` / `Shift + F8` | próximo erro / erro anterior |
 | `Cmd + .` | consertos sugeridos |
@@ -234,7 +235,8 @@ direto da miniatura do Mac ganha uma cópia em `~/.cache/latty/arrastados`, porq
 
 **Marcas ao lado da linha:** mostram o que mudou no arquivo desde o último commit. Verde = linha nova, amarelo = linha mudada,
 vermelho = havia linhas ali e foram apagadas. Aparecem enquanto você digita ou o Claude mexe, e somem com o commit. Um arquivo
-que ainda não entrou em nenhum commit fica sem marcas.
+que ainda não entrou em nenhum commit fica sem marcas. `F6` abre o texto antigo em vermelho, logo acima da mudança: `Enter` volta só
+aquele trecho (sem salvar, e `Cmd + Z` se arrepende), `F7` leva à próxima ainda mostrando o antigo, e qualquer outra tecla fecha.
 
 **Arquivo `main.rs` novo ou vazio:** já vem com o `fn main()`, e o cursor dentro dele.
 

@@ -116,6 +116,9 @@
 ## Feito na v0.34.0
 - [x] PDFs com o lapdf: volta onde parou, páginas marcadas, e só as marcadas
 
+## Feito na v0.35.0
+- [x] `F6`: ver como o trecho era no último commit e desfazer só ele
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)
@@ -124,7 +127,6 @@
 - [ ] Usar no dia a dia e corrigir o que incomodar
 
 ## Depois
-- [ ] Marcas ao lado da linha: ver como era, desfazer só aquele trecho
 - [ ] Trocar em todo o projeto, lista de erros e índice do arquivo (o usuário ainda não escolheu)
 - [ ] Explorador: um pontinho no repositório com mudança sem commit ou commit sem enviar, se fizer falta
 - [ ] Auxílios do terminal embutidos, para funcionar em computador sem os plugins

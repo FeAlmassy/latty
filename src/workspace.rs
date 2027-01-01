@@ -96,6 +96,7 @@ gpui::actions!(
         NextProblem,
         NextChange,
         PreviousChange,
+        ShowBefore,
         PreviousProblem,
         References,
         ToggleHelp,
@@ -149,6 +150,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f5", Run, code),
         KeyBinding::new("shift-enter", Run, code),
         KeyBinding::new("f8", NextProblem, code),
+        KeyBinding::new("f6", ShowBefore, code),
         KeyBinding::new("f7", NextChange, code),
         KeyBinding::new("shift-f7", PreviousChange, code),
         KeyBinding::new("shift-f8", PreviousProblem, code),
@@ -452,6 +454,7 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Onde isto é usado", "Shift F12", Box::new(References)),
         ("Voltar para onde estava", "B", Box::new(GoBack)),
         ("Renomear em todo o projeto", "F2", Box::new(input::Rename)),
+        ("Como era antes", "F6", Box::new(ShowBefore)),
         ("Próxima mudança", "F7", Box::new(NextChange)),
         ("Mudança anterior", "Shift F7", Box::new(PreviousChange)),
         ("Próximo erro", "F8", Box::new(NextProblem)),
@@ -1846,6 +1849,19 @@ impl Workspace {
         };
         let m = key.modifiers;
         let plain = !m.platform && !m.control && !m.alt;
+        if editor.read(cx).seeing_before() {
+            cx.notify();
+            match key.key.as_str() {
+                "escape" => return editor.update(cx, |e, cx| e.close_before(cx)),
+                "enter" if plain && !m.shift => {
+                    editor.update(cx, |e, cx| e.undo_change(window, cx));
+                    return true;
+                }
+                "f6" | "f7" => return false,
+                // qualquer outra fecha e faz o de sempre
+                _ => editor.update(cx, |e, cx| e.close_before(cx)),
+            };
+        }
         if key.key == "escape" && plain {
             cx.notify();
             return editor.update(cx, |e, cx| {
@@ -2721,7 +2737,9 @@ impl Workspace {
         }
         let (_, e) = self.editor()?;
         let e = e.read(cx);
-        Some(if e.hopping().is_some() {
+        Some(if e.seeing_before() {
+            ("ANTES", p.red)
+        } else if e.hopping().is_some() {
             ("PULAR", p.peach)
         } else if self.shift {
             ("ANDAR", p.mauve)
@@ -3086,6 +3104,7 @@ impl Render for Workspace {
             LearnStop => |this, _w, cx| this.learn_stop(cx),
             Run => |this, window, cx| this.run(window, cx),
             GoBack => |this, window, cx| this.go_back(window, cx),
+            ShowBefore => |this, window, cx| if let Some((_, e)) = this.editor() { e.update(cx, |e, cx| e.toggle_before(window, cx)) },
             NextChange => |this, window, cx| if let Some((_, e)) = this.editor() { e.update(cx, |e, cx| e.next_change(false, window, cx)) },
             PreviousChange => |this, window, cx| if let Some((_, e)) = this.editor() { e.update(cx, |e, cx| e.next_change(true, window, cx)) },
             NextProblem => |this, window, cx| if let Some((_, e)) = this.editor() { e.update(cx, |e, cx| e.next_problem(false, window, cx)) },

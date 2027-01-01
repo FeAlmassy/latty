@@ -426,6 +426,54 @@ fn pular_entre_mudancas(cx: &mut TestAppContext) {
     assert_eq!(["shift-f7"; 3].map(|k| press(cx, k)), [15, 11, 3]);
 }
 
+#[gpui::test]
+fn ver_como_era_e_desfazer_o_trecho(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    repository(&root);
+    let file = root.join("antes.txt");
+    let old = "a\nb\nc\nd\ne\nf\n";
+    std::fs::write(&file, old).unwrap();
+    lagit::git::run(&root, &["add", "."]).unwrap();
+    lagit::git::run(&root, &["commit", "-qm", "antes"]).unwrap();
+    // a linha b mudou, a d sumiu e há uma nova no fim
+    let new = "a\nB\nc\ne\nf\ng\n";
+    std::fs::write(&file, new).unwrap();
+    let (w, cx) = open(&root, Start::File(file.clone()), cx);
+    let press = |cx: &mut VisualTestContext, keys: &str| {
+        cx.executor().advance_clock(Duration::from_millis(800));
+        cx.run_until_parked();
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        let (line, open) = w.read_with(cx, |w, cx| {
+            let e = w.focused_editor().unwrap();
+            (e.read(cx).here(cx).line, e.read(cx).seeing_before())
+        });
+        (editor_text(&w, cx), line, open)
+    };
+    let is = |text: &str, line, open| (text.to_string(), line, open);
+    // longe de uma mudança, vai até a próxima; Esc e o próprio F6 fecham
+    assert_eq!(press(cx, "f6"), is(new, 1, true));
+    assert_eq!(press(cx, "escape"), is(new, 1, false));
+    assert_eq!(press(cx, "f6 f6"), is(new, 1, false));
+    // andar fecha, e o Enter volta a ser só Enter
+    assert_eq!(press(cx, "f6 down"), is(new, 2, false));
+    // aberto, o F7 leva junto; o Enter desfaz só aquele trecho
+    assert_eq!(press(cx, "up f6 f7"), is(new, 3, true));
+    let back = "a\nB\nc\nd\ne\nf\ng\n";
+    assert_eq!(press(cx, "enter"), is(back, 3, false));
+    // nada foi salvo, e dá para se arrepender
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), new);
+    assert_eq!(press(cx, "cmd-z").0, new);
+    // linhas novas: somem. Linha mudada: volta
+    for _ in 0..3 {
+        press(cx, "f7 f6 enter");
+    }
+    assert_eq!(editor_text(&w, cx), old);
+    // igual ao commit: não há o que abrir
+    assert!(!press(cx, "f6").2);
+}
+
 #[test]
 #[cfg(target_os = "macos")]
 #[ignore = "gera imagens; rode quando mexer no visual"]
@@ -478,7 +526,64 @@ fn foto_marcas() {
             .unwrap()
             .save(out.join(format!("49-marcas-{theme}.png")))
             .unwrap();
+        // como era antes: uma linha mudada, e uma apagada
+        for (n, keys) in ["f6", "f7 f7"].into_iter().enumerate() {
+            for key in keys.split(' ') {
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+            }
+            for _ in 0..3 {
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+            }
+            cx.capture_screenshot(window.into())
+                .unwrap()
+                .save(out.join(format!("51-antes-{n}-{theme}.png")))
+                .unwrap();
+        }
     }
+    // muitas linhas apagadas, com a tela lá embaixo: sobe o bastante para mostrar tudo
+    let file = root.join("longo.txt");
+    let old: String = (1..=120).map(|n| format!("linha {n}\n")).collect();
+    std::fs::write(&file, &old).unwrap();
+    lagit::git::run(&root, &["add", "."]).unwrap();
+    lagit::git::run(&root, &["commit", "-qm", "longo"]).unwrap();
+    let gone: String = (41..=48).map(|n| format!("linha {n}\n")).collect();
+    std::fs::write(&file, old.replace(&gone, "")).unwrap();
+    let window = cx
+        .open_window(size(px(900.0), px(500.0)), |window, cx| {
+            let w = cx.new(|cx| new_workspace(root.clone(), Start::File(file), window, cx));
+            cx.new(|cx| crate::frame(w, window, cx))
+        })
+        .unwrap();
+    for i in 0..60 {
+        cx.advance_clock(Duration::from_millis(25));
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(25));
+        cx.update_window(window.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            let key = match i {
+                40..=44 => "pagedown",
+                50 => "shift-f7",
+                52 => "f6",
+                _ => return,
+            };
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        })
+        .unwrap();
+    }
+    cx.capture_screenshot(window.into())
+        .unwrap()
+        .save(out.join("51-antes-longo.png"))
+        .unwrap();
     latty_base::config::set(before);
 }
 

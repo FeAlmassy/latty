@@ -228,6 +228,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   com `window.on_mouse_event` no `paint` (veja o terminal).
 - **Depois de digitar, o GPUI ignora arquivos soltos na janela** até o mouse se mexer, e arrastar não conta como mexer.
   `Workspace::wake_mouse` contorna isso; o teste `arrastar_arquivos` cobre.
+- **Texto antigo no meio do arquivo (`lacode/src/before.rs`):** o editor só abre linhas vazias (`SpacerProvider`); o texto é
+  pintado por cima. Qualquer mudança no texto ou no commit fecha, senão o `Enter` trocaria o trecho errado.
 - **Marcas ao lado da linha (`lacode/src/changes.rs`):** para saber de um commit feito por fora, o editor olha a data de
   `.git/logs/HEAD` a cada 700 ms. Uma linha marcada inclui a quebra dela: trecho vazio quer dizer "apagaram aqui".
 - **`cfg!(test)` só vale na parte que está sendo testada:** a `base` não sabe que o latty está em teste.
