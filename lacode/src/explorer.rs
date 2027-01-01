@@ -259,7 +259,7 @@ fn lanes(entries: &[Entry]) -> Vec<Lanes> {
     out
 }
 
-/// Desenha as linhas, como no histórico do lagit: uma cor para cada pasta aberta.
+/// Desenha as linhas, como no histórico do lagit: uma cor para cada profundidade.
 fn rails(lane: Lanes, depth: usize) -> Vec<gpui::Div> {
     let Some(repo) = lane.repo else {
         return Vec::new();
@@ -280,7 +280,7 @@ fn rails(lane: Lanes, depth: usize) -> Vec<gpui::Div> {
     let mut out = Vec::new();
     let goes_on = |d: usize| lane.next & (1 << d.min(62)) != 0;
     if depth == repo && goes_on(depth + 1) {
-        // a linha nasce no símbolo do git
+        // a linha nasce na pasta do repositório
         out.push(bar(mid(repo) - 1.0, 21.0, 2.0, 5.0, colors[0]));
     }
     for d in repo..depth {
@@ -560,7 +560,6 @@ impl Render for Explorer {
                         let selected = i == this.selected;
                         let project = e.path == this.tree.project;
                         let (icon, color) = match e.dir {
-                            _ if e.repo => ("\u{e702}", p.peach),
                             true if this.tree.open.contains(&e.path) => ("\u{f07c}", p.blue),
                             true => ("\u{f07b}", p.blue),
                             false => ("\u{f15b}", p.overlay0),
@@ -586,7 +585,21 @@ impl Render for Explorer {
                                     .w(px(18.0))
                                     .flex_none()
                                     .text_color(theme::c(color))
-                                    .child(icon),
+                                    .relative()
+                                    .child(icon)
+                                    // repositório: o símbolo do git no canto da pasta
+                                    .when(e.repo, |d| {
+                                        d.child(
+                                            div()
+                                                .absolute()
+                                                .left(px(6.0))
+                                                .top(px(8.0))
+                                                .text_size(px(11.0))
+                                                .line_height(px(11.0))
+                                                .text_color(theme::c(p.peach))
+                                                .child("\u{e702}"),
+                                        )
+                                    }),
                             )
                             .child(
                                 div()

@@ -1,6 +1,6 @@
 [package]
 name = "lacode"
-version = "0.18.0"
+version = "0.18.1"
 edition = "2024"
 description = "lacode: a IDE do latty (editor, explorador e busca de arquivos)"
 publish = false
