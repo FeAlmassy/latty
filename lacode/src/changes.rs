@@ -133,10 +133,30 @@ pub fn compare(old: &str, new: &str) -> Vec<(Range<usize>, Kind)> {
     marks
 }
 
+/// Onde começa cada mudança. Marcas encostadas (uma linha mudada e as novas logo abaixo)
+/// são uma mudança só.
+pub fn places(marks: Vec<Range<usize>>) -> Vec<usize> {
+    let mut places = Vec::new();
+    let mut end = None;
+    for m in marks {
+        if end != Some(m.start) {
+            places.push(m.start);
+        }
+        end = Some(m.end);
+    }
+    places
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use Kind::*;
+
+    #[test]
+    fn encostadas_contam_como_uma() {
+        assert_eq!(places(vec![2..4, 4..8, 9..9, 12..14]), [2, 9, 12]);
+        assert!(places(Vec::new()).is_empty());
+    }
 
     #[test]
     fn o_que_mudou() {

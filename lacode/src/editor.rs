@@ -578,6 +578,29 @@ impl FileEditor {
         }
     }
 
+    /// Vai para a próxima mudança desde o último commit (ou a anterior), dando a volta no fim.
+    pub fn next_change(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.base.text.is_none() {
+            let why = "Sem marcas aqui: o arquivo não está em nenhum commit, ou é grande demais.";
+            return cx.emit(Say(why.into()));
+        }
+        let text = self.state.read(cx).text();
+        let lines = changes::places(self.changes(cx))
+            .into_iter()
+            .map(|at| text.offset_to_position(at).line);
+        let lines: Vec<_> = lines.collect();
+        let here = self.state.read(cx).cursor_position().line;
+        let next = if back {
+            lines.iter().rev().find(|l| **l < here).or(lines.last())
+        } else {
+            lines.iter().find(|l| **l > here).or(lines.first())
+        };
+        match next {
+            Some(line) => self.go_to_column(*line, 0, window, cx),
+            None => cx.emit(Say("Nada mudou aqui desde o último commit.".into())),
+        }
+    }
+
     /// Procura onde o nome embaixo do cursor é usado.
     pub fn find_references(&mut self, cx: &mut Context<Self>) {
         let Some(doc) = self.doc.clone() else {
