@@ -141,6 +141,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   shell (`-l -i`). O lagit roda fora do shell, só com o PATH básico do Mac.
 
 ## Armadilhas
+- **O `Root` do gpui-component pinta um fundo sólido** na janela toda, e a transparência some. Abra janelas com
+  `frame` (em `main.rs`), nunca com `Root::new` direto. Nas fotos não dá para ver a diferença de cara: atrás é tudo preto.
 - **Nos testes, a janela nasce sem estar na frente:** use `activate_window` se isso importar. E os avisos do
   sistema só são registrados depois de `set_app_identity`.
 - **Avisos do Mac só funcionam pelo `latty.app`.** Rodando o executável direto, são ignorados.

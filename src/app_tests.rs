@@ -31,7 +31,7 @@ fn open<'a>(
     let (_, cx) = cx.add_window_view(|window, cx| {
         let w = cx.new(|cx| Workspace::new(root, start, window, cx));
         workspace = Some(w.clone());
-        Root::new(w, window, cx)
+        crate::frame(w, window, cx)
     });
     cx.run_until_parked();
     (workspace.unwrap(), cx)
@@ -478,7 +478,7 @@ fn foto_links_ide() {
             .open_window(size(px(900.0), px(400.0)), |window, cx| {
                 let root = dir.path().into();
                 let w = cx.new(|cx| Workspace::new(root, Start::File(file), window, cx));
-                cx.new(|cx| Root::new(w, window, cx))
+                cx.new(|cx| crate::frame(w, window, cx))
             })
             .unwrap();
         for _ in 0..20 {
@@ -589,7 +589,7 @@ fn foto_aviso() {
                 w.open_path(&file, window, cx);
             });
             window.activate_window();
-            cx.new(|cx| Root::new(w, window, cx))
+            cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
     std::thread::sleep(Duration::from_secs(3));
@@ -890,7 +890,7 @@ fn foto_git() {
     let window = cx
         .open_window(size(px(1440.0), px(700.0)), |window, cx| {
             let w = cx.new(|cx| Workspace::new(root.into(), Start::Folder, window, cx));
-            cx.new(|cx| Root::new(w, window, cx))
+            cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
     let mut shot = |name: &str, keys: &str| {
@@ -2062,6 +2062,43 @@ fn menu_iniciar_cabe(cx: &mut TestAppContext) {
     }
 }
 
+/// O fundo da janela precisa deixar passar o que está atrás dela.
+#[cfg(target_os = "macos")]
+#[test]
+fn janela_transparente() {
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let dir = tempfile::tempdir().unwrap();
+    let window = cx
+        .open_window(size(px(800.0), px(600.0)), |window, cx| {
+            let root = dir.path().into();
+            let w = cx.new(|cx| Workspace::new(root, Start::Terminal, window, cx));
+            cx.new(|cx| crate::frame(w, window, cx))
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| {
+        // o menu iniciar escurece o que está atrás dele
+        window.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
+    let image = cx.capture_screenshot(window.into()).unwrap();
+    // nos testes, atrás da janela é tudo preto: se ele passa, o fundo escurece
+    let red = image.get_pixel(2, image.height() / 2).0[0];
+    let solid = (latty_base::theme::palette().base >> 16) as u8;
+    assert!(red < solid, "o fundo está sólido: {red} de {solid}");
+}
+
 /// O menu iniciar como aparece ao abrir, com uma sessão para continuar.
 #[cfg(target_os = "macos")]
 #[test]
@@ -2098,7 +2135,7 @@ fn foto_menu() {
             .open_window(size(px(width), px(height)), |window, cx| {
                 let root = dir.path().into();
                 let w = cx.new(|cx| Workspace::new(root, Start::Terminal, window, cx));
-                cx.new(|cx| Root::new(w, window, cx))
+                cx.new(|cx| crate::frame(w, window, cx))
             })
             .unwrap();
         cx.run_until_parked();
@@ -2136,7 +2173,7 @@ fn foto_notebook() {
         .open_window(size(px(1440.0), px(900.0)), |window, cx| {
             let root = file.parent().unwrap().into();
             let w = cx.new(|cx| Workspace::new(root, Start::File(file), window, cx));
-            cx.new(|cx| Root::new(w, window, cx))
+            cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
     let shots = [
@@ -2194,7 +2231,7 @@ fn foto() {
         .open_window(size(px(1440.0), px(900.0)), |window, cx| {
             let start = Start::File(repo.join("src/strip.rs"));
             let w = cx.new(|cx| Workspace::new(repo.into(), start, window, cx));
-            cx.new(|cx| Root::new(w, window, cx))
+            cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
     let mut shot = |name: &str, keys: &str| {
@@ -2274,7 +2311,7 @@ fn foto_temas() {
         .open_window(size(px(1440.0), px(900.0)), |window, cx| {
             let start = Start::File(repo.join("src/strip.rs"));
             let w = cx.new(|cx| Workspace::new(repo.into(), start, window, cx));
-            cx.new(|cx| Root::new(w, window, cx))
+            cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
     let send = |cx: &mut gpui::HeadlessAppContext, keys: &str| {
@@ -2334,7 +2371,7 @@ fn foto_codigo() {
         .open_window(size(px(1440.0), px(900.0)), |window, cx| {
             let start = Start::File(root.join("conta.py"));
             let w = cx.new(|cx| Workspace::new(root.clone(), start, window, cx));
-            cx.new(|cx| Root::new(w, window, cx))
+            cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
     let mut shot = |name: &str, keys: &str| {

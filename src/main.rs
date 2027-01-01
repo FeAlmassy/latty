@@ -21,7 +21,8 @@ mod app_tests;
 use std::path::PathBuf;
 
 use gpui::{
-    App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, point, prelude::*, px, size,
+    App, Bounds, Context, Entity, TitlebarOptions, Window, WindowBounds, WindowOptions, point,
+    prelude::*, px, size,
 };
 use gpui_component::Root;
 use workspace::{Start, Workspace};
@@ -58,6 +59,12 @@ pub fn init(cx: &mut App) {
     lacode::bind_keys(cx);
     lagit::bind_keys(cx);
     workspace::bind_keys(cx);
+}
+
+/// O que envolve a janela toda. Por padrão ele pinta um fundo sólido, que esconderia a
+/// transparência: quem pinta o fundo é o `Workspace`.
+fn frame(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Root>) -> Root {
+    Root::new(workspace, window, cx).bg(gpui::transparent_black())
 }
 
 /// Onde fica o que o latty guarda de uma vez para outra.
@@ -158,7 +165,7 @@ fn main() {
                 weak.update(cx, |w, cx| w.should_close(window, cx))
                     .unwrap_or(true)
             });
-            cx.new(|cx| Root::new(workspace, window, cx))
+            cx.new(|cx| frame(workspace, window, cx))
         })
         .detach_and_log_err(cx);
         cx.activate(true);

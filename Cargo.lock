@@ -3412,7 +3412,7 @@ dependencies = [
 
 [[package]]
 name = "latty"
-version = "0.22.1"
+version = "0.22.2"
 dependencies = [
  "alacritty_terminal",
  "futures",
