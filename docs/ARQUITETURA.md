@@ -18,6 +18,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/workspace.rs` | junta tudo: tiles, barras, atalhos (`bind_keys`), `commands()`, o que abre por cima (`Overlay`) |
 | `src/overkill.rs` | o overkill: a janela dos agentes, o menu dela, mouse, teclas e desenho |
 | `src/helpers.rs` | os subagentes, lidos do que o Claude e o Antigravity gravam no disco, sem tela |
+| `src/overkill/links.rs` | as ligações entre agentes: painel, entrega da resposta e linhas |
+| `src/overkill/bring.rs` | as cópias na tela: abrir nelas e trazer o trabalho |
+| `src/copies.rs` | as cópias do projeto (`git worktree`), sem tela |
 | `src/board.rs` | o mapa do overkill, só matemática: câmera, zoom, vizinho, lugar livre |
 | `src/menu.rs` | menu iniciar, em três abas |
 | `src/dropped.rs` | arquivos arrastados para o terminal: o caminho escrito e a cópia dos prints provisórios |
@@ -90,6 +93,12 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   `finished`). No Antigravity o arquivo é o próprio registro (`--log-file`), que cita a conversa; nela, o resultado de
   `invoke_subagent` traz a conversa de cada subagente. Não usamos os ganchos dele: só existem na configuração da pessoa.
   Os painéis são `Node` também (`Body::Helper`), para andar, arrastar e zoom valerem igual.
+- **Ligações no overkill:** o mesmo `Watcher` diz de quem é a vez (`Turn`): no Claude, `stop_reason: end_turn` na conversa; no
+  Antigravity, uma resposta pronta sem ferramenta. Com subagentes ainda trabalhando, não conta como resposta final. A entrega
+  (`deliver`) só acontece com o outro livre e aceitando colagem protegida: no meio do trabalho o texto poderia cair numa pergunta
+  de permissão, e sem a colagem cada linha seria um Enter. O Enter sozinho vai 0,4 s depois, senão faria parte do texto colado.
+- **Cópias no overkill:** `Twin` é um `git worktree` em `../<projeto>-<agente>-<n>`, branch `overkill/<agente>-<n>`, travado com
+  `overkill <processo>` enquanto em uso. Ao soltar, só é apagado se estiver igual ao projeto, contando os arquivos que o Git ignora.
 - **Sobra de espaço:** vai para o último editor, menos se ele for a coluna focada que o
   usuário redimensionou (senão `Cmd =` não faria nada).
 - **Terminal:** uma thread lê o shell e manda avisos por um canal. A interface junta os

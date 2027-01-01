@@ -122,6 +122,9 @@ Os terminais ficam soltos num mapa:
 | `Cmd + Enter` | um terminal comum |
 | `Cmd + W` / `Cmd + Q` | fechar o terminal / o overkill |
 | `Cmd + Shift + W` | tirar da tela os subagentes que terminaram |
+| `Cmd + L` | ligar o agente em uso a outro |
+| `Cmd + Shift + L` | mandar agora a última resposta dele |
+| `Cmd + J` | trazer para o projeto o que ele fez na cópia |
 
 Com o mouse: arraste o fundo para andar, e o título para mudar um terminal de lugar. Dois dedos andam pelo mapa (em cima do
 terminal em uso, rolam o texto dele), e a pinça ou `Cmd` + rolagem dá zoom. Quem espera você fica com a borda laranja e um sino.
@@ -130,7 +133,19 @@ terminal em uso, rolam o texto dele), e a pinça ou `Cmd` + rolagem dá zoom. Qu
 está fazendo. É para ler: não dá para escrever nele. Ao terminar, encolhe e mostra a resposta; `Enter` (ou a setinha no título)
 abre de novo, e `↑ ↓` rolam. `Cmd + setas` também andam por eles. Fechar um painel só o tira da tela: o trabalho continua.
 
-Todos trabalham na mesma pasta: cuidado ao pedir a dois que mexam no mesmo arquivo. Fechar a janela fecha os agentes, sem perguntar.
+**Ligações:** `Cmd + L` mostra os outros agentes; `Enter` liga, e a linha aparece. Com o mouse, arraste o elo do título até o outro
+terminal. Quando o primeiro termina, a resposta dele chega **escrita** no outro, e você aperta `Enter` (ou edita antes). Se o outro
+estiver trabalhando, ela espera, e a etiqueta da linha vira uma ampulheta. Para irem e voltarem, ligue um de cada lado. Um subagente
+também pode ser ligado a outro agente. Cada ligação pode ser "sozinho, até 5 vezes": aí ela aperta o `Enter`, menos se você já tiver
+algo escrito ali, e na quinta vez volta a ser com você. O GPT recebe, mas não manda.
+
+**Cópias:** sem elas, todos trabalham na mesma pasta: cuidado ao pedir a dois que mexam no mesmo arquivo. Marque "Uma cópia do projeto
+para cada um" no menu, e cada agente ganha uma pasta ao lado do projeto (`projeto-claude-1`). Precisa de Git, e as mudanças ainda sem
+commit não vão junto. `Cmd + J` mostra o que ele mudou, e `Enter` traz: um commit na cópia e a junção no projeto. Se dois mexeram no
+mesmo lugar, abre o lagit para você escolher. Ao fechar, a cópia sem nada de novo some; com trabalho, fica, e o próximo agente
+continua nela.
+
+Fechar a janela fecha os agentes, sem perguntar.
 
 ## Atalhos
 

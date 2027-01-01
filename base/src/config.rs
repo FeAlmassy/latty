@@ -112,6 +112,8 @@ pub struct Config {
     pub overkill_claude: u8,
     pub overkill_gemini: u8,
     pub overkill_gpt: u8,
+    /// No overkill, cada agente trabalha numa cópia do projeto só dele.
+    pub overkill_copias: bool,
     /// Prompt só com a seta, em vez do que está no Starship do usuário.
     pub prompt_minimo: bool,
     /// Copiar o que foi selecionado com o mouse: "tudo", "terminal" ou "nao".
@@ -157,6 +159,7 @@ impl Default for Config {
             overkill_claude: 1,
             overkill_gemini: 1,
             overkill_gpt: 0,
+            overkill_copias: false,
             prompt_minimo: true,
             copiar_ao_selecionar: "tudo".into(),
             inteligencia: true,
@@ -286,6 +289,11 @@ fn store(text: &str, new: &Config) -> Result<String, String> {
         new.formatar_ao_salvar.into(),
     );
     put(old.avisos != new.avisos, "avisos", new.avisos.into());
+    put(
+        old.overkill_copias != new.overkill_copias,
+        "overkill_copias",
+        new.overkill_copias.into(),
+    );
     for (old, new, key) in [
         (old.overkill_claude, new.overkill_claude, "overkill_claude"),
         (old.overkill_gemini, new.overkill_gemini, "overkill_gemini"),
@@ -433,6 +441,7 @@ mod tests {
         c.opacidade = 0.8;
         c.cantos = 4.0;
         c.overkill_gemini = 3;
+        c.overkill_copias = true;
         let new = store(text, &c).unwrap();
         assert!(new.starts_with("# minha nota\nclaude = \"x\" # fica\nopacidade = 0.8\n"));
         assert_eq!(parse(&new).unwrap(), c);

@@ -19,10 +19,17 @@ use gpui::{
 use lagit::review;
 use latty_base::{Tip, config, config::MOST_AGENTS, theme, welcome};
 
+mod bring;
+mod links;
+
+use bring::Work;
+use links::Link;
+
 use crate::{
     alerts,
     board::{self, Camera},
-    helpers::{Kind, Seen, Watcher},
+    copies::{self, Twin},
+    helpers::{Kind, Seen, Turn, Watcher},
     remote,
     shortcuts::{Keys, Page},
     strip::{Dir, Rect},
@@ -52,6 +59,9 @@ gpui::actions!(
         AddTerminal,
         CloseNode,
         CloseDone,
+        Connect,
+        SendNow,
+        Bring,
         Quit
     ]
 );
@@ -78,8 +88,9 @@ const STACK: f32 = 24.0;
 /// A altura dele trabalhando, e encolhido depois de terminar.
 const OPEN_H: f32 = 330.0;
 const DONE_H: f32 = 92.0;
-/// Só o fim do trabalho é desenhado.
+/// Só o fim do trabalho é desenhado, e de cada fala, até tantas letras.
 const SHOWN: usize = 120;
+const LETTERS: usize = 4000;
 /// De quanto em quanto tempo procura novidades dos subagentes.
 const LOOK: Duration = Duration::from_millis(500);
 /// Um programa que fecha antes disto nem chegou a abrir: o erro fica na tela.
@@ -103,7 +114,8 @@ pub fn bind_keys(cx: &mut App) {
         "shift-up" => PushUp, "shift-down" => PushDown,
         "=" => ZoomIn, "+" => ZoomIn, "-" => ZoomOut, "0" => ShowAll, "f" => ComeNear,
         "shift-c" => AddClaude, "shift-g" => AddGemini, "shift-o" => AddGpt,
-        "enter" => AddTerminal, "w" => CloseNode, "shift-w" => CloseDone, "k" => ToggleHelp, "q" => Quit,
+        "enter" => AddTerminal, "w" => CloseNode, "shift-w" => CloseDone,
+        "l" => Connect, "shift-l" => SendNow, "j" => Bring, "k" => ToggleHelp, "q" => Quit,
     }
     cx.bind_keys(keys);
 }
@@ -121,12 +133,16 @@ fn tips() -> Vec<Tip> {
         tip("W", "fechar o terminal"),
         tip("Shift W", "tirar subagentes prontos"),
         Tip::show("Enter", "abrir ou encolher subagente"),
+        tip("L", "ligar a outro agente"),
+        tip("Shift L", "mandar a resposta agora"),
+        tip("J", "trazer o trabalho da cópia"),
         tip("Shift C", "mais um Claude"),
         tip("Shift G", "mais um Gemini"),
         tip("Enter", "terminal comum"),
         tip("Q", "fechar o overkill"),
         Tip::show("Arrastar o fundo", "andar pelo mapa"),
         Tip::show("Arrastar o título", "mudar o terminal de lugar"),
+        Tip::show("Arrastar o elo", "ligar a outro agente"),
         tip("rolagem", "zoom onde está o mouse"),
         Tip::show("Dois cliques", "chegar perto, no título"),
     ]
@@ -151,6 +167,16 @@ impl Agent {
             Agent::Gemini => "Gemini",
             Agent::Gpt => "GPT",
             Agent::Shell => "Terminal",
+        }
+    }
+
+    /// Nos nomes das pastas e das branches.
+    fn slug(self) -> &'static str {
+        match self {
+            Agent::Claude => "claude",
+            Agent::Gemini => "gemini",
+            Agent::Gpt => "gpt",
+            Agent::Shell => "terminal",
         }
     }
 
@@ -243,6 +269,7 @@ struct Watch {
     notes: PathBuf,
     /// Os que a pessoa tirou da tela.
     hidden: HashSet<String>,
+    turn: Turn,
 }
 
 impl Drop for Watch {
@@ -263,6 +290,12 @@ struct Node {
     failed: bool,
     /// Chamou a pessoa, e ela ainda não foi ver.
     calling: bool,
+    /// A cópia do projeto em que trabalha. `None`: no próprio projeto.
+    twin: Option<Twin>,
+    /// A resposta de quem está escrita aqui, e quantos Enters havia quando chegou.
+    got: Option<(String, u64)>,
+    /// Quando uma ligação apertou o Enter sozinha aqui.
+    alone_at: Option<Instant>,
 }
 
 impl Node {
@@ -313,8 +346,7 @@ fn clean(notes: &Path) {
         let pid = name
             .to_str()
             .and_then(|n| n.split_once('-')?.0.parse().ok());
-        // SAFETY: o sinal 0 não faz nada; só diz se o processo existe
-        if pid.is_some_and(|pid: i32| pid > 0 && unsafe { libc::kill(pid, 0) } != 0) {
+        if pid.is_some_and(|pid| !copies::alive(pid)) {
             std::fs::remove_file(file.path()).ok();
         }
     }
@@ -352,6 +384,22 @@ impl Glide {
 enum Drag {
     Map(Point<Pixels>),
     Node(u64, Point<Pixels>),
+    /// Puxando uma ligação deste.
+    Link(u64, Point<Pixels>),
+}
+
+/// O que está aberto por cima do mapa, além da ajuda.
+enum Panel {
+    /// `touched`: a pessoa já mudou alguma coisa.
+    Links {
+        from: u64,
+        row: usize,
+        touched: bool,
+    },
+    Bring {
+        id: u64,
+        work: Work,
+    },
 }
 
 pub struct Overkill {
@@ -362,6 +410,13 @@ pub struct Overkill {
     menu: bool,
     row: usize,
     counts: [u8; 3],
+    /// Uma cópia do projeto para cada um, e se dá: `Ok(true)` é com mudanças sem commit.
+    copies: bool,
+    can_copy: Option<Result<bool, String>>,
+    copying: bool,
+    links: Vec<Link>,
+    panel: Option<Panel>,
+    panel_focus: FocusHandle,
     nodes: Vec<Node>,
     /// Onde anotar as conversas. `None`: não procura subagentes.
     notes: Option<PathBuf>,
@@ -403,16 +458,37 @@ impl Overkill {
                     continue;
                 }
                 let look = async move {
-                    let look =
-                        |(id, w): (u64, Arc<Mutex<Watcher>>)| Some((id, w.lock().ok()?.look()));
+                    let look = |(id, w): (u64, Arc<Mutex<Watcher>>)| {
+                        let mut w = w.lock().ok()?;
+                        Some((id, w.look(), w.turn()))
+                    };
                     all.into_iter().filter_map(look).collect::<Vec<_>>()
                 };
                 let seen = cx.background_executor().spawn(look).await;
-                let took = this.update(cx, |this, cx| this.take(seen, cx));
+                let took = this.update_in(cx, |this, window, cx| this.take(seen, window, cx));
                 if took.is_err() {
                     return;
                 }
             }
+        })
+        .detach();
+        let folder = root.clone();
+        let can = cx
+            .background_executor()
+            .spawn(async move { copies::possible(&folder) });
+        cx.spawn(async move |this, cx| {
+            let can = can.await;
+            this.update(cx, |this, cx| {
+                this.can_copy = Some(can);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        // ao sair pelo menu do sistema a janela não é desmontada, e as cópias vazias ficariam
+        cx.on_app_quit(|this, _| {
+            this.nodes.iter_mut().for_each(|n| n.twin = None);
+            async {}
         })
         .detach();
         let c = config::get();
@@ -436,6 +512,12 @@ impl Overkill {
             menu: true,
             row: 0,
             counts: [c.overkill_claude, c.overkill_gemini, c.overkill_gpt],
+            copies: c.overkill_copias,
+            can_copy: None,
+            copying: false,
+            links: Vec::new(),
+            panel: None,
+            panel_focus: cx.focus_handle(),
             nodes: Vec::new(),
             notes,
             watches: HashMap::new(),
@@ -463,7 +545,8 @@ impl Overkill {
         if !self.menu || e.keystroke.modifiers.modified() {
             return;
         }
-        let n = AGENTS.len();
+        // a última linha é a das cópias
+        let n = AGENTS.len() + 1;
         match e.keystroke.key.as_str() {
             "up" => self.row = (self.row + n - 1) % n,
             "down" | "tab" => self.row = (self.row + 1) % n,
@@ -478,6 +561,9 @@ impl Overkill {
     }
 
     fn count(&mut self, row: usize, more: bool) {
+        if row == AGENTS.len() {
+            return self.mark(row);
+        }
         let n = &mut self.counts[row];
         *n = if more {
             (*n + 1).min(MOST_AGENTS)
@@ -489,24 +575,45 @@ impl Overkill {
 
     /// Marca ou desmarca o agente.
     fn mark(&mut self, row: usize) {
-        self.counts[row] = u8::from(self.counts[row] == 0);
         self.notice = None;
+        if row == AGENTS.len() {
+            match &self.can_copy {
+                Some(Err(why)) => self.notice = Some(format!("Não dá para copiar: {why}").into()),
+                _ => self.copies = !self.copies,
+            }
+            return;
+        }
+        self.counts[row] = u8::from(self.counts[row] == 0);
     }
 
     /// Abre o que foi escolhido, e lembra para a próxima vez.
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.copying {
+            return;
+        }
         if self.counts.iter().all(|n| *n == 0) {
             self.notice = Some("Marque pelo menos um agente".into());
             return cx.notify();
         }
         self.notice = None;
         self.remember();
-        self.menu = false;
-        for (agent, count) in AGENTS.into_iter().zip(self.counts) {
-            for _ in 0..count {
-                self.add(agent, window, cx);
-            }
+        let all = AGENTS.into_iter().zip(self.counts);
+        let all = all.flat_map(|(agent, n)| std::iter::repeat_n(agent, n.into()));
+        if self.copies_on() {
+            return self.add_with_copies(all.collect(), true, window, cx);
         }
+        for agent in all {
+            self.add(agent, None, window, cx);
+        }
+        self.started(window, cx);
+    }
+
+    fn copies_on(&self) -> bool {
+        self.copies && !matches!(self.can_copy, Some(Err(_)))
+    }
+
+    /// Os do menu já abriram.
+    fn started(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // nenhum abriu: o aviso diz por quê, e dá para tentar de novo
         self.menu = self.nodes.is_empty();
         self.focused = self.nodes.first().map(|n| n.id);
@@ -515,11 +622,16 @@ impl Overkill {
     }
 
     fn remember(&mut self) {
-        let mut c = (*config::get()).clone();
-        let before = [c.overkill_claude, c.overkill_gemini, c.overkill_gpt];
-        if before == self.counts {
+        // as preferências valem para o programa todo, e os testes rodam juntos
+        if cfg!(test) {
             return;
         }
+        let mut c = (*config::get()).clone();
+        let before = [c.overkill_claude, c.overkill_gemini, c.overkill_gpt];
+        if before == self.counts && c.overkill_copias == self.copies {
+            return;
+        }
+        c.overkill_copias = self.copies;
         [c.overkill_claude, c.overkill_gemini, c.overkill_gpt] = self.counts;
         config::set(c);
         if let Err(e) = config::save() {
@@ -572,9 +684,22 @@ impl Overkill {
     }
 
     /// Novidades dos subagentes: abre o painel de quem chegou e atualiza os outros.
-    fn take(&mut self, news: Vec<(u64, Vec<Seen>)>, cx: &mut Context<Self>) {
+    fn take(
+        &mut self,
+        news: Vec<(u64, Vec<Seen>, Turn)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (mut changed, mut resized) = (false, false);
-        for (owner, all) in news {
+        // respostas finais que acabaram de chegar
+        let mut said: Vec<(u64, Arc<str>)> = Vec::new();
+        for (owner, all, turn) in news {
+            if let Some(watch) = self.watches.get_mut(&owner) {
+                if turn.count > watch.turn.count {
+                    said.extend(turn.answer.clone().map(|a| (owner, a)));
+                }
+                watch.turn = turn;
+            }
             for seen in all {
                 let hidden = self
                     .watches
@@ -584,16 +709,19 @@ impl Overkill {
                 if hidden != Some(false) {
                     continue;
                 }
-                let mine = |h: &&mut Helper| h.owner == owner && h.seen.id == seen.id;
-                let known = self
-                    .nodes
-                    .iter_mut()
-                    .filter_map(Node::helper_mut)
-                    .find(mine);
+                let mine = |n: &&mut Node| {
+                    let h = n.helper();
+                    h.is_some_and(|h| h.owner == owner && h.seen.id == seen.id)
+                };
+                let known = self.nodes.iter_mut().find(mine);
+                let known = known.and_then(|n| Some((n.id, n.helper_mut()?)));
                 match known {
-                    Some(h) if h.seen.same(&seen) => {}
-                    Some(h) => {
+                    Some((_, h)) if h.seen.same(&seen) => {}
+                    Some((id, h)) => {
                         let before = h.open();
+                        if seen.done && !h.seen.done {
+                            said.extend(seen.answer().map(|a| (id, Arc::from(a))));
+                        }
                         h.seen = seen;
                         resized |= before != h.open();
                         changed = true;
@@ -608,6 +736,11 @@ impl Overkill {
         if resized {
             self.arrange();
         }
+        for (from, text) in said {
+            self.answered(from, text);
+            changed = true;
+        }
+        self.deliver(false, window, cx);
         if changed {
             cx.notify();
         }
@@ -649,6 +782,9 @@ impl Overkill {
             born: Instant::now(),
             failed: false,
             calling: false,
+            twin: None,
+            got: None,
+            alone_at: None,
         });
     }
 
@@ -711,6 +847,7 @@ impl Overkill {
                 self.focused = owner;
             }
         }
+        self.cut_loose();
         self.arrange();
         self.sync(window, cx);
     }
@@ -751,7 +888,13 @@ impl Overkill {
         cx.notify();
     }
 
-    fn add(&mut self, agent: Agent, window: &mut Window, cx: &mut Context<Self>) -> Option<u64> {
+    fn add(
+        &mut self,
+        agent: Agent,
+        twin: Option<Twin>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
         let command = AGENTS.iter().position(|a| *a == agent);
         let command = command.and_then(|i| self.commands[i].clone());
         // só o programa de verdade guarda os pedidos, e só ele sabe responder
@@ -765,7 +908,8 @@ impl Overkill {
         let watcher = notes.clone().and_then(|n| agent.watcher(n));
         let command =
             command.map(|c| alerts::with_hooks(&c, bell, latty.as_deref(), notes.as_deref()));
-        let session = match terminal::spawn(command.as_deref(), self.root.clone()) {
+        let folder = twin.as_ref().map_or(&self.root, |t| &t.0.inside).clone();
+        let session = match terminal::spawn(command.as_deref(), folder) {
             Ok(session) => session,
             Err(e) => {
                 self.notice = Some(format!("Não consegui abrir o {}: {e}", agent.name()).into());
@@ -785,6 +929,7 @@ impl Overkill {
                 watcher: Arc::new(Mutex::new(watcher)),
                 notes,
                 hidden: HashSet::new(),
+                turn: Turn::default(),
             };
             self.watches.insert(id, watch);
         }
@@ -809,6 +954,9 @@ impl Overkill {
             born: Instant::now(),
             failed: false,
             calling: false,
+            twin,
+            got: None,
+            alone_at: None,
         });
         Some(id)
     }
@@ -818,7 +966,10 @@ impl Overkill {
         if self.menu {
             return;
         }
-        if let Some(id) = self.add(agent, window, cx) {
+        if agent != Agent::Shell && self.copies_on() {
+            return self.add_with_copies(vec![agent], false, window, cx);
+        }
+        if let Some(id) = self.add(agent, None, window, cx) {
             self.focused = Some(id);
             self.follow();
             self.sync(window, cx);
@@ -846,10 +997,16 @@ impl Overkill {
                 self.focused = owner;
                 self.follow();
             }
+            self.cut_loose();
             self.arrange();
             return self.sync(window, cx);
         }
-        let gone = self.nodes.remove(at);
+        let mut gone = self.nodes.remove(at);
+        // soltar a cópia chama o git: em segundo plano, depois de o programa fechar
+        if let Some(twin) = gone.twin.take() {
+            let drop = async move { drop(twin) };
+            cx.background_executor().spawn(drop).detach();
+        }
         self.watches.remove(&id);
         // os subagentes vão junto
         let was = self.focused;
@@ -874,6 +1031,7 @@ impl Overkill {
             self.follow();
         }
         self.menu = self.nodes.is_empty();
+        self.cut_loose();
         self.arrange();
         self.sync(window, cx);
     }
@@ -889,6 +1047,7 @@ impl Overkill {
     /// Fecha o que estiver por cima e devolve o teclado ao terminal em uso.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.help = None;
+        self.panel = None;
         let focus = self.current().map(|n| match &n.body {
             Body::Terminal(t) => t.focus_handle(cx),
             Body::Helper(h) => h.focus.clone(),
@@ -995,6 +1154,7 @@ impl Overkill {
 
     fn go(&mut self, dir: Dir, window: &mut Window, cx: &mut Context<Self>) {
         let all: Vec<_> = self.nodes.iter().map(|n| (n.id, n.place)).collect();
+        self.notice = None;
         let next = self.focused.and_then(|id| board::neighbor(&all, id, dir));
         if let Some(id) = next {
             self.focused = Some(id);
@@ -1109,10 +1269,11 @@ impl Overkill {
             self.drag = None;
             return cx.notify();
         }
-        let (Drag::Map(last) | Drag::Node(_, last)) = drag;
+        let (Drag::Map(last) | Drag::Node(_, last) | Drag::Link(_, last)) = drag;
         let by = e.position - std::mem::replace(last, e.position);
         match *drag {
             Drag::Map(_) => self.pan(by, cx),
+            Drag::Link(..) => cx.notify(),
             Drag::Node(id, _) => {
                 let zoom = self.camera.now().zoom;
                 if let Some(node) = self.nodes.iter_mut().find(|n| n.id == id) {
@@ -1291,6 +1452,57 @@ impl Overkill {
             .child(arrow(true, cx))
     }
 
+    /// A linha das cópias do projeto.
+    fn render_copies_row(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let p = theme::palette();
+        let (i, on) = (AGENTS.len(), self.copies_on());
+        let note = match &self.can_copy {
+            Some(Err(why)) => Some((why.clone(), p.overlay0)),
+            Some(Ok(true)) if on => {
+                let text = "as mudanças ainda sem commit não vão junto";
+                Some((text.to_string(), p.peach))
+            }
+            _ if on => Some(("ficam ao lado da pasta do projeto".into(), p.overlay0)),
+            _ => None,
+        };
+        div()
+            .id("copias")
+            .mt_2()
+            .px_3()
+            .py_2()
+            .flex()
+            .gap_3()
+            .cursor_pointer()
+            .rounded(theme::small_radius())
+            .when(i == self.row, |d| d.bg(theme::c(p.surface1)))
+            .when(!on, |d| d.text_color(theme::c(p.overlay0)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.row = i;
+                    this.mark(i);
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .text_color(theme::c(if on { p.green } else { p.overlay0 }))
+                    .child(if on { "\u{f14a}" } else { "\u{f096}" }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child("Uma cópia do projeto para cada um")
+                    .children(note.map(|(text, color)| {
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(theme::c(color))
+                            .child(text)
+                    })),
+            )
+    }
+
     fn render_menu(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = theme::palette();
         let rows: Vec<_> = (0..AGENTS.len()).map(|i| self.render_row(i, cx)).collect();
@@ -1302,7 +1514,7 @@ impl Overkill {
                 .text_color(theme::c(p.overlay0))
                 .child(text)
         };
-        let tall = f32::from(window.viewport_size().height) >= 520.0;
+        let tall = f32::from(window.viewport_size().height) >= 580.0;
         div()
             .size_full()
             .p_3()
@@ -1324,7 +1536,8 @@ impl Overkill {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .children(rows),
+                    .children(rows)
+                    .child(self.render_copies_row(cx)),
             )
             .child(
                 div()
@@ -1381,12 +1594,17 @@ impl Overkill {
                         moving.update(cx, |this, cx| this.mouse_move(e, cx));
                     }
                 });
-                window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                     if phase == DispatchPhase::Capture {
                         this.update(cx, |this, cx| {
-                            if this.drag.take().is_some() {
-                                cx.notify();
+                            match this.drag.take() {
+                                Some(Drag::Link(from, _)) => {
+                                    this.drop_link(from, e.position, window, cx)
+                                }
+                                Some(_) => {}
+                                None => return,
                             }
+                            cx.notify();
                         });
                     }
                 });
@@ -1501,7 +1719,10 @@ impl Overkill {
                 .pb(px(6.0 * zoom))
                 .when(aside, |d| d.pl(px(16.0 * zoom)))
                 .text_color(theme::c(color))
-                .child(format!("{mark}{}", l.text))
+                .child(match l.text.char_indices().nth(LETTERS) {
+                    Some((end, _)) => format!("{mark}{}…", &l.text[..end]),
+                    None => format!("{mark}{}", l.text),
+                })
         });
         let (tall, this) = (h.tall.clone(), cx.entity());
         let measure = canvas(
@@ -1536,7 +1757,10 @@ impl Overkill {
         let r = camera.show(&node.place, self.view);
         let focused = self.focused == Some(id);
         let color = theme::c(node.agent.color());
-        let border = if node.calling {
+        let pulled = matches!(self.drag, Some(Drag::Link(from, _)) if from != id)
+            && node.terminal().is_some()
+            && node.agent != Agent::Shell;
+        let border = if node.calling || pulled {
             theme::c(p.peach)
         } else if focused {
             color
@@ -1571,7 +1795,14 @@ impl Overkill {
                     }),
                 )
         });
+        let got = self.got(node, cx);
+        let arrived = got.is_some();
         let title = match (node.failed, title.is_empty()) {
+            _ if got.is_some() => format!(
+                "{} · chegou a resposta do {}: aperte Enter",
+                node.name(),
+                got.unwrap_or_default()
+            ),
             (true, _) => format!(
                 "{} · não abriu ({}+W fecha)",
                 node.name(),
@@ -1590,7 +1821,11 @@ impl Overkill {
             .px(px(12.0 * zoom))
             .text_size(px(13.0 * zoom))
             .cursor(CursorStyle::OpenHand)
-            .text_color(if focused { color } else { theme::c(p.overlay0) })
+            .text_color(match (arrived, focused) {
+                (true, _) => theme::c(p.peach),
+                (_, true) => color,
+                _ => theme::c(p.overlay0),
+            })
             .when(focused, |d| d.font_weight(FontWeight::BOLD))
             .on_mouse_down(
                 MouseButton::Left,
@@ -1603,7 +1838,11 @@ impl Overkill {
                 }),
             )
             .child(div().flex_none().child(node.agent.icon()))
+            .when(node.twin.is_some(), |d| {
+                d.child(div().flex_none().child("\u{f0c5}"))
+            })
             .child(div().flex_1().min_w_0().truncate().child(title))
+            .children(self.render_port(node, zoom, cx))
             .children(toggle)
             .when(node.calling, |d| {
                 let bell = div().flex_none().text_color(theme::c(p.peach));
@@ -1679,6 +1918,75 @@ impl Overkill {
             .into_any_element()
     }
 
+    /// De quem é a resposta escrita aqui, se ninguém apertou Enter desde então.
+    fn got(&self, node: &Node, cx: &App) -> Option<String> {
+        let (name, enters) = node.got.as_ref()?;
+        let now = node.terminal()?.read(cx).enters();
+        (now == *enters).then(|| name.clone())
+    }
+
+    // ---------------------------------------------------------- painéis
+
+    fn open_panel(&mut self, panel: Panel, window: &mut Window, cx: &mut Context<Self>) {
+        self.help = None;
+        self.notice = None;
+        self.panel = Some(panel);
+        self.panel_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    fn panel_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if e.keystroke.modifiers.modified() {
+            return;
+        }
+        cx.stop_propagation();
+        match (e.keystroke.key.as_str(), &self.panel) {
+            ("escape", _) | (_, None) => self.sync(window, cx),
+            (key, Some(Panel::Links { .. })) => self.links_key(key, window, cx),
+            (key, Some(Panel::Bring { .. })) => self.bring_key(key, window, cx),
+        }
+    }
+
+    fn panel_box(&self, title: String) -> gpui::Div {
+        let p = theme::palette();
+        div()
+            .w(px(520.0))
+            .max_w_full()
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .rounded(theme::radius())
+            .border_1()
+            .border_color(theme::c(p.surface1))
+            .bg(theme::c(p.mantle))
+            .child(div().font_weight(FontWeight::BOLD).child(title))
+    }
+
+    fn small(text: SharedString) -> gpui::Div {
+        div()
+            .flex_none()
+            .text_center()
+            .text_size(px(13.0))
+            .text_color(theme::c(theme::palette().overlay0))
+            .child(text)
+    }
+
+    fn render_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let content = match self.panel.as_ref()? {
+            Panel::Links { from, row, .. } => self.render_links_panel(*from, *row, cx),
+            Panel::Bring { id, work } => self.render_bring_panel(*id, work),
+        };
+        let panel = div()
+            .track_focus(&self.panel_focus)
+            .on_key_down(
+                cx.listener(|this, e: &KeyDownEvent, window, cx| this.panel_key(e, window, cx)),
+            )
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(content);
+        Some(panel.into_any_element())
+    }
+
     fn render_map(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if std::mem::take(&mut self.fit)
             && let Some(to) = Camera::fit(&self.places(), self.view, MARGIN, 1.0)
@@ -1725,7 +2033,10 @@ impl Overkill {
             }))
             .child(self.render_ground(camera, cx))
             .child(self.render_links(camera))
+            .child(self.render_wires(camera))
+            .children(self.render_tags(camera, cx))
             .children(nodes)
+            .children(self.render_pulled(camera))
             .into_any_element()
     }
 }
@@ -1750,7 +2061,9 @@ impl Render for Overkill {
         } else {
             self.render_map(window, cx)
         };
-        let help = self.help.clone().map(|keys| {
+        let over = self.help.clone().map(IntoElement::into_any_element);
+        let over = over.or_else(|| self.render_panel(cx));
+        let help = over.map(|over| {
             div()
                 .absolute()
                 .inset_0()
@@ -1763,7 +2076,7 @@ impl Render for Overkill {
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| this.sync(window, cx)),
                 )
-                .child(keys)
+                .child(over)
         });
         macro_rules! on {
             ($d:expr, $($action:ident => |$this:ident, $window:ident, $cx:ident| $body:expr),* $(,)?) => {
@@ -1805,6 +2118,11 @@ impl Render for Overkill {
                 None => window.remove_window(),
             },
             CloseDone => |this, window, cx| this.close_done(window, cx),
+            Connect => |this, window, cx| if let Some(id) = this.focused {
+                this.open_links(id, window, cx)
+            },
+            SendNow => |this, window, cx| this.send_now(window, cx),
+            Bring => |this, window, cx| this.ask_bring(window, cx),
             ToggleHelp => |this, window, cx| this.toggle_help(window, cx),
             Quit => |_this, window, _cx| window.remove_window(),
         )
@@ -1823,6 +2141,24 @@ impl Render for Overkill {
 
 #[cfg(test)]
 impl Overkill {
+    /// As ligações: de quem, para quem, quantos Enters sozinha e se há resposta esperando.
+    pub fn wired(&self) -> Vec<String> {
+        let name = |id| self.node(id).map(Node::name).unwrap_or_default();
+        let show = |l: &Link| {
+            let wait = if l.waiting.is_some() { " espera" } else { "" };
+            format!("{} > {} {}{wait}", name(l.from), name(l.to), l.alone)
+        };
+        self.links.iter().map(show).collect()
+    }
+
+    pub fn notice(&self) -> String {
+        self.notice.clone().unwrap_or_default().into()
+    }
+
+    pub fn has_panel(&self) -> bool {
+        self.panel.is_some()
+    }
+
     /// Troca o que os agentes rodam: os testes nunca abrem os de verdade.
     pub fn pretend(&mut self, command: &str) {
         self.commands = AGENTS.map(|a| Some(command.replace("NOME", a.name())));

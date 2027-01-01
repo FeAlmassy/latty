@@ -150,6 +150,9 @@ pub struct Terminal {
     map: Option<OnMap>,
     /// A pessoa já mandou alguma coisa para ele.
     used: bool,
+    /// Há algo escrito e ainda não enviado, e quantas vezes o Enter foi apertado.
+    draft: bool,
+    enters: u64,
 }
 
 /// Um terminal num mapa. O zoom só muda o desenho: linhas e colunas ficam as mesmas, senão o
@@ -344,6 +347,8 @@ impl Terminal {
             scroll_rest: 0.0,
             map: None,
             used: false,
+            draft: false,
+            enters: 0,
         }
     }
 
@@ -359,6 +364,15 @@ impl Terminal {
 
     pub fn used(&self) -> bool {
         self.used
+    }
+
+    /// Pode haver algo escrito e não enviado. Na dúvida (apagaram letra por letra), diz que sim.
+    pub fn draft(&self) -> bool {
+        self.draft
+    }
+
+    pub fn enters(&self) -> u64 {
+        self.enters
     }
 
     pub fn title(&self) -> SharedString {
@@ -401,6 +415,18 @@ impl Terminal {
 
     /// Digitação do usuário: volta para o fim da rolagem e limpa a seleção.
     fn input(&mut self, bytes: impl Into<Cow<'static, [u8]>>, cx: &mut Context<Self>) {
+        let bytes = bytes.into();
+        match &*bytes {
+            b"\r" => {
+                self.draft = false;
+                self.enters += 1;
+            }
+            // Ctrl+C limpa o que estava escrito
+            [0x03] => self.draft = false,
+            // setas e outras teclas que não escrevem
+            [0x1b, rest @ ..] if !rest.starts_with(b"[200~") => {}
+            _ => self.draft = true,
+        }
         self.used = true;
         // voltou a escrever: a busca acabou
         self.find = None;
@@ -487,7 +513,16 @@ impl Terminal {
         }
     }
 
-    fn paste_text(&mut self, text: &str, cx: &mut Context<Self>) {
+    /// O programa aceita texto colado de uma vez, sem tomar cada linha por um Enter.
+    pub fn takes_paste(&self) -> bool {
+        self.term.lock().mode().contains(TermMode::BRACKETED_PASTE)
+    }
+
+    pub fn press_enter(&mut self, cx: &mut Context<Self>) {
+        self.input(b"\r".as_slice(), cx);
+    }
+
+    pub fn paste_text(&mut self, text: &str, cx: &mut Context<Self>) {
         let bracketed = self.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
         let bytes = if bracketed {
             // sem ESC dentro do texto, senão ele poderia "sair" da colagem e

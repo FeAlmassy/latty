@@ -40,6 +40,12 @@ impl Camera {
         }
     }
 
+    /// Onde um ponto do mapa aparece.
+    pub fn spot(&self, (x, y): (f32, f32), view: (f32, f32)) -> (f32, f32) {
+        let x = (x - self.x) * self.zoom + view.0 / 2.0;
+        (x, (y - self.y) * self.zoom + view.1 / 2.0)
+    }
+
     /// Muda o zoom sem tirar do lugar o que está neste ponto da tela.
     pub fn zoom_at(&self, at: (f32, f32), by: f32, view: (f32, f32)) -> Self {
         let zoom = (self.zoom * by).clamp(MIN_ZOOM, MAX_ZOOM);
@@ -134,6 +140,47 @@ pub fn link(from: &Rect, to: &Rect) -> Curve {
         false => (end.0, end.1 - pull),
     };
     [start, (start.0, start.1 + pull), last, end]
+}
+
+/// Uma ligação de um agente a outro, nas medidas do mapa.
+pub type Wire = Curve;
+
+/// Entre vizinhos, vai de um lado ao outro. Com alguém no meio, passa por cima. `low`: é a volta
+/// de uma ligação que já existe, e corre separada dela.
+pub fn wire(from: &Rect, to: &Rect, low: bool) -> Wire {
+    let ahead = to.x - (from.x + from.w);
+    let behind = from.x - (to.x + to.w);
+    let gap = ahead.max(behind);
+    let sign = if ahead >= behind { 1.0 } else { -1.0 };
+    let (fx, tx) = match sign > 0.0 {
+        true => (from.x + from.w, to.x),
+        false => (from.x, to.x + to.w),
+    };
+    let part = if low { 0.6 } else { 0.4 };
+    if gap > 0.0 && gap < GAP * 2.0 {
+        let (a, b) = (from.y + from.h * part, to.y + to.h * part);
+        let pull = sign * (gap * 0.5).max((b - a).abs() * 0.3);
+        return [(fx, a), (fx + pull, a), (tx - pull, b), (tx, b)];
+    }
+    let (a, b) = (from.x + from.w * part, to.x + to.w * part);
+    if gap > 0.0 && (from.y - to.y).abs() < from.h.min(to.h) {
+        let lift = if low { 50.0 } else { 95.0 };
+        let top = from.y.min(to.y) - lift;
+        return [(a, from.y), (a, top), (b, top), (b, to.y)];
+    }
+    let down = to.center().1 >= from.center().1;
+    let (start, end) = match down {
+        true => (from.y + from.h, to.y),
+        false => (from.y, to.y + to.h),
+    };
+    let pull = ((end - start).abs() * 0.5).max(40.0) * if down { 1.0 } else { -1.0 };
+    [(a, start), (a, start + pull), (b, end - pull), (b, end)]
+}
+
+/// O meio da curva.
+pub fn middle([a, b, c, d]: &Curve) -> (f32, f32) {
+    let mix = |a: f32, b: f32, c: f32, d: f32| (a + 3.0 * b + 3.0 * c + d) / 8.0;
+    (mix(a.0, b.0, c.0, d.0), mix(a.1, b.1, c.1, d.1))
 }
 
 /// Lugar livre para mais um, à direita de `near`, sem encostar em ninguém.
@@ -238,6 +285,29 @@ mod tests {
         let up = link(&from, &small(250.0, -900.0));
         assert_eq!((up[0], up[3]), ((450.0, 0.0), (450.0, -600.0)));
         assert!(up[1].1 < 0.0);
+    }
+
+    #[test]
+    fn linhas_entre_agentes() {
+        let (a, b, c) = (at(0.0, 0.0), at(1020.0, 0.0), at(2040.0, 0.0));
+        let go = wire(&a, &b, false);
+        assert_eq!((go[0], go[3]), ((900.0, 280.0), (1020.0, 280.0)));
+        assert_eq!(middle(&go), (960.0, 280.0));
+        // a volta não fica em cima da ida
+        let back = wire(&b, &a, true);
+        assert!((back[0].0, back[3].0) == (1020.0, 900.0) && near(back[0].1, 420.0));
+        // com um no meio, por cima dele
+        let over = wire(&a, &c, false);
+        assert!(middle(&over).1 < -50.0 && over[3] == (2040.0 + 360.0, 0.0));
+        // um embaixo do outro
+        let down = wire(&a, &at(100.0, 900.0), false);
+        assert_eq!((down[0].1, down[3].1), (700.0, 900.0));
+        let cam = Camera {
+            x: 0.0,
+            y: 0.0,
+            zoom: 0.5,
+        };
+        assert_eq!(cam.spot((100.0, -100.0), VIEW), (750.0, 350.0));
     }
 
     #[test]

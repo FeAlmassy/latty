@@ -137,8 +137,11 @@
 ## Feito na v0.41.0
 - [x] Overkill, etapa 2: os subagentes do Claude e do Gemini embaixo deles, ligados por linhas
 
+## Feito na v0.42.0
+- [x] Overkill, etapa 3: ligações entre agentes, e uma cópia do projeto para cada um
+
 ## Próximo
-- [ ] Overkill, etapa 3: ligar um agente a outro (chega escrito, a pessoa aperta Enter), e uma cópia do projeto para cada um
+- [ ] Overkill: conferir as ligações no dia a dia com o Claude e o Gemini de verdade
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)
 - [ ] Notebooks: sugestões e erros dentro das células, busca, fórmulas

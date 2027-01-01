@@ -22,6 +22,7 @@
 # overkill_claude = 1  # quantos terminais de cada agente o overkill abre, de 0 (não usar) a 4
 # overkill_gemini = 1
 # overkill_gpt = 0
+# overkill_copias = false  # no overkill, uma cópia do projeto para cada agente
 # prompt_minimo = true
 # copiar_ao_selecionar = "tudo"
 # inteligencia = true

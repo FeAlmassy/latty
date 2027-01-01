@@ -4528,11 +4528,222 @@ fn overkill_mostra_subagentes(cx: &mut TestAppContext) {
     assert!(!notes.exists());
 }
 
-/// O overkill em fotos: `cargo test -p latty foto_overkill -- --ignored`
+/// Finge uma conversa do Claude: um pedido, e a resposta final se houver.
+fn fake_turn(notes: &Path, talk: &Path, said: Option<&str>) {
+    use std::io::Write;
+    std::fs::create_dir_all(notes.parent().unwrap()).unwrap();
+    std::fs::write(notes, format!("{}\n", talk.display())).unwrap();
+    let mut file = std::fs::File::options()
+        .create(true)
+        .append(true)
+        .open(talk)
+        .unwrap();
+    let line = match said {
+        None => serde_json::json!({ "type": "user", "message": { "content": "faça" } }),
+        Some(text) => serde_json::json!({ "type": "assistant", "message": {
+            "stop_reason": "end_turn", "content": [{ "type": "text", "text": text }] } }),
+    };
+    writeln!(file, "{line}").unwrap();
+}
+
+/// Um agente de mentira que aceita texto colado, como os de verdade.
+const PASTES: &str = "sh -c 'printf \"\\033[?2004h\"; echo sou NOME; exec cat'";
+
+#[gpui::test]
+fn overkill_liga_agentes(cx: &mut TestAppContext) {
+    let dir = project();
+    let root = dir.path().canonicalize().unwrap();
+    let (o, cx) = open_overkill(&root, PASTES, cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let wired = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_millis(600));
+        cx.run_until_parked();
+        o.read_with(cx, |o, _| o.wired())
+    };
+    let (one, two) = o.read_with(cx, |o, _| (o.terminal(0), o.terminal(1)));
+    wait(&one, cx, "o Claude", |s| s.contains("sou Claude"));
+    wait(&two, cx, "o Gemini", |s| s.contains("sou Gemini"));
+    let notes = o.read_with(cx, |o, _| o.notes_of(0));
+    let talk = root.join("um.jsonl");
+
+    // abrir o painel e apertar Enter já liga; ligar não escreve nada
+    cx.simulate_keystrokes("cmd-l enter");
+    assert_eq!(wired(cx), ["Claude 1 > Gemini 1 0"]);
+    assert!(!o.read_with(cx, |o, _| o.has_panel()));
+    fake_turn(&notes, &talk, None);
+    wired(cx);
+    assert!(!two.read_with(cx, |t, _| t.screen()).contains("respondeu"));
+    // terminou: chega escrito, e o Enter é da pessoa
+    fake_turn(&notes, &talk, Some("use azul"));
+    wired(cx);
+    wait(&two, cx, "a resposta", |s| {
+        s.contains("O Claude 1 respondeu:") && s.contains("use azul")
+    });
+    assert_eq!(two.read_with(cx, |t, _| (t.draft(), t.enters())), (true, 0));
+    // uma vez só
+    let screen = two.read_with(cx, |t, _| t.screen());
+    wired(cx);
+    std::thread::sleep(Duration::from_millis(100));
+    wired(cx);
+    assert_eq!(two.read_with(cx, |t, _| t.screen()), screen);
+
+    // sozinho: com algo já escrito no outro, o Enter continua sendo da pessoa
+    cx.simulate_keystrokes("cmd-l right escape");
+    assert_eq!(wired(cx), ["Claude 1 > Gemini 1 5"]);
+    fake_turn(&notes, &talk, Some("ou verde"));
+    assert_eq!(wired(cx), ["Claude 1 > Gemini 1 5"]);
+    assert_eq!(two.read_with(cx, |t, _| t.enters()), 0);
+    cx.simulate_keystrokes("cmd-right enter cmd-left");
+    fake_turn(&notes, &talk, Some("ou roxo"));
+    assert_eq!(wired(cx), ["Claude 1 > Gemini 1 4"]);
+    wired(cx);
+    assert_eq!(
+        two.read_with(cx, |t, _| (t.draft(), t.enters())),
+        (false, 2)
+    );
+
+    // o Gemini não tem o que mandar ainda; e a volta é outra ligação
+    cx.simulate_keystrokes("cmd-right cmd-l enter cmd-shift-l");
+    assert!(
+        o.read_with(cx, |o, _| o.notice())
+            .contains("ainda não respondeu")
+    );
+    assert_eq!(wired(cx).len(), 2);
+    // mudando até "não mandar", desliga
+    cx.simulate_keystrokes("cmd-l left enter");
+    assert_eq!(wired(cx), ["Claude 1 > Gemini 1 4"]);
+
+    // quem está trabalhando só recebe quando termina
+    cx.simulate_keystrokes("cmd-shift-c");
+    cx.run_until_parked();
+    let three = o.read_with(cx, |o, _| o.terminal(2));
+    wait(&three, cx, "o outro Claude", |s| s.contains("sou Claude"));
+    let (notes3, talk3) = (
+        o.read_with(cx, |o, _| o.notes_of(2)),
+        root.join("dois.jsonl"),
+    );
+    fake_turn(&notes3, &talk3, None);
+    cx.simulate_keystrokes("cmd-left cmd-left cmd-l down enter");
+    fake_turn(&notes, &talk, Some("agora vai"));
+    assert!(wired(cx).contains(&"Claude 1 > Claude 2 0 espera".to_string()));
+    assert!(!three.read_with(cx, |t, _| t.screen()).contains("agora"));
+    fake_turn(&notes3, &talk3, Some("livre"));
+    wired(cx);
+    wait(&three, cx, "a resposta", |s| s.contains("agora vai"));
+
+    // um subagente que já terminou manda a resposta assim que é ligado
+    fake_helper(&notes, &root, "9", "contar", &["são nove"], true);
+    std::fs::rename(root.join("conversa"), root.join("um")).unwrap();
+    fake_turn(&notes, &talk, None);
+    wired(cx);
+    cx.simulate_keystrokes("cmd-down cmd-l down enter");
+    wired(cx);
+    wait(&three, cx, "o subagente", |s| {
+        s.contains("\"contar\" do Claude 1") && s.contains("são nove")
+    });
+    // fechar um agente leva as ligações dele
+    cx.simulate_keystrokes("cmd-up cmd-w");
+    assert!(wired(cx).is_empty());
+}
+
+#[gpui::test]
+fn overkill_liga_com_o_mouse(cx: &mut TestAppContext) {
+    let dir = project();
+    let (o, cx) = open_overkill(dir.path(), PASTES, cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let port = cx.debug_bounds("elo-1").unwrap().center();
+    let other = cx.debug_bounds("no-2").unwrap().center();
+    // um clique abre o painel
+    cx.simulate_click(port, Modifiers::none());
+    assert!(o.read_with(cx, |o, _| o.has_panel() && o.wired().is_empty()));
+    cx.simulate_keystrokes("escape");
+    // arrastando até o outro, liga
+    cx.simulate_mouse_down(port, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(other, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(other, MouseButton::Left, Modifiers::none());
+    assert_eq!(o.read_with(cx, |o, _| o.wired()), ["Claude 1 > Gemini 1 0"]);
+    // a etiqueta no meio da linha abre o painel
+    cx.run_until_parked();
+    let tag = cx.debug_bounds("etiqueta-0").unwrap().center();
+    cx.simulate_click(tag, Modifiers::none());
+    assert!(o.read_with(cx, |o, _| o.has_panel()));
+}
+
+/// Um projeto com Git e um commit, com lugar ao lado para as cópias.
+fn git_project(dir: &Path) -> PathBuf {
+    let root = dir.canonicalize().unwrap().join("loja");
+    std::fs::create_dir(&root).unwrap();
+    let git = |args: &[&str]| lagit::git::run(&root, args).unwrap();
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Teste"]);
+    git(&["config", "user.email", "teste@example.com"]);
+    std::fs::write(root.join("a.txt"), "um\n").unwrap();
+    std::fs::write(root.join(".gitignore"), ".anotacoes\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "começo"]);
+    root
+}
+
+#[gpui::test]
+fn overkill_com_copias(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = git_project(dir.path());
+    let (o, cx) = open_overkill(
+        &root,
+        "sh -c 'echo estou em $(basename $PWD); exec cat'",
+        cx,
+    );
+    // a linha das cópias é a última: subir da primeira chega nela
+    cx.simulate_keystrokes("up space enter");
+    let until = |cx: &mut VisualTestContext, what: &str, done: &dyn Fn(&Overkill) -> bool| {
+        for _ in 0..200 {
+            cx.run_until_parked();
+            if o.read_with(cx, |o, _| done(o)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        panic!("esperava {what}");
+    };
+    until(cx, "os agentes", &|o| o.names().len() == 2);
+    let (one, two) = o.read_with(cx, |o, _| (o.terminal(0), o.terminal(1)));
+    wait(&one, cx, "a pasta", |s| s.contains("loja-claude-1"));
+    wait(&two, cx, "a pasta", |s| s.contains("loja-gemini-1"));
+    let side = |n: &str| root.with_file_name(n);
+
+    // sem trabalho, não há o que trazer
+    cx.simulate_keystrokes("cmd-j");
+    until(cx, "o aviso", &|o| o.notice().contains("não mudou nada"));
+    // o que ele fez só chega ao projeto depois do Enter
+    std::fs::write(side("loja-claude-1").join("novo.txt"), "oi\n").unwrap();
+    cx.simulate_keystrokes("cmd-j");
+    until(cx, "o painel", &|o| o.has_panel());
+    std::thread::sleep(Duration::from_millis(300));
+    cx.run_until_parked();
+    assert!(!root.join("novo.txt").exists());
+    cx.simulate_keystrokes("enter");
+    until(cx, "a junção", &|o| {
+        o.notice().contains("já está no projeto")
+    });
+    assert!(root.join("novo.txt").exists());
+
+    // fechado, a cópia já trazida some
+    cx.simulate_keystrokes("cmd-w");
+    until(cx, "a cópia sumir", &|_| !side("loja-claude-1").exists());
+    assert!(side("loja-gemini-1").exists());
+}
+
+/// Fotografa o overkill depois de cada grupo de teclas. `before` prepara o que os agentes de
+/// mentira fizeram até ali.
 #[cfg(target_os = "macos")]
-#[test]
-#[ignore = "gera imagens; rode quando mexer no visual"]
-fn foto_overkill() {
+fn overkill_photos(
+    root: &Path,
+    command: &str,
+    shots: &[(&str, &'static str)],
+    before: impl Fn(&str, &Path),
+) {
     let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
     let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
         gpui_platform::current_headless_renderer()
@@ -4541,56 +4752,30 @@ fn foto_overkill() {
     cx.update(crate::init);
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
     std::fs::create_dir_all(&out).unwrap();
-    let dir = project();
-    let root = dir.path().canonicalize().unwrap();
-    let script = root.join("agente.sh");
-    let lines = "printf '\\033[35m╭──────────────────────────────╮\\n│ Oi, eu sou o %-15s │\\n╰──────────────────────────────╯\\033[0m\\n' \"$1\"\nprintf '\\033[42m  feito  \\033[0m src/main.rs\\n\\n'\nseq -f 'linha %g do que ele contou' 1 18\nprintf '\\n❯ '\nexec cat\n";
-    std::fs::write(&script, lines).unwrap();
-    let command = format!("sh {} NOME", script.display());
     let mut overkill = None;
-    let folder = root.clone();
     let window = cx
         .open_window(size(px(1440.0), px(900.0)), |window, cx| {
             let view = cx.new(|cx| {
-                let mut o = Overkill::new(root.clone(), Some(root.join(".anotacoes")), window, cx);
-                o.pretend(&command);
+                let mut o = Overkill::new(
+                    root.to_path_buf(),
+                    Some(root.join(".anotacoes")),
+                    window,
+                    cx,
+                );
+                o.pretend(command);
                 o
             });
             overkill = Some(view.clone());
             cx.new(|cx| crate::frame(view, window, cx))
         })
         .unwrap();
-    for (name, keys) in [
-        ("60-overkill-menu", ""),
-        ("60-overkill-mapa", "enter"),
-        ("61-subagentes", ""),
-        ("61-subagentes-perto", "cmd-down cmd-f"),
-        ("61-subagentes-prontos", "cmd-0"),
-        ("60-overkill-perto", "cmd-shift-w cmd-left cmd-f"),
-        (
-            "60-overkill-mais",
-            "cmd-f cmd-shift-c cmd-shift-g cmd-shift-down",
-        ),
-        ("60-overkill-tudo", "cmd-0"),
-        ("60-overkill-longe", "cmd-- cmd-- cmd--"),
-        ("60-overkill-atalhos", "cmd-0 cmd-k"),
-    ] {
-        if name.starts_with("61") {
-            let notes = overkill.as_ref().unwrap();
-            let notes = cx.update(|cx| notes.read(cx).notes_of(0));
-            let done = name.ends_with("prontos");
-            let long = "Olhei as três pastas. A tela de login já existe, mas falta avisar quando a senha está errada.";
-            let work = [
-                "Vou olhar as pastas primeiro.",
-                "$ls -la src",
-                "$grep -rn senha src",
-                long,
-            ];
-            let work = if done { &[] } else { &work[..] };
-            fake_helper(&notes, &folder, "1", "Procurar a tela de login", work, done);
-            fake_helper(&notes, &folder, "2", "Rodar os testes", work, false);
-            fake_helper(&notes, &folder, "3", "Ler a documentação", work, done);
-        }
+    for (name, keys) in shots {
+        // no menu ainda não há ninguém
+        let notes = cx.update(|cx| {
+            let o = overkill.as_ref().unwrap().read(cx);
+            (!o.names().is_empty()).then(|| o.notes_of(0))
+        });
+        before(name, &notes.unwrap_or_default());
         for key in keys.split_whitespace() {
             cx.update_window(window.into(), |_, window, cx| {
                 window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
@@ -4613,4 +4798,89 @@ fn foto_overkill() {
             .save(out.join(format!("{name}.png")))
             .unwrap();
     }
+}
+
+/// Um agente de mentira que fala bastante.
+#[cfg(target_os = "macos")]
+fn talker(root: &Path) -> String {
+    let script = root.join("agente.sh");
+    let lines = "printf '\\033[?2004h\\033[35m╭──────────────────────────────╮\\n│ Oi, eu sou o %-15s │\\n╰──────────────────────────────╯\\033[0m\\n' \"$1\"\nprintf '\\033[42m  feito  \\033[0m src/main.rs\\n\\n'\nseq -f 'linha %g do que ele contou' 1 18\nprintf '\\n❯ '\nexec cat\n";
+    std::fs::write(&script, lines).unwrap();
+    format!("sh {} NOME", script.display())
+}
+
+/// O overkill em fotos: `cargo test -p latty foto_overkill -- --ignored`
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; rode quando mexer no visual"]
+fn foto_overkill() {
+    let dir = project();
+    let folder = dir.path().canonicalize().unwrap();
+    let shots = [
+        ("60-overkill-menu", ""),
+        ("60-overkill-mapa", "enter"),
+        ("61-subagentes", ""),
+        ("61-subagentes-perto", "cmd-down cmd-f"),
+        ("61-subagentes-prontos", "cmd-0"),
+        ("60-overkill-perto", "cmd-shift-w cmd-left cmd-f"),
+        (
+            "60-overkill-mais",
+            "cmd-f cmd-shift-c cmd-shift-g cmd-shift-down",
+        ),
+        ("60-overkill-tudo", "cmd-0"),
+        ("60-overkill-longe", "cmd-- cmd-- cmd--"),
+        ("60-overkill-atalhos", "cmd-0 cmd-k"),
+        (
+            "62-ligar",
+            "escape cmd-0 cmd-left cmd-left cmd-left cmd-l right right",
+        ),
+        ("62-ligados", "enter cmd-right cmd-l enter"),
+        ("62-chegou", "cmd-left"),
+        ("62-chegou-perto", "cmd-right cmd-f"),
+    ];
+    overkill_photos(&folder, &talker(&folder), &shots, |name, notes| {
+        if name.starts_with("61") {
+            let done = name.ends_with("prontos");
+            let long = "Olhei as três pastas. A tela de login já existe, mas falta avisar quando a senha está errada.";
+            let work = [
+                "Vou olhar as pastas primeiro.",
+                "$ls -la src",
+                "$grep -rn senha src",
+                long,
+            ];
+            let work = if done { &[] } else { &work[..] };
+            fake_helper(notes, &folder, "1", "Procurar a tela de login", work, done);
+            fake_helper(notes, &folder, "2", "Rodar os testes", work, false);
+            fake_helper(notes, &folder, "3", "Ler a documentação", work, done);
+        }
+        if name == "62-chegou" {
+            // com um subagente trabalhando, a resposta ainda não seria a final
+            fake_helper(notes, &folder, "2", "Rodar os testes", &[], true);
+            let talk = folder.join("conversa.jsonl");
+            fake_turn(notes, &talk, None);
+            fake_turn(notes, &talk, Some("A tela de login fica melhor em azul."));
+        }
+    });
+}
+
+/// As cópias do projeto em fotos.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; rode quando mexer no visual"]
+fn foto_copias_do_overkill() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = git_project(dir.path());
+    let command = talker(&root);
+    let shots = [
+        ("63-copias-menu", "up space"),
+        ("63-copias", "enter"),
+        ("63-copias-trazer", "cmd-j"),
+    ];
+    overkill_photos(&root, &command, &shots, |name, _| {
+        if name == "63-copias-trazer" {
+            let copy = root.with_file_name("loja-claude-1");
+            std::fs::write(copy.join("a.txt"), "dois\n").unwrap();
+            std::fs::write(copy.join("login.html"), "oi\n").unwrap();
+        }
+    });
 }

@@ -3,6 +3,7 @@
 mod alerts;
 mod ansi;
 mod board;
+mod copies;
 mod dropped;
 mod find;
 mod helpers;

@@ -11,7 +11,7 @@ use std::{
     io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::Arc,
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 use serde_json::Value;
@@ -21,7 +21,9 @@ pub const TALK: &str = "--conversa";
 
 /// Só o fim do trabalho fica na memória, e cada fala tem um limite.
 const MOST_LINES: usize = 300;
-const MOST_TEXT: usize = 4000;
+const MOST_TEXT: usize = 20_000;
+/// Um subagente calado por mais tempo que isto não segura mais a resposta de quem o chamou.
+const QUIET: Duration = Duration::from_secs(300);
 /// Do resultado de uma ferramenta, só o começo.
 const RESULT_LINES: usize = 4;
 
@@ -63,6 +65,27 @@ impl Seen {
         let said = self.lines.iter().rev().find(|l| l.kind == Kind::Said);
         said.map(|l| l.text.as_str())
     }
+}
+
+/// A vez do próprio agente do terminal: se está trabalhando, e o que respondeu.
+#[derive(Clone, Debug, Default)]
+pub struct Turn {
+    /// A conversa dele já começou: dá para escrever nele.
+    pub open: bool,
+    pub busy: bool,
+    /// Quantas respostas finais já deu.
+    pub count: u64,
+    pub answer: Option<Arc<str>>,
+}
+
+/// O que uma linha do registro diz da vez do agente.
+#[derive(PartialEq, Debug)]
+enum Step {
+    Working,
+    /// Acabou, com esta resposta.
+    Said(String),
+    /// Acabou sem resposta: a pessoa interrompeu, ou deu erro.
+    Stopped,
 }
 
 /// O gancho do Claude: anota a conversa em que o terminal está, uma por linha.
@@ -161,10 +184,11 @@ pub struct Watcher {
     since: SystemTime,
     /// As conversas em que o terminal já esteve: o `/clear` começa outra.
     talks: Vec<String>,
-    /// Gemini: as conversas dos terminais, lidas para achar quem elas chamaram.
+    /// As conversas dos terminais: dizem de quem é a vez e, no Gemini, quem ele chamou.
     mains: HashMap<String, Tail>,
     roles: HashMap<String, VecDeque<String>>,
     records: Vec<Record>,
+    turn: Turn,
 }
 
 impl Watcher {
@@ -184,15 +208,17 @@ impl Watcher {
             mains: HashMap::new(),
             roles: HashMap::new(),
             records: Vec::new(),
+            turn: Turn::default(),
         }
     }
 
     /// Lê o que há de novo. Pode demorar um pouco: chame em segundo plano.
     pub fn look(&mut self) -> Vec<Seen> {
-        match &self.source {
+        let steps = match &self.source {
             Source::Claude(_) => self.look_claude(),
             Source::Gemini(..) => self.look_gemini(),
-        }
+        };
+        self.follow(steps);
         let seen = |r: &Record| Seen {
             id: r.id.clone(),
             parent: r.parent.clone(),
@@ -201,6 +227,54 @@ impl Watcher {
             done: r.done,
         };
         self.records.iter().map(seen).collect()
+    }
+
+    /// De quem é a vez, como estava na última olhada.
+    pub fn turn(&self) -> Turn {
+        self.turn.clone()
+    }
+
+    fn follow(&mut self, steps: Vec<Step>) {
+        // o Antigravity só cria a conversa no primeiro pedido, então não dá para esperar por ela
+        self.turn.open = !self.talks.is_empty() || matches!(self.source, Source::Gemini(..));
+        let mut said = false;
+        for step in steps {
+            self.turn.busy = step == Step::Working;
+            said = match step {
+                Step::Said(text) => {
+                    self.turn.answer = Some(text.into());
+                    true
+                }
+                // voltou a trabalhar: aquela não era a resposta final
+                Step::Working => false,
+                Step::Stopped => said,
+            };
+        }
+        // "estou esperando os subagentes" também não é
+        let waiting = |r: &Record| {
+            let time = std::fs::metadata(&r.tail.path).and_then(|m| m.modified());
+            let quiet = time.ok().and_then(|t| t.elapsed().ok());
+            !r.done && quiet.is_none_or(|q| q < QUIET)
+        };
+        if said && !self.records.iter().any(waiting) {
+            self.turn.count += 1;
+        }
+    }
+
+    /// O que há de novo numa conversa de terminal, e se é história de antes de ele abrir.
+    fn main_news(&mut self, talk: &str, path: PathBuf) -> (String, bool) {
+        let first = !self.mains.contains_key(talk);
+        let born = std::fs::metadata(&path).and_then(|m| m.created());
+        let old = first && born.is_ok_and(|t| t < self.since);
+        let tail = self.mains.entry(talk.into());
+        match tail.or_insert_with(|| Tail::new(path)).more() {
+            Ok(text) => (text, old),
+            Err(_) => {
+                // ainda não existe: a próxima olhada é que será a primeira
+                self.mains.remove(talk);
+                (String::new(), false)
+            }
+        }
     }
 
     fn add_talk(&mut self, talk: &str) {
@@ -217,12 +291,19 @@ impl Watcher {
 
     // ----------------------------------------------------------- Claude
 
-    fn look_claude(&mut self) {
+    fn look_claude(&mut self) -> Vec<Step> {
         let Source::Claude(notes) = &mut self.source else {
-            return;
+            return Vec::new();
         };
         for talk in notes.more().unwrap_or_default().lines() {
             self.add_talk(talk.trim());
+        }
+        let mut steps = Vec::new();
+        for talk in self.talks.clone() {
+            let (text, old) = self.main_news(&talk, PathBuf::from(&talk));
+            if !old {
+                steps.extend(parse(&text).iter().filter_map(claude_step));
+            }
         }
         let mut new = Vec::new();
         for talk in &self.talks {
@@ -275,13 +356,14 @@ impl Watcher {
         for (r, parent) in self.records.iter_mut().zip(parents) {
             r.parent = parent;
         }
+        steps
     }
 
     // ----------------------------------------------------------- Gemini
 
-    fn look_gemini(&mut self) {
+    fn look_gemini(&mut self) -> Vec<Step> {
         let Source::Gemini(log, brain) = &mut self.source else {
-            return;
+            return Vec::new();
         };
         let brain = brain.clone();
         for line in log.more().unwrap_or_default().lines() {
@@ -289,13 +371,13 @@ impl Watcher {
                 self.add_talk(talk);
             }
         }
+        let mut turns = Vec::new();
         for talk in self.talks.clone() {
-            let tail = self
-                .mains
-                .entry(talk.clone())
-                .or_insert_with(|| Tail::new(transcript(&brain, &talk)));
-            let text = tail.more().unwrap_or_default();
+            let (text, old) = self.main_news(&talk, transcript(&brain, &talk));
             let steps: Vec<Value> = parse(&text);
+            if !old {
+                turns.extend(steps.iter().filter_map(gemini_step));
+            }
             self.children(&talk, None, &steps, &brain);
         }
         // um subagente também pode chamar outros, que entram no fim da lista
@@ -319,6 +401,7 @@ impl Watcher {
             }
             i += 1;
         }
+        turns
     }
 
     /// Os subagentes criados nestes passos da conversa `talk`.
@@ -380,14 +463,74 @@ fn talk_in_log(line: &str) -> Option<&str> {
     rest.get(..36).filter(|id| is_id(id))
 }
 
+// --------------------------------------------------------- de quem é a vez
+
+fn claude_step(v: &Value) -> Option<Step> {
+    if v["isSidechain"] == true || v["isMeta"] == true && v["type"] == "user" {
+        return None;
+    }
+    let content = &v["message"]["content"];
+    let texts = || {
+        let blocks = content.as_array().into_iter().flatten();
+        let texts = blocks.filter_map(|b| b["text"].as_str());
+        let all = texts.collect::<Vec<_>>().join("\n\n");
+        content.as_str().map_or(all, String::from)
+    };
+    match v["type"].as_str()? {
+        "user" => {
+            let text = texts();
+            match text.trim_start() {
+                t if t.starts_with("[Request interrupted") => Some(Step::Stopped),
+                // comandos como o `/clear` nem sempre têm resposta; se tiverem, ela mostra
+                t if t.starts_with('<') => None,
+                _ => Some(Step::Working),
+            }
+        }
+        "assistant" if v["isApiErrorMessage"] == true => Some(Step::Stopped),
+        "assistant" => match v["message"]["stop_reason"].as_str() {
+            // o pensamento vem antes, numa linha só dele
+            Some("end_turn") => Some(texts())
+                .filter(|t| !t.trim().is_empty())
+                .map(|t| Step::Said(clip(&t))),
+            None | Some("tool_use" | "pause_turn") => Some(Step::Working),
+            Some(_) => Some(Step::Stopped),
+        },
+        "system" if v["subtype"] == "turn_duration" => Some(Step::Stopped),
+        _ => None,
+    }
+}
+
+fn gemini_step(v: &Value) -> Option<Step> {
+    match v["type"].as_str()? {
+        "USER_INPUT" | "GENERIC" => Some(Step::Working),
+        "PLANNER_RESPONSE" => {
+            let calls = v["tool_calls"].as_array().is_some_and(|c| !c.is_empty());
+            if calls || v["status"] != "DONE" {
+                return Some(Step::Working);
+            }
+            let text = clip(v["content"].as_str().unwrap_or_default());
+            Some(match text.is_empty() {
+                true => Step::Stopped,
+                false => Step::Said(text),
+            })
+        }
+        _ => None,
+    }
+}
+
 // -------------------------------------------------------- o que mostrar
 
-fn line(kind: Kind, text: &str) -> Option<Line> {
+fn clip(text: &str) -> String {
     let text = text.trim();
     let mut short: String = text.chars().take(MOST_TEXT).collect();
     if short.len() < text.len() {
         short.push('…');
     }
+    short
+}
+
+fn line(kind: Kind, text: &str) -> Option<Line> {
+    let short = clip(text);
     (!short.is_empty()).then_some(Line { kind, text: short })
 }
 
@@ -605,6 +748,60 @@ mod tests {
         assert_eq!(seen[1].parent.as_deref(), Some("agent-1"));
     }
 
+    #[test]
+    fn a_vez_do_claude() {
+        let dir = tempfile::tempdir().unwrap();
+        let (notes, talk) = (dir.path().join("notas"), dir.path().join("abc.jsonl"));
+        let user = |text: &str| json!({ "type": "user", "message": { "content": text } });
+        let says = |text: &str, why: &str| json!({ "type": "assistant", "message": { "stop_reason": why, "content": [{ "type": "text", "text": text }] } });
+        // conversa retomada: o que já estava lá não conta
+        add(&talk, &[user("antes"), says("velha", "end_turn")]);
+        std::thread::sleep(Duration::from_millis(20));
+        let mut w = Watcher::claude(notes.clone());
+        w.look();
+        assert!(!w.turn().open);
+        let told = json!({ "transcript_path": talk }).to_string();
+        note_talk(&told, &notes).unwrap();
+        let mut turn = |lines: &[Value]| {
+            add(&talk, lines);
+            w.look();
+            let t = w.turn();
+            assert!(t.open);
+            (t.busy, t.count, t.answer.as_deref().map(String::from))
+        };
+        let some = |t: &str| Some(t.to_string());
+        assert_eq!(turn(&[]), (false, 0, None));
+        assert_eq!(turn(&[user("oi")]), (true, 0, None));
+        assert_eq!(turn(&[says("vou ver", "tool_use")]), (true, 0, None));
+        assert_eq!(
+            turn(&[says("pronto", "end_turn")]),
+            (false, 1, some("pronto"))
+        );
+        assert_eq!(turn(&[]), (false, 1, some("pronto")));
+        // interrompido: fica livre, sem resposta nova
+        let stop = user("[Request interrupted by user]");
+        assert_eq!(turn(&[user("mais"), stop]), (false, 1, some("pronto")));
+        let clear = user("<command-name>/clear</command-name>");
+        assert_eq!(turn(&[clear]), (false, 1, some("pronto")));
+        // com um subagente trabalhando, "estou esperando" não é a resposta final
+        let sub = dir.path().join("abc/subagents/agent-1.jsonl");
+        add(&sub, &[json!({})]);
+        assert_eq!(turn(&[says("esperando", "end_turn")]).1, 1);
+        std::fs::write(sub.with_extension("meta.json"), r#"{"finished":true}"#).unwrap();
+        assert_eq!(turn(&[says("tudo", "end_turn")]), (false, 2, some("tudo")));
+    }
+
+    #[test]
+    fn a_vez_do_gemini() {
+        let step = |v: Value| gemini_step(&v);
+        let call = json!({ "type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": [{}] });
+        let said = json!({ "type": "PLANNER_RESPONSE", "status": "DONE", "content": " oi " });
+        assert_eq!(step(json!({ "type": "USER_INPUT" })), Some(Step::Working));
+        assert_eq!(step(call), Some(Step::Working));
+        assert_eq!(step(said), Some(Step::Said("oi".into())));
+        assert_eq!(step(json!({ "type": "SYSTEM_MESSAGE" })), None);
+    }
+
     /// Lê registros de verdade, que já existem, e mostra o que o painel mostraria:
     /// `CONVERSA=arquivo.jsonl` (Claude) ou `REGISTRO=arquivo.log` (Antigravity), com
     /// `cargo test -p latty registros_de_verdade -- --ignored --nocapture`
@@ -626,6 +823,7 @@ mod tests {
         for mut w in all {
             w.since = SystemTime::UNIX_EPOCH;
             let seen = w.look();
+            println!("{:?}", w.turn());
             assert!(!seen.is_empty(), "nenhum subagente");
             for s in seen {
                 println!("{} (pronto: {}, de {:?})", s.name, s.done, s.parent);
