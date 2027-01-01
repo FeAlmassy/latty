@@ -1,7 +1,7 @@
 # ladata
 
 As tabelas do [latty](https://github.com/FeAlmassy/latty), no teclado: CSV, TSV, Excel (`xlsx`, `xlsm`, `xlsb`, `xls`), `ods`
-e Parquet. É uma parte do latty. Só mostra: nunca escreve no arquivo.
+Parquet e DuckDB. É uma parte do latty. Só mostra: nunca escreve no arquivo.
 
 Abre ao escolher o arquivo no explorador ou na busca, com `Cmd + clique` no terminal, ou com `ladata vendas.csv`.
 
@@ -30,10 +30,14 @@ de números ou datas se todas as células preenchidas forem.
 
 Se o arquivo mudar no disco, a tabela se atualiza sozinha, com o mesmo filtro e a mesma ordem.
 
-**Limites:** acima de 300 MB de texto ou 40 milhões de células, mostra só o começo e avisa. Excel, até 60 MB.
+**Arquivos enormes:** só o que aparece na tela é lido, e o motor usa no máximo 2 GB de memória. Parquet e DuckDB são lidos
+de onde estão. Um CSV acima de 20 MB mostra o começo na hora e é convertido uma vez, no fundo, para uma cópia rápida; da segunda
+vez abre quase na hora. As cópias ficam numa pasta de passagem, até 10 GB, e somem após 15 dias sem uso. Excel, até 60 MB.
 
 ## Código
-- `src/table.rs`: lê os arquivos
+- `src/table.rs`: abre os arquivos
+- `src/db.rs`: a ligação com o DuckDB, o motor
+- `src/formula.rs`: números e datas, do jeito que o motor entende
 - `src/value.rs`: números e datas
 - `src/query.rs`: filtro, ordem, resumo e faixas do gráfico
 - `src/view.rs`: a tela

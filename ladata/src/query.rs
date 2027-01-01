@@ -304,7 +304,7 @@ pub fn find(
         list,
         table: table.clone(),
     };
-    if filter.is_empty() && sort.is_none() {
+    if filter.is_empty() && sort.is_none() && !table.holes {
         return Ok(done(table.rows, List::All));
     }
     let link = table.db.link(control)?;
@@ -334,7 +334,7 @@ pub fn find(
     }
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let name = format!("memory.main.lista{}", NEXT.fetch_add(1, Ordering::Relaxed));
-    let size = if table.rows < u32::MAX as usize {
+    let size = if table.rows < u32::MAX as usize && !table.holes {
         "UINTEGER"
     } else {
         "BIGINT"
@@ -784,6 +784,33 @@ mod tests {
                 "{text}"
             );
             assert!(s.bars.len() <= BINS * 2);
+        }
+    }
+
+    #[test]
+    fn banco_com_linhas_apagadas() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("b.duckdb");
+        let conn = duckdb::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE t AS SELECT range AS n FROM range(1000); DELETE FROM t WHERE n % 3 = 0 OR n < 500",
+        )
+        .unwrap();
+        drop(conn);
+        let c = Control::default();
+        let t = Arc::new(load(&path, 0, &c).unwrap());
+        assert_eq!(t.rows, 333);
+        for quick in [true, false] {
+            let rows = find(&t, &Filter::default(), None, quick, &c).unwrap();
+            assert_eq!(rows.len, 333);
+            let page = page(&rows, 0..333, 0..1, &c).unwrap();
+            let seen: Vec<_> = (0..333)
+                .map(|r| page.cell(r, 0).unwrap().text.clone())
+                .collect();
+            let all = (500..1000)
+                .filter(|n| n % 3 != 0)
+                .map(|n: i32| n.to_string());
+            assert_eq!(seen, all.collect::<Vec<_>>());
         }
     }
 

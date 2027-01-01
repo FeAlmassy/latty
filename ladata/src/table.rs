@@ -76,6 +76,8 @@ pub struct Table {
     /// De onde ler, e o que numera as linhas a partir de 0.
     pub from: String,
     pub id: &'static str,
+    /// Faltam números na conta: um banco em que já se apagaram linhas.
+    pub holes: bool,
     pub db: Db,
 }
 
@@ -638,7 +640,7 @@ fn clean(keep: &Path) {
             Some((data.modified().ok()?, data.len(), f.path()))
         })
         .collect();
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
     let mut total = 0;
     for (when, size, path) in files {
         total += size;
@@ -662,6 +664,7 @@ impl Table {
             partial: false,
             from,
             id,
+            holes: false,
             db,
         }
     }
@@ -760,7 +763,13 @@ fn duckdb(path: &Path, sheet: usize, control: &Control) -> Result<Table, String>
     let (schema, table) = tables.get(sheet).ok_or("o banco não tem tabelas")?;
     let from = format!("src.{}.{}", name(schema), name(table));
     let columns = typed(&link, &from)?;
-    let mut table = Table::new(db, columns, from, "rowid").measure(link)?;
+    let db_link = db.link(control)?;
+    let mut table = Table::new(db, columns, from, "rowid").measure(db_link)?;
+    let last: i64 = link.one(
+        &format!("SELECT coalesce(max(rowid), -1) FROM {}", table.from),
+        |r| r.get(0),
+    )?;
+    table.holes = last + 1 != table.rows as i64;
     table.sheets = tables.into_iter().map(|t| t.1).collect();
     table.sheet = sheet;
     Ok(table)
