@@ -298,7 +298,7 @@ fn selecionar_no_editor_copia(cx: &mut TestAppContext) {
     cx.update(crate::init);
     let mut editor = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
-        let e = lide::editor::FileEditor::open(file, window, cx).unwrap();
+        let e = lacode::editor::FileEditor::open(file, window, cx).unwrap();
         editor = Some(e.clone());
         Root::new(e, window, cx)
     });
@@ -558,7 +558,7 @@ fn code<'a>(
     file: &str,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Workspace>, &'a mut VisualTestContext) {
-    cx.update(lide::lsp::enable);
+    cx.update(lacode::lsp::enable);
     let (w, cx) = open(dir, Start::File(dir.join(file)), cx);
     until(cx, "ligar", |cx| {
         let e = w.read_with(cx, |w, _| w.focused_editor().unwrap());
@@ -574,7 +574,7 @@ fn editor_text(w: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
     })
 }
 
-fn editor_text_of(e: &Entity<lide::editor::FileEditor>, cx: &mut VisualTestContext) -> String {
+fn editor_text_of(e: &Entity<lacode::editor::FileEditor>, cx: &mut VisualTestContext) -> String {
     e.read_with(cx, |e, cx| e.text(cx))
 }
 
@@ -1557,7 +1557,7 @@ fn foto_codigo() {
     });
     cx.allow_parking();
     cx.update(crate::init);
-    cx.update(lide::lsp::enable);
+    cx.update(lacode::lsp::enable);
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
     std::fs::create_dir_all(&out).unwrap();
     let window = cx

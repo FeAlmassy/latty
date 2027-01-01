@@ -1,4 +1,4 @@
-//! latty (lazy tty): terminal, IDE (a Lide) e Git em tiles, tudo no teclado. Leia docs/ARQUITETURA.md.
+//! latty (lazy tty): terminal, IDE (a lacode) e Git em tiles, tudo no teclado. Leia docs/ARQUITETURA.md.
 
 mod ansi;
 mod keys;
@@ -53,7 +53,7 @@ pub fn init(cx: &mut App) {
     gpui_component::init(cx);
     latty_base::theme::init(cx);
     latty_base::bind_keys(cx);
-    lide::bind_keys(cx);
+    lacode::bind_keys(cx);
     lagit::bind_keys(cx);
     workspace::bind_keys(cx);
 }
@@ -81,7 +81,7 @@ fn main() {
 
     gpui_platform::application().run(move |cx| {
         init(cx);
-        lide::lsp::enable(cx);
+        lacode::lsp::enable(cx);
         if let Some(home) = std::env::home_dir() {
             let file = home.join(".local/state/latty/sessao.json");
             cx.set_global(session::SessionFile(file));

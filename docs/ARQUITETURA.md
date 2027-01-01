@@ -8,7 +8,7 @@
 | `alacritty_terminal` 0.26 | motor do terminal: roda o shell e interpreta a saída |
 
 ## Partes
-`latty` usa `lide` e `lagit`; os três usam `latty-base`. A Lide e o lagit não se conhecem.
+`latty` usa `lacode` e `lagit`; os três usam `latty-base`. A lacode e o lagit não se conhecem.
 Quando um deles quer abrir um arquivo, emite `latty_base::OpenFile` e o latty decide onde.
 As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do latty.
 
@@ -33,19 +33,19 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `base/src/fuzzy.rs` | dá nota a cada resultado da busca |
 | `base/src/trash.rs` | manda para a Lixeira |
 | `base/src/ask.rs` | pergunta de uma linha dentro de um tile |
-| `~/lide/src/editor.rs` | tile de arquivo: ler, salvar, vigiar o disco |
-| `~/lide/src/explorer.rs` | árvore de arquivos: navegar, criar, renomear, Lixeira |
-| `~/lide/src/files.rs` | lista os arquivos do projeto para a busca |
-| `~/lide/src/search.rs` | busca de texto no projeto |
-| `~/lide/src/servers.rs` | qual programa entende cada linguagem, a pasta do projeto, o PATH da pessoa |
-| `~/lide/src/lsp.rs` | liga o programa e conversa com ele (protocolo LSP); mudanças em vários arquivos |
-| `~/lide/src/assist.rs` | liga o editor ao programa: sugestões, definição, renomear, consertos |
-| `~/lide/src/edits.rs` | posições e mudanças no texto, sem tela |
-| `~/lide/src/notebook/mod.rs` | tile de notebook: células, teclas, fila do que roda |
-| `~/lide/src/notebook/ipynb.rs` | o arquivo `.ipynb`, sem tela; tabelas em HTML e texto com `\r` |
-| `~/lide/src/notebook/output.rs` | resultados na tela |
-| `~/lide/src/notebook/kernel.rs`, `kernel.py`, `latty_graficos.py` | o Python que roda as células |
-| `~/lide/src/run.rs` | o comando para rodar cada tipo de arquivo |
+| `~/lacode/src/editor.rs` | tile de arquivo: ler, salvar, vigiar o disco |
+| `~/lacode/src/explorer.rs` | árvore de arquivos: navegar, criar, renomear, Lixeira |
+| `~/lacode/src/files.rs` | lista os arquivos do projeto para a busca |
+| `~/lacode/src/search.rs` | busca de texto no projeto |
+| `~/lacode/src/servers.rs` | qual programa entende cada linguagem, a pasta do projeto, o PATH da pessoa |
+| `~/lacode/src/lsp.rs` | liga o programa e conversa com ele (protocolo LSP); mudanças em vários arquivos |
+| `~/lacode/src/assist.rs` | liga o editor ao programa: sugestões, definição, renomear, consertos |
+| `~/lacode/src/edits.rs` | posições e mudanças no texto, sem tela |
+| `~/lacode/src/notebook/mod.rs` | tile de notebook: células, teclas, fila do que roda |
+| `~/lacode/src/notebook/ipynb.rs` | o arquivo `.ipynb`, sem tela; tabelas em HTML e texto com `\r` |
+| `~/lacode/src/notebook/output.rs` | resultados na tela |
+| `~/lacode/src/notebook/kernel.rs`, `kernel.py`, `latty_graficos.py` | o Python que roda as células |
+| `~/lacode/src/run.rs` | o comando para rodar cada tipo de arquivo |
 | `~/lagit/src/git.rs` | conversa com o programa `git`, sem tela |
 | `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches e histórico |
 
@@ -70,7 +70,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   linguagem e projeto. Ler e escrever acontecem em threads próprias. O texto vai inteiro 200 ms depois
   da última letra, e sempre antes de uma pergunta. Erros chegam sozinhos (`set_problems`). As
   janelinhas são do `gpui-component`.
-- **Da Lide para a janela:** o editor emite `Jump` (ir para um lugar), `Found` (lista de usos) e `Say`
+- **Da lacode para a janela:** o editor emite `Jump` (ir para um lugar), `Found` (lista de usos) e `Say`
   (aviso); o `Workspace` abre o arquivo e guarda o caminho de volta em `trail`.
 - **Salvar:** se der para formatar, espera até 2 s; com erro no código, salva como está.
 - **Rodar:** `Workspace::run` abre um terminal com `/bin/sh -c`, que espera um Enter no final.
@@ -90,7 +90,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Shift segurado:** `Workspace::intercept` vê cada tecla antes de todos e, no editor, troca as letras
   com Shift por ações. Só letras: o macOS entrega os símbolos já prontos (`(`), sem o Shift, e o Caps
   Lock também chega sem o Shift. `Workspace::shift` serve só para mostrar ANDAR.
-- **Pular:** `lide/src/hop.rs` acha os lugares e escolhe as letras; o editor desenha e recebe as teclas.
+- **Pular:** `lacode/src/hop.rs` acha os lugares e escolhe as letras; o editor desenha e recebe as teclas.
 - **Pasta em uso:** `Workspace::folder`. No terminal, pergunta ao sistema a pasta do processo do
   shell (`folder_of`). É onde `new_terminal` abre. `read_git` lê o git dela a cada 2 s e ao mudar de tile; o lagit avisa com
   `Worked` quando termina um comando.
@@ -117,7 +117,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Quem o editor chama (`Assist`) não pode ler o editor na hora**, porque ele está no meio de uma
   mudança, e o app cairia. Leia dentro da tarefa (`cx.spawn`).
 - **`set_value` não avisa que o texto mudou:** depois dele, chame `doc.sync`.
-- **Programas de linguagem só ligam depois de `lide::lsp::enable`**, que o `main` chama. Nos testes,
+- **Programas de linguagem só ligam depois de `lacode::lsp::enable`**, que o `main` chama. Nos testes,
   fica desligado, a não ser nos que pedem.
 - **Colunas:** o programa pode contar em UTF-16, o editor conta em caracteres, e as mudanças são em
   bytes. Passe sempre por `edits.rs`, senão acento e emoji deslocam tudo.

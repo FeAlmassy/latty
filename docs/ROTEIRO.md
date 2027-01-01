@@ -17,7 +17,7 @@
 - [x] Menu iniciar com transparência, desfoque, cantos, fonte e prompt
 - [x] Prompt minimalista
 - [x] Modo atual na barra de baixo
-- [x] Git no repositório lagit e IDE no repositório lide
+- [x] Git no repositório lagit e IDE no repositório lacode
 
 ## Feito na v0.4.0
 - [x] lagit: branches (trocar, criar, apagar) e histórico

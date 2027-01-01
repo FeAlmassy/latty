@@ -2,7 +2,7 @@
 name = "latty-base"
 version = "0.11.0"
 edition = "2024"
-description = "O que o latty, a Lide e o lagit dividem: cores, preferências, perguntas e listas de busca"
+description = "O que o latty, a lacode e o lagit dividem: cores, preferências, perguntas e listas de busca"
 publish = false
 
 [dependencies]

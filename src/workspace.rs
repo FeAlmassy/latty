@@ -19,20 +19,20 @@ use gpui::{
 };
 
 use gpui_component::input;
-use lagit::{GitView, git::Status, view::Worked};
-use latty_base::{
-    Act, OpenFile, Tip,
-    config::{self, Config},
-    picker::{Item, Picker, PickerEvent},
-    theme,
-};
-use lide::{
+use lacode::{
     editor::{Changed, FileEditor, Found, Jump, Say, language},
     explorer::{Explorer, ExplorerEvent},
     files,
     notebook::{self, Notebook},
     run,
     search::{self, Hit},
+};
+use lagit::{GitView, git::Status, view::Worked};
+use latty_base::{
+    Act, OpenFile, Tip,
+    config::{self, Config},
+    picker::{Item, Picker, PickerEvent},
+    theme,
 };
 
 use crate::{
@@ -1417,7 +1417,7 @@ impl Workspace {
                 name: "Geral",
                 keys: general,
             },
-            page("Explorador", lide::explorer_tips()),
+            page("Explorador", lacode::explorer_tips()),
             page("Git", lagit::view::all_tips()),
             page("Terminal", tips::terminal()),
             page("Claude", tips::claude()),
@@ -1557,7 +1557,7 @@ impl Workspace {
     fn tips(&self, cx: &App) -> Vec<Tip> {
         let id = self.strip.focused();
         match id.and_then(|id| self.tiles.get(&id)) {
-            Some(Tile::Explorer(_)) => lide::explorer_tips(),
+            Some(Tile::Explorer(_)) => lacode::explorer_tips(),
             Some(Tile::Editor(_)) => tips::editor(),
             Some(Tile::Notebook(_)) => notebook::tips(),
             Some(Tile::Git(g)) => g.read(cx).tips(),

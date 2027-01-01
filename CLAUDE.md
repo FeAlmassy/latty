@@ -3,8 +3,8 @@
 Terminal + IDE + Git em tiles, para Mac e Linux, em Rust. São três repositórios, em
 pastas lado a lado, que compilam juntos (o `Cargo.toml` daqui é o principal):
 - `~/latty` (FeAlmassy/latty): janela, tiles, terminal, menu iniciar. `base/` é o que os três dividem.
-- `~/lide` (FeAlmassy/lide): editor, explorador, buscas, ajuda no código. A Lide antiga, em Neovim,
-  está em `~/lide/neovim` e o comando `lide` ainda a usa: não apague.
+- `~/lacode` (FeAlmassy/lacode): editor, explorador, buscas, ajuda no código. A Lide antiga, em Neovim,
+  está em `~/lacode/neovim` e o comando `lide` ainda a usa: não apague.
 - `~/lagit` (FeAlmassy/lagit): o Git.
 
 Quem usa não programa: o Claude
@@ -26,7 +26,7 @@ escreve todo o código. Fale em português simples, sem jargão.
 ## Ao terminar uma mudança
 1. Testes passando.
 2. **Sempre** atualize os documentos afetados (pedido do usuário) e ponha uma entrada em
-   `docs/DIARIO.md`. Mexeu na Lide ou no lagit, veja também o README de lá.
+   `docs/DIARIO.md`. Mexeu na lacode ou no lagit, veja também o README de lá.
 3. Commit em português e push na `main` **de cada repositório que mudou**. Tag (`v0.2.0`...) quando a mudança for notável.
 
 ## Regras

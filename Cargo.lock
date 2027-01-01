@@ -3382,6 +3382,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "lacode"
+version = "0.9.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "futures",
+ "gpui",
+ "gpui-component",
+ "ignore",
+ "latty-base",
+ "libc",
+ "lsp-types",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "lagit"
 version = "0.3.2"
 dependencies = [
@@ -3392,7 +3410,7 @@ dependencies = [
 
 [[package]]
 name = "latty"
-version = "0.16.0"
+version = "0.16.1"
 dependencies = [
  "alacritty_terminal",
  "futures",
@@ -3401,10 +3419,10 @@ dependencies = [
  "gpui-component",
  "gpui_platform",
  "gpui_platform_apple",
+ "lacode",
  "lagit",
  "latty-base",
  "libc",
- "lide",
  "objc2 0.6.5",
  "serde",
  "serde_json",
@@ -3474,24 +3492,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61ff90caf6077a803a240f62fdbe88645a890bbca49ef8174c3cb0404362171d"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "lide"
-version = "0.8.1"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "futures",
- "gpui",
- "gpui-component",
- "ignore",
- "latty-base",
- "libc",
- "lsp-types",
- "serde",
- "serde_json",
- "tempfile",
 ]
 
 [[package]]

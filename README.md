@@ -9,7 +9,7 @@ São três partes, cada uma no seu repositório:
 | Parte | O que é | Pasta |
 |---|---|---|
 | **latty** | o terminal e a janela que junta tudo | `~/latty` |
-| **Lide** | a IDE: editor, explorador e busca de arquivos | `~/lide` |
+| **lacode** | a IDE: editor, explorador e busca de arquivos | `~/lacode` |
 | **lagit** | o Git | `~/lagit` |
 
 As três pastas precisam ficar lado a lado: o latty usa as outras duas para compilar.

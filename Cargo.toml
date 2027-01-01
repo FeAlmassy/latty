@@ -1,7 +1,7 @@
-# As três partes compilam juntas. ~/lide e ~/lagit são repositórios próprios,
+# As três partes compilam juntas. ~/lacode e ~/lagit são repositórios próprios,
 # lado a lado com este.
 [workspace]
-members = ["base", "../lide", "../lagit"]
+members = ["base", "../lacode", "../lagit"]
 
 # Versões num lugar só: as do gpui precisam andar juntas.
 [workspace.dependencies]
@@ -16,14 +16,14 @@ tempfile = "3"
 
 [package]
 name = "latty"
-version = "0.16.0"
+version = "0.16.1"
 edition = "2024"
-description = "latty (lazy tty): terminal, IDE (Lide) e Git (lagit) em tiles, no teclado"
+description = "latty (lazy tty): terminal, IDE (lacode) e Git (lagit) em tiles, no teclado"
 publish = false
 
 [dependencies]
 latty-base.workspace = true
-lide = { path = "../lide" }
+lacode = { path = "../lacode" }
 lagit = { path = "../lagit" }
 alacritty_terminal = "0.26.0"
 futures = "0.3"
