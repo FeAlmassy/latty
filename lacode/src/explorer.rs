@@ -36,7 +36,8 @@ gpui::actions!(
         Rename,
         Delete,
         GoUp,
-        Enter
+        Enter,
+        Terminal
     ]
 );
 
@@ -49,6 +50,8 @@ pub enum ExplorerEvent {
     Root(PathBuf),
     Renamed(PathBuf, PathBuf),
     Error(String),
+    /// Pediram um terminal nesta pasta.
+    Terminal(PathBuf),
 }
 
 /// Nome digitado pelo usuário, dentro de `dir`. Não deixa escapar da pasta.
@@ -384,12 +387,21 @@ impl Explorer {
         cx.notify();
     }
 
-    fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let dir = match self.entries.get(self.selected) {
+    /// A pasta escolhida, ou a do arquivo escolhido.
+    pub fn folder(&self) -> PathBuf {
+        match self.entries.get(self.selected) {
             Some(e) if e.dir => e.path.clone(),
             Some(e) => e.path.parent().unwrap_or(&self.tree.project).to_path_buf(),
             None => self.tree.project.clone(),
-        };
+        }
+    }
+
+    fn terminal(&mut self, cx: &mut Context<Self>) {
+        cx.emit(ExplorerEvent::Terminal(self.folder()));
+    }
+
+    fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dir = self.folder();
         let name = dir.file_name().unwrap_or_default().to_string_lossy();
         let label = format!("Novo em {name}/ (termine com / para pasta)");
         self.question(label, "", window, cx, move |this, text, cx| {
@@ -516,6 +528,8 @@ impl Render for Explorer {
                             .gap_2()
                             .rounded(theme::small_radius())
                             .pl(px(8.0 + 16.0 * e.depth as f32))
+                            .pr_2()
+                            .group("linha")
                             .when(selected, |d| {
                                 d.bg(theme::c(if focused { p.surface1 } else { p.surface0 }))
                             })
@@ -546,6 +560,29 @@ impl Render for Explorer {
                                     .truncate()
                                     .when(project, |d| d.font_weight(FontWeight::BOLD))
                                     .child(e.name()),
+                            )
+                            // abre um terminal ali: na linha escolhida, ou na do mouse
+                            .child(
+                                div()
+                                    .id(("terminal", i))
+                                    .debug_selector(move || format!("terminal-aqui-{i}"))
+                                    .flex_none()
+                                    .px_1()
+                                    .rounded(theme::small_radius())
+                                    .text_color(theme::c(p.subtext))
+                                    .hover(|d| d.text_color(theme::c(p.peach)))
+                                    .when(!selected, |d| {
+                                        d.invisible().group_hover("linha", |d| d.visible())
+                                    })
+                                    .child("\u{f120}")
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.select(i, cx);
+                                            this.terminal(cx);
+                                        }),
+                                    ),
                             )
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -585,6 +622,7 @@ impl Render for Explorer {
             .on_action(cx.listener(|this, _: &Create, window, cx| this.create(window, cx)))
             .on_action(cx.listener(|this, _: &Rename, window, cx| this.rename(window, cx)))
             .on_action(cx.listener(|this, _: &Delete, window, cx| this.delete(window, cx)))
+            .on_action(cx.listener(|this, _: &Terminal, _, cx| this.terminal(cx)))
             .on_action(cx.listener(|this, _: &GoUp, _, cx| {
                 if let Some(up) = this.tree.project.parent() {
                     this.set_project(up.to_path_buf(), cx);

@@ -22,6 +22,7 @@ use latty_base::Tip;
 pub fn explorer_tips() -> Vec<Tip> {
     vec![
         Tip::run("Enter", "abrir", explorer::Open),
+        Tip::run("t", "abrir um terminal aqui", explorer::Terminal),
         Tip::run("a", "criar", explorer::Create),
         Tip::run("r", "renomear", explorer::Rename),
         Tip::run("d", "mandar para a Lixeira", explorer::Delete),
@@ -43,6 +44,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("end", explorer::Last, Some("Explorer")),
         KeyBinding::new(".", explorer::ToggleHidden, Some("Explorer")),
         KeyBinding::new("shift-r", explorer::Reload, Some("Explorer")),
+        KeyBinding::new("t", explorer::Terminal, Some("Explorer")),
         KeyBinding::new("a", explorer::Create, Some("Explorer")),
         KeyBinding::new("r", explorer::Rename, Some("Explorer")),
         KeyBinding::new("d", explorer::Delete, Some("Explorer")),
