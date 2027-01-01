@@ -38,6 +38,7 @@ enum Row {
     CopySelection,
     Smart,
     Format,
+    Alerts,
     Startup,
 }
 
@@ -46,7 +47,7 @@ use Row::*;
 const ACTIONS: [Row; 9] = [
     Terminal, Files, Text, Explorer, Git, Claude, Gemini, Gpt, Commands,
 ];
-const LOOK: [Row; 10] = [
+const LOOK: [Row; 11] = [
     Opacity,
     Blur,
     Corners,
@@ -56,6 +57,7 @@ const LOOK: [Row; 10] = [
     CopySelection,
     Smart,
     Format,
+    Alerts,
     Startup,
 ];
 impl Row {
@@ -80,6 +82,7 @@ impl Row {
             CopySelection => "Copiar ao selecionar com o mouse",
             Smart => "Sugestões e erros no código",
             Format => "Formatar ao salvar",
+            Alerts => "Avisar quando algo terminar",
             Startup => "Abrir este menu ao iniciar",
         }
     }
@@ -119,6 +122,7 @@ impl Row {
             },
             Smart => on(c.inteligencia),
             Format => on(c.formatar_ao_salvar),
+            Alerts => on(c.avisos),
             Startup => on(c.menu_ao_abrir),
             _ => String::new(),
         }
@@ -147,6 +151,7 @@ impl Row {
             }
             Smart => c.inteligencia = !c.inteligencia,
             Format => c.formatar_ao_salvar = !c.formatar_ao_salvar,
+            Alerts => c.avisos = !c.avisos,
             Startup => c.menu_ao_abrir = !c.menu_ao_abrir,
             _ => {}
         }
@@ -186,7 +191,7 @@ impl Menu {
             cx.emit(MenuEvent::PickFont);
         } else if matches!(
             row,
-            Blur | Prompt | CopySelection | Smart | Format | Startup
+            Blur | Prompt | CopySelection | Smart | Format | Alerts | Startup
         ) {
             self.change(row, true, cx);
         }

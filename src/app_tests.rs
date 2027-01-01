@@ -386,6 +386,47 @@ fn foto_link() {
         .unwrap();
 }
 
+/// A marca na barra de quem chamou, com a mensagem.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore]
+fn foto_aviso() {
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let dir = project();
+    let file = dir.path().join("a.txt");
+    let window = cx
+        .open_window(size(px(1100.0), px(300.0)), |window, cx| {
+            let start = Start::File(file.clone());
+            let w = cx.new(|cx| Workspace::new(dir.path().into(), start, window, cx));
+            w.update(cx, |w, cx| {
+                let bell = "sh -c 'sleep 1; printf \"\\a\"; exec cat'";
+                w.new_terminal(Some(bell), false, window, cx);
+                w.open_path(&file, window, cx);
+            });
+            window.activate_window();
+            cx.new(|cx| Root::new(w, window, cx))
+        })
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    cx.capture_screenshot(window.into())
+        .unwrap()
+        .save(out.join("37-aviso.png"))
+        .unwrap();
+}
+
 #[gpui::test]
 fn selecionar_no_editor_copia(cx: &mut TestAppContext) {
     let dir = project();
@@ -1036,6 +1077,91 @@ fn continua_de_onde_parou(cx: &mut TestAppContext) {
     let terminals = kinds.iter().flat_map(|c| &c.tiles);
     let terminals = terminals.filter(|t| matches!(t, Saved::Terminal(_)));
     assert_eq!(terminals.count(), 3);
+}
+
+/// Comando demorado e sino: marca na barra com o latty na frente, aviso do sistema
+/// fora dele, e nada no tile que a pessoa está olhando.
+#[gpui::test]
+fn avisa_quando_termina(cx: &mut TestAppContext) {
+    let dir = project();
+    cx.update(|cx| cx.set_app_identity("teste", "latty"));
+    let (w, cx) = open(dir.path(), Start::File(dir.path().join("a.txt")), cx);
+    // um shell de verdade, mas com o histórico dele na pasta do teste
+    let shell = format!("env HISTFILE='{}/h' /bin/sh -i", dir.path().display());
+    let id = w.update_in(cx, |w, window, cx| {
+        w.new_terminal(Some(&shell), false, window, cx).unwrap()
+    });
+    let t = w.read_with(cx, |w, _| w.focused_terminal().unwrap());
+    let program = |cx: &mut VisualTestContext| t.read_with(cx, |t, _| t.program());
+    wait(&t, cx, "o shell", |s| s.contains('$'));
+    assert_eq!(program(cx), None, "shell livre");
+
+    // roda o `cat`, deixa o relógio do teste andar e termina com Ctrl+D
+    let run = |cx: &mut VisualTestContext, secs: u64, leave: &str| {
+        cx.simulate_input("cat");
+        cx.simulate_keystrokes("enter");
+        until(cx, "o cat rodar", |cx| {
+            program(cx).as_deref() == Some("cat")
+        });
+        for _ in 0..secs {
+            cx.executor().advance_clock(Duration::from_secs(1));
+            cx.run_until_parked();
+        }
+        cx.simulate_keystrokes("ctrl-d");
+        // sai do terminal antes de o latty perceber que acabou
+        cx.simulate_keystrokes(leave);
+        until(cx, "o cat sair", |cx| program(cx).is_none());
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    };
+    let calling = |cx: &mut VisualTestContext| w.read_with(cx, |w, cx| w.calling(cx)).len();
+
+    // a janela de teste nasce sem estar na frente
+    cx.update(|w, _| w.activate_window());
+    cx.run_until_parked();
+    run(cx, 15, "");
+    assert_eq!(calling(cx), 0, "a pessoa está olhando");
+    run(cx, 3, "cmd-left");
+    assert_eq!(calling(cx), 0, "rápido demais");
+    cx.simulate_keystrokes("cmd-right");
+    run(cx, 15, "cmd-left");
+    assert_eq!(calling(cx), 1);
+    assert!(
+        cx.shown_system_notifications().is_empty(),
+        "latty na frente"
+    );
+    cx.simulate_keystrokes("cmd-right");
+    assert_eq!(calling(cx), 0, "foi ver");
+
+    // fora do latty: o sino vira um aviso do sistema, uma vez só
+    cx.deactivate_window();
+    for _ in 0..2 {
+        t.update(cx, |_, cx| cx.emit(terminal::TerminalEvent::Bell));
+        cx.run_until_parked();
+    }
+    let shown = cx.shown_system_notifications();
+    assert_eq!(shown.len(), 1);
+    assert!(shown[0].title.ends_with("chamou você"), "{:?}", shown[0]);
+    // clicar nele leva ao terminal
+    w.update_in(cx, |w, window, cx| {
+        w.open_path(&dir.path().join("a.txt"), window, cx)
+    });
+    assert!(w.read_with(cx, |w, _| w.focused_terminal().is_none()));
+    cx.simulate_system_notification_response(gpui::SystemNotificationResponse {
+        tag: shown[0].tag.clone(),
+        action_id: None,
+    });
+    cx.run_until_parked();
+    assert!(w.read_with(cx, |w, _| w.focused_terminal().is_some()));
+    assert_eq!(calling(cx), 0);
+    assert!(cx.delivered_system_notifications().is_empty());
+
+    // o sino de verdade, pelo terminal
+    cx.simulate_input("sleep 1; printf '\\a'");
+    cx.simulate_keystrokes("enter cmd-left");
+    until(cx, "o sino", |cx| calling(cx) == 1);
+    w.update_in(cx, |w, window, cx| w.close(id, window, cx));
+    assert_eq!(calling(cx), 0);
 }
 
 #[gpui::test]

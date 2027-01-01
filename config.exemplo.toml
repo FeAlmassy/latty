@@ -21,6 +21,7 @@
 # copiar_ao_selecionar = "tudo"
 # inteligencia = true
 # formatar_ao_salvar = true
+# avisos = true
 # menu_ao_abrir = true
 
 # Teclas que valem no editor com o Shift segurado: uma letra, ou "espaco".

@@ -153,6 +153,12 @@ Starship volta desligando "Prompt minimalista" no menu iniciar. `Shift+PageUp/Pa
 **Links no terminal:** segure o `Cmd` e clique para abrir no navegador. Com o `Cmd` segurado, o link embaixo
 do mouse fica sublinhado. Vale também no Claude, no Gemini e no GPT.
 
+**Avisos:** quando um comando de mais de 10 segundos termina, um arquivo rodado com `F5` acaba, ou o Claude
+termina ou pede permissão, o latty avisa. Com ele na frente, aparece um sino laranja no nome do tile, na barra de
+cima; em outro programa, vem um aviso do Mac, e clicar nele leva ao tile. O tile que você está olhando não
+avisa. O Mac pede permissão na primeira vez. Para desligar, use "Avisar quando algo terminar" no menu iniciar.
+No Gemini e no GPT só há aviso se eles tocarem o sino do terminal.
+
 ## Notebooks Python
 
 Abra um `.ipynb` como qualquer arquivo. Para começar um novo, crie no explorador um arquivo que termine
@@ -180,7 +186,7 @@ o do sistema. A barra de baixo diz qual. Para criar um, no terminal, na pasta do
 ## Preferências
 
 Transparência, desfoque, cantos, fonte e prompt mudam na hora pelo menu iniciar (`Cmd + ,`). A ajuda
-no código (`inteligencia`) e o `formatar_ao_salvar` também ficam lá.
+no código (`inteligencia`) e o `formatar_ao_salvar` também ficam lá, assim como os `avisos`.
 O resto (tecla principal, larguras, animação) fica em `~/.config/latty/config.toml`; o modelo
 é o `config.exemplo.toml`.
 

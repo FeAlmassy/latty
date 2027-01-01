@@ -64,8 +64,11 @@
 ## Feito na v0.17.0
 - [x] Abrir links do terminal com `Cmd+clique`
 
+## Feito na v0.18.0
+- [x] Avisar quando um comando demorado termina ou o Claude espera resposta
+
 ## Próximo
-- [ ] Avisar quando um comando demorado termina ou o Claude espera resposta
+- [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Buscar no que já passou no terminal; abrir arquivos com `Cmd+clique`
 - [ ] Links também no editor e nos notebooks
 - [ ] Notebooks: sugestões e erros dentro das células, busca, fórmulas

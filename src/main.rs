@@ -1,5 +1,6 @@
 //! latty (lazy tty): terminal, IDE (a lacode) e Git em tiles, tudo no teclado. Leia docs/ARQUITETURA.md.
 
+mod alerts;
 mod ansi;
 mod keys;
 mod links;
@@ -82,6 +83,7 @@ fn main() {
 
     gpui_platform::application().run(move |cx| {
         init(cx);
+        cx.set_app_identity("br.latty.app", "latty");
         lacode::lsp::enable(cx);
         if let Some(home) = std::env::home_dir() {
             let file = home.join(".local/state/latty/sessao.json");

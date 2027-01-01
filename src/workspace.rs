@@ -2,7 +2,7 @@
 
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     rc::Rc,
     sync::{
@@ -14,8 +14,8 @@ use std::{
 
 use gpui::{
     Action, AnyElement, App, Context, Div, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
-    Keystroke, ModifiersChangedEvent, MouseButton, NoAction, PromptLevel, SharedString, Window,
-    div, prelude::*, px,
+    Keystroke, ModifiersChangedEvent, MouseButton, NoAction, PromptLevel, SharedString,
+    SystemNotification, Window, div, prelude::*, px,
 };
 
 use gpui_component::input;
@@ -36,7 +36,7 @@ use latty_base::{
 };
 
 use crate::{
-    links,
+    alerts, links,
     menu::{Menu, MenuEvent},
     session::{self, Saved, Session, SessionFile},
     shortcuts::{self, Keys, Page},
@@ -392,6 +392,10 @@ pub struct Workspace {
     /// A tecla de abrir links está segurada.
     links: bool,
     overlay: Overlay,
+    /// O que roda em cada terminal, e desde quando.
+    running: HashMap<TileId, (String, Instant)>,
+    /// Tiles que chamaram a pessoa, e ela ainda não foi ver.
+    calls: HashSet<TileId>,
     notice: Option<SharedString>,
     notice_n: usize,
     /// Pasta em uso e o que o git diz dela (`None` = não é um repositório).
@@ -424,6 +428,8 @@ impl Workspace {
             shift: false,
             links: false,
             overlay: Overlay::None,
+            running: HashMap::new(),
+            calls: HashSet::new(),
             notice: None,
             notice_n: 0,
             git_info: None,
@@ -442,9 +448,28 @@ impl Workspace {
         })
         .detach();
         // quem solta a tecla em outro programa não avisa aqui
-        cx.observe_window_activation(window, |this, _, cx| {
+        cx.observe_window_activation(window, |this, window, cx| {
             this.shift = false;
+            this.seen(window, cx);
             cx.notify();
+        })
+        .detach();
+        // clicar no aviso traz a janela e vai ao tile que chamou
+        let (weak, handle) = (cx.weak_entity(), window.window_handle());
+        cx.on_system_notification_response(move |answer, cx| {
+            handle
+                .update(cx, |_, window, cx| {
+                    weak.update(cx, |this, cx| this.answer(&answer.tag, window, cx))
+                })
+                .ok();
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                if this.update_in(cx, |this, w, cx| this.watch(w, cx)).is_err() {
+                    break;
+                }
+            }
         })
         .detach();
         // acompanha o `cd` do terminal e o que o Claude muda nos arquivos
@@ -513,8 +538,112 @@ impl Workspace {
         if let Some(tile) = self.strip.focused().and_then(|id| self.tiles.get(&id)) {
             tile.focus_handle(cx).focus(window, cx);
         }
+        self.seen(window, cx);
         self.read_git(cx);
         cx.notify();
+    }
+
+    /// Nome do aviso no sistema. Com o processo, porque pode haver dois lattys abertos.
+    fn tag(id: TileId) -> String {
+        format!("latty-{}-{id}", std::process::id())
+    }
+
+    /// Vê se algum comando demorado terminou.
+    fn watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let terminals: Vec<_> = self
+            .tiles
+            .iter()
+            .filter_map(|(id, tile)| match tile {
+                Tile::Terminal(t) => Some((*id, t.read(cx).program())),
+                _ => None,
+            })
+            .collect();
+        for (id, program) in terminals {
+            match program {
+                // o nome pode mudar no meio (`make` chama outros): o tempo continua
+                Some(name) => {
+                    let since = self.running.get(&id).map_or(now, |r| r.1);
+                    self.running.insert(id, (name, since));
+                }
+                None => {
+                    let Some((name, since)) = self.running.remove(&id) else {
+                        continue;
+                    };
+                    let time = now - since;
+                    if time >= alerts::LONG {
+                        let text = format!("{name} terminou em {}", alerts::took(time));
+                        self.call(id, text, window, cx);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Um programa tocou o sino.
+    fn bell(&mut self, id: TileId, window: &mut Window, cx: &mut Context<Self>) {
+        let who = |slot: Option<TileId>| slot == Some(id);
+        let text = if who(self.claude) {
+            "O Claude espera você".into()
+        } else if who(self.gemini) {
+            "O Gemini espera você".into()
+        } else if who(self.gpt) {
+            "O GPT espera você".into()
+        } else if who(self.runner.map(|(run, _)| run)) {
+            "O programa terminou".into()
+        } else {
+            format!("{} chamou você", self.title(id, cx).1)
+        };
+        self.call(id, text, window, cx);
+    }
+
+    /// Chama a pessoa, a não ser que ela já esteja olhando. Com o latty na frente,
+    /// basta a marca na barra; fora dele, vai um aviso do sistema.
+    fn call(&mut self, id: TileId, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let here = window.is_window_active();
+        if !config::get().avisos || (here && self.strip.focused() == Some(id)) {
+            return;
+        }
+        // já chamou, e ninguém foi ver: não insiste
+        if !self.calls.insert(id) {
+            return;
+        }
+        if here {
+            return self.say(text, cx);
+        }
+        cx.show_system_notification(SystemNotification {
+            tag: Self::tag(id).into(),
+            title: text.into(),
+            body: self.title(id, cx).1,
+            actions: Vec::new(),
+        });
+        cx.notify();
+    }
+
+    /// A pessoa está vendo o tile em uso: o chamado dele acabou.
+    fn seen(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if window.is_window_active()
+            && let Some(id) = self.strip.focused()
+        {
+            self.forget_call(id, cx);
+        }
+    }
+
+    fn forget_call(&mut self, id: TileId, cx: &mut Context<Self>) {
+        if self.calls.remove(&id) {
+            cx.dismiss_system_notification(&Self::tag(id)).detach();
+        }
+    }
+
+    fn answer(&mut self, tag: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.tiles.keys().copied().find(|id| Self::tag(*id) == tag) else {
+            return;
+        };
+        cx.activate(true);
+        window.activate_window();
+        self.forget_call(id, cx);
+        self.strip.focus_id(id);
+        self.sync(window, cx);
     }
 
     fn toggle_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -853,7 +982,7 @@ impl Workspace {
             "trap : INT\nprintf '\\033[2m%s\\033[0m\\n\\n' {}\n{}\ncode=$?\n\
              if [ $code = 0 ]; then printf '\\n\\033[32mterminou\\033[0m'\n\
              else printf '\\n\\033[31mterminou com erro (%s)\\033[0m' $code; fi\n\
-             printf ' · Enter fecha '\nread -r _\n",
+             printf ' · Enter fecha \\a'\nread -r _\n",
             run::quote(&run.command),
             run.command
         );
@@ -880,6 +1009,7 @@ impl Workspace {
         let id = self.add(Tile::Terminal(view.clone()));
         cx.subscribe_in(&view, window, move |this, _, e, window, cx| match e {
             TerminalEvent::TitleChanged => cx.notify(),
+            TerminalEvent::Bell => this.bell(id, window, cx),
             TerminalEvent::Exited => this.remove(id, window, cx),
         })
         .detach();
@@ -923,8 +1053,12 @@ impl Workspace {
         );
         let folder = Some(folder).filter(|f| f.is_dir());
         let folder = folder.unwrap_or_else(|| self.root.clone());
+        let command = command.map(|c| match config::get().avisos {
+            true => alerts::with_bell(c),
+            false => c.into(),
+        });
         // liga o shell antes de mexer na fita: se ele falhar, nada muda na tela
-        let session = match terminal::spawn(command, folder) {
+        let session = match terminal::spawn(command.as_deref(), folder) {
             Ok(session) => session,
             Err(e) => {
                 self.say(format!("Não consegui abrir o terminal: {e}"), cx);
@@ -1132,6 +1266,8 @@ impl Workspace {
             self.strip.focus_id(from);
         }
         self.slides.remove(&id);
+        self.running.remove(&id);
+        self.forget_call(id, cx);
         for slot in [
             &mut self.explorer,
             &mut self.claude,
@@ -1947,6 +2083,11 @@ impl Workspace {
             }))
             .child(div().flex_none().child(icon))
             .child(div().truncate().child(title))
+            .when(self.calls.contains(&id), |d| {
+                let bell = div().flex_none().text_color(theme::c(theme::PEACH));
+                d.text_color(theme::c(theme::PEACH))
+                    .child(bell.child("\u{f0f3}"))
+            })
             .into_any_element()
     }
 
@@ -2370,6 +2511,25 @@ impl Workspace {
     ) {
         let path = editor.read(cx).path().to_path_buf();
         self.open_file(path, None, window, cx);
+    }
+
+    pub fn open_path(
+        &mut self,
+        path: &std::path::Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_file(path.into(), None, window, cx);
+    }
+
+    pub fn close(&mut self, id: TileId, window: &mut Window, cx: &mut Context<Self>) {
+        self.remove(id, window, cx);
+    }
+
+    /// Títulos dos tiles que chamaram a pessoa.
+    pub fn calling(&self, cx: &App) -> Vec<String> {
+        let calls = self.calls.iter();
+        calls.map(|id| self.title(*id, cx).1.to_string()).collect()
     }
 
     pub fn git_branch(&self) -> Option<String> {

@@ -110,6 +110,8 @@ pub struct Config {
     /// Sugestões, erros e navegação no código, com o programa de cada linguagem.
     pub inteligencia: bool,
     pub formatar_ao_salvar: bool,
+    /// Avisar quando um comando demorado termina ou o Claude espera resposta.
+    pub avisos: bool,
     /// Mostra o menu iniciar quando o latty abre sem arquivo nem pasta.
     pub menu_ao_abrir: bool,
     /// O nome antigo, [caps], ainda vale.
@@ -145,6 +147,7 @@ impl Default for Config {
             copiar_ao_selecionar: "tudo".into(),
             inteligencia: true,
             formatar_ao_salvar: true,
+            avisos: true,
             menu_ao_abrir: true,
             andar: Walk::default(),
         }
@@ -235,6 +238,7 @@ fn store(text: &str, new: &Config) -> Result<String, String> {
         "formatar_ao_salvar",
         new.formatar_ao_salvar.into(),
     );
+    put(old.avisos != new.avisos, "avisos", new.avisos.into());
     Ok(doc.to_string())
 }
 

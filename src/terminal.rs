@@ -27,7 +27,7 @@ use gpui::{
 use latty_base::{config, theme};
 
 use crate::{
-    ansi, keys,
+    alerts, ansi, keys,
     links::{self, Link},
 };
 
@@ -35,6 +35,8 @@ gpui::actions!(terminal, [Copy, Paste, PageUp, PageDown]);
 
 pub enum TerminalEvent {
     TitleChanged,
+    /// Um programa tocou o sino: quer atenção.
+    Bell,
     Exited,
 }
 
@@ -284,6 +286,11 @@ impl Terminal {
         folder_of(self.pid)
     }
 
+    /// O programa rodando agora, se o shell não estiver livre.
+    pub fn program(&self) -> Option<String> {
+        alerts::program(self.pid)
+    }
+
     pub fn used(&self) -> bool {
         self.used
     }
@@ -298,6 +305,7 @@ impl Terminal {
                 self.title = t.trim().to_string().into();
                 cx.emit(TerminalEvent::TitleChanged);
             }
+            Event::Bell => cx.emit(TerminalEvent::Bell),
             Event::PtyWrite(text) => self.write(text.into_bytes()),
             Event::ClipboardStore(_, text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text))

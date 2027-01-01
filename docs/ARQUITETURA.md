@@ -25,6 +25,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/shortcuts.rs` | menu de atalhos, em abas |
 | `src/tips.rs` | dicas do terminal, do Claude, do Gemini, do GPT e do editor (as do Git e do explorador vêm de lá) |
 | `src/prompt.toml` | o prompt minimalista (Starship) |
+| `src/alerts.rs` | avisos: qual programa está com o terminal, e o sino do Claude |
 | `src/ansi.rs` | cores pedidas pelos programas → cores do tema |
 | `src/keys.rs` | tecla → bytes que o terminal espera (clássico e protocolo kitty) |
 | `src/app_tests.rs` | testes do latty inteiro, apertando teclas, e as fotos |
@@ -60,6 +61,12 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   avisos e redesenha uma vez. `snapshot` copia a tela, agrupando letras do mesmo estilo.
 - **Digitação no terminal:** teclas especiais passam por `keys.rs`. Texto comum vem do
   sistema (`EntityInputHandler`), por isso acentos funcionam.
+- **Avisos:** a cada 1 s, `Workspace::watch` pergunta ao sistema qual programa está com cada terminal
+  (`alerts::program`), sem mexer no zsh. Se voltou ao shell depois de 10 s, chama a pessoa. O sino (`\a`) também
+  chama. `call` decide: nada no tile que ela está vendo, sino na barra com o latty na frente, aviso do sistema
+  fora dele. `seen` apaga o chamado.
+- **Sino do Claude:** `alerts::with_bell` abre o `claude` com `--settings` e dois ganchos (`Stop` e `Notification`).
+  Gancho não pode escrever no terminal; ele devolve `terminalSequence`, e o Claude escreve.
 - **Links:** com a tecla principal segurada, `links::link_at` procura na hora o link embaixo do mouse: o que o
   programa marcou (OSC 8) ou um endereço escrito, mesmo quebrado em linhas pelo terminal. Abre ao soltar o
   botão no mesmo link (`cx.open_url`). O `Workspace` redesenha quando a tecla muda, porque só o tile em uso recebe teclas.
@@ -116,6 +123,11 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   shell (`-l -i`). O lagit roda fora do shell, só com o PATH básico do Mac.
 
 ## Armadilhas
+- **Nos testes, a janela nasce sem estar na frente:** use `activate_window` se isso importar. E os avisos do
+  sistema só são registrados depois de `set_app_identity`.
+- **Avisos do Mac só funcionam pelo `latty.app`.** Rodando o executável direto, são ignorados.
+- **Duas sessões do Claude ao mesmo tempo:** a segunda usa `git worktree`. A lacode e o lagit procuram `../latty`,
+  então os três precisam ficar lado a lado também na cópia.
 - **Os programas de linguagem não veem o que muda no disco por fora.** `Client::refresh` conta a eles
   antes de renomear e de pedir consertos. `apply_all` ainda confere cada trecho, e grava tudo ou nada.
 - **Quem o editor chama (`Assist`) não pode ler o editor na hora**, porque ele está no meio de uma
