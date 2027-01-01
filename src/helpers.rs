@@ -32,6 +32,8 @@ pub enum Kind {
     /// O que foi pedido a ele.
     Asked,
     Said,
+    /// O que entregou a quem o chamou: é a resposta, mesmo que ainda diga algo depois.
+    Report,
     Tool,
     Result,
     Failed,
@@ -60,9 +62,10 @@ impl Seen {
         text && self.done == other.done && self.name == other.name && self.parent == other.parent
     }
 
-    /// A última coisa que ele disse: no fim, é a resposta.
+    /// O que ele entregou ou, sem isso, a última coisa que disse.
     pub fn answer(&self) -> Option<&str> {
-        let said = self.lines.iter().rev().find(|l| l.kind == Kind::Said);
+        let last = |kind| self.lines.iter().rev().find(|l| l.kind == kind);
+        let said = last(Kind::Report).or_else(|| last(Kind::Said));
         said.map(|l| l.text.as_str())
     }
 }
@@ -140,6 +143,8 @@ struct Record {
     tail: Tail,
     lines: Arc<Vec<Line>>,
     done: bool,
+    /// Claude: a ficha diz que acabou, mas a resposta pode ainda não estar gravada.
+    finished: bool,
     /// Claude: o pedido que o criou, e os pedidos que ele fez. Juntos, dizem quem chamou quem.
     born_of: String,
     calls: HashSet<String>,
@@ -154,6 +159,7 @@ impl Record {
             tail: Tail::new(path),
             lines: Arc::default(),
             done: false,
+            finished: false,
             born_of: String::new(),
             calls: HashSet::new(),
         }
@@ -254,7 +260,7 @@ impl Watcher {
         let waiting = |r: &Record| {
             let time = std::fs::metadata(&r.tail.path).and_then(|m| m.modified());
             let quiet = time.ok().and_then(|t| t.elapsed().ok());
-            !r.done && quiet.is_none_or(|q| q < QUIET)
+            !r.done && !r.finished && quiet.is_none_or(|q| q < QUIET)
         };
         if said && !self.records.iter().any(waiting) {
             self.turn.count += 1;
@@ -325,6 +331,7 @@ impl Watcher {
         self.records.extend(new.into_iter().map(|(_, r)| r));
 
         for r in &mut self.records {
+            let before = r.finished;
             let card = r.tail.path.with_extension("meta.json");
             let card = std::fs::read(card).ok();
             // pode estar sendo escrita agora: fica para a próxima olhada
@@ -334,11 +341,14 @@ impl Watcher {
                 let name = name.into_iter().find(|n| !n.is_empty());
                 r.name = name.unwrap_or("subagente").into();
                 r.born_of = word("toolUseId").into();
-                r.done = card["finished"] == true;
+                r.finished = card["finished"] == true;
             } else if r.name.is_empty() {
                 r.name = "subagente".into();
             }
-            for line in r.tail.more().unwrap_or_default().lines() {
+            let news = r.tail.more().unwrap_or_default();
+            // pronto só quando já tinha acabado na olhada anterior, e nada mais chegou
+            r.done = before && r.finished && (r.done || news.is_empty());
+            for line in news.lines() {
                 if let Ok(v) = serde_json::from_str(line) {
                     let lines = claude_lines(&v, &mut r.calls);
                     r.push(lines);
@@ -586,7 +596,7 @@ fn claude_lines(v: &Value, calls: &mut HashSet<String>) -> Vec<Line> {
             calls.insert(b["id"].as_str().unwrap_or_default().into());
             let (name, input) = (b["name"].as_str()?, &b["input"]);
             if name == "SubagentHandback" {
-                return line(Kind::Said, input["message"].as_str()?);
+                return line(Kind::Report, input["message"].as_str()?);
             }
             let keys = [
                 "description",
@@ -631,7 +641,9 @@ fn gemini_lines(v: &Value, first: bool) -> Vec<Line> {
             for call in v["tool_calls"].as_array().into_iter().flatten() {
                 let (name, args) = (call["name"].as_str().unwrap_or_default(), &call["args"]);
                 all.extend(match name {
-                    "send_message" => line(Kind::Said, &word(args, "Message").unwrap_or_default()),
+                    "send_message" => {
+                        line(Kind::Report, &word(args, "Message").unwrap_or_default())
+                    }
                     _ => {
                         let keys = ["toolSummary", "CommandLine", "Path", "query", "Role"];
                         summary(name, args, &keys)
@@ -742,8 +754,21 @@ mod tests {
         let other = sub.join("agent-2.meta.json");
         std::fs::write(other, r#"{"agentType":"Explore","toolUseId":"t1"}"#).unwrap();
         std::fs::write(&card, r#"{"description":"contar","finished":true}"#).unwrap();
+        assert!(!w.look()[0].done, "a resposta pode estar chegando");
+        // e chega mesmo: a entrega vale mais do que o que foi dito antes
+        let give = json!({ "message": "seis arquivos" });
+        add(
+            &one,
+            &[say(
+                json!({ "type": "tool_use", "id": "t2", "name": "SubagentHandback", "input": give }),
+            )],
+        );
+        assert!(!w.look()[0].done);
         let seen = w.look();
-        assert_eq!((seen[0].answer(), seen[0].done), (Some("São 6"), true));
+        assert_eq!(
+            (seen[0].answer(), seen[0].done),
+            (Some("seis arquivos"), true)
+        );
         assert_eq!(seen[1].name, "Explore");
         assert_eq!(seen[1].parent.as_deref(), Some("agent-1"));
     }
@@ -822,6 +847,7 @@ mod tests {
         }
         for mut w in all {
             w.since = SystemTime::UNIX_EPOCH;
+            w.look();
             let seen = w.look();
             println!("{:?}", w.turn());
             assert!(!seen.is_empty(), "nenhum subagente");
@@ -880,6 +906,16 @@ mod tests {
         );
         let seen = w.look();
         assert_eq!((seen[0].answer(), seen[0].done), (Some("Nenhum"), true));
+        // "já avisei" depois da entrega não é a resposta
+        let give = json!([{ "name": "send_message", "args": { "Message": "\"0 arquivos\"" } }]);
+        add(
+            &transcript(&brain, &id(2)),
+            &[
+                json!({ "type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": give }),
+                json!({ "type": "PLANNER_RESPONSE", "status": "DONE", "content": "Avisei" }),
+            ],
+        );
+        assert_eq!(w.look()[0].answer(), Some("0 arquivos"));
         // vários numa chamada só
         let many = json!({ "Subagents": "[{\"Role\":\"a\"},{\"TypeName\":\"b\"}]" });
         assert_eq!(roles(&many), ["a", "b"]);

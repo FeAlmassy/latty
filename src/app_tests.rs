@@ -4470,8 +4470,11 @@ fn overkill_mostra_subagentes(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     let names = |cx: &mut VisualTestContext| {
-        cx.executor().advance_clock(Duration::from_millis(600));
-        cx.run_until_parked();
+        // um subagente só está pronto na segunda olhada
+        for _ in 0..2 {
+            cx.executor().advance_clock(Duration::from_millis(600));
+            cx.run_until_parked();
+        }
         o.read_with(cx, |o, _| o.names())
     };
     let notes = o.read_with(cx, |o, _| o.notes_of(0));
@@ -4528,6 +4531,32 @@ fn overkill_mostra_subagentes(cx: &mut TestAppContext) {
     assert!(!notes.exists());
 }
 
+#[gpui::test]
+fn overkill_fechar_vai_para_um_terminal(cx: &mut TestAppContext) {
+    let dir = project();
+    let root = dir.path().canonicalize().unwrap();
+    let (o, cx) = open_overkill(&root, "sh -c 'echo sou NOME; exec cat'", cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let notes = o.read_with(cx, |o, _| o.notes_of(0));
+    fake_helper(&notes, &root, "1", "longe", &["oi"], false);
+    fake_helper(&notes, &root, "2", "perto", &["oi"], false);
+    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.run_until_parked();
+    // o painel está mais perto do Gemini do que o Claude
+    let far = |i| {
+        o.read_with(cx, |o, _| {
+            let ((ax, ay), (bx, by)) = (o.place(1).center(), o.place(i).center());
+            (ax - bx).hypot(ay - by)
+        })
+    };
+    assert!(far(2).min(far(3)) < far(0));
+    cx.simulate_keystrokes("cmd-right cmd-w");
+    let names = o.read_with(cx, |o, _| o.names());
+    assert_eq!(names[0], "[Claude 1]");
+    assert_eq!(names.len(), 3);
+}
+
 /// Finge uma conversa do Claude: um pedido, e a resposta final se houver.
 fn fake_turn(notes: &Path, talk: &Path, said: Option<&str>) {
     use std::io::Write;
@@ -4557,8 +4586,11 @@ fn overkill_liga_agentes(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     let wired = |cx: &mut VisualTestContext| {
-        cx.executor().advance_clock(Duration::from_millis(600));
-        cx.run_until_parked();
+        // um subagente só está pronto na segunda olhada
+        for _ in 0..2 {
+            cx.executor().advance_clock(Duration::from_millis(600));
+            cx.run_until_parked();
+        }
         o.read_with(cx, |o, _| o.wired())
     };
     let (one, two) = o.read_with(cx, |o, _| (o.terminal(0), o.terminal(1)));
@@ -4735,101 +4767,219 @@ fn overkill_com_copias(cx: &mut TestAppContext) {
     assert!(side("loja-gemini-1").exists());
 }
 
-/// O Claude e o Gemini de verdade, ligados um ao outro. Gasta a cota dos dois (uns três pedidos
-/// curtos). `PASTA` é uma pasta vazia, e `LATTY` o programa instalado, que atende os ganchos:
-/// `PASTA=… LATTY=… cargo test -p latty overkill_de_verdade -- --ignored --nocapture`
-#[gpui::test]
-#[ignore = "usa os agentes de verdade, e gasta a cota"]
-fn overkill_de_verdade(cx: &mut TestAppContext) {
-    let root = PathBuf::from(std::env::var("PASTA").unwrap());
-    let state = tempfile::tempdir().unwrap();
-    cx.update(|cx| cx.set_global(lagit::review::Folder(state.path().into())));
-    let (o, cx) = open_overkill(&root, "", cx);
-    o.update(cx, |o, _| o.real());
-    cx.simulate_keystrokes("enter");
-    let (one, two) = o.read_with(cx, |o, _| (o.terminal(0), o.terminal(1)));
-    let show = |cx: &mut VisualTestContext, t: &Entity<Terminal>| {
+/// O overkill com o Claude e o Gemini de verdade. Gasta a cota dos dois.
+struct Real {
+    o: Entity<Overkill>,
+    one: Entity<Terminal>,
+    two: Entity<Terminal>,
+}
+
+impl Real {
+    /// Abre, responde se confia na pasta (ela é nossa, e só para isto) e espera os dois ficarem
+    /// prontos.
+    fn open<'a>(
+        root: &Path,
+        state: &Path,
+        start: &str,
+        cx: &'a mut TestAppContext,
+    ) -> (Self, &'a mut VisualTestContext) {
+        cx.update(|cx| cx.set_global(lagit::review::Folder(state.into())));
+        let (o, cx) = open_overkill(root, "", cx);
+        o.update(cx, |o, _| o.real());
+        cx.simulate_keystrokes(start);
+        // com cópias, eles só abrem depois de elas ficarem prontas
+        let begin = Instant::now();
+        while o.read_with(cx, |o, _| o.names().len()) < 2 {
+            assert!(begin.elapsed().as_secs() < 20, "os agentes não abriram");
+            std::thread::sleep(Duration::from_millis(50));
+            cx.run_until_parked();
+        }
+        let (one, two) = o.read_with(cx, |o, _| (o.terminal(0), o.terminal(1)));
+        let real = Self { o, one, two };
+        real.until(cx, "abrir", 40, |a, b, _| a.len() > 40 && b.len() > 40);
+        std::thread::sleep(Duration::from_secs(4));
+        cx.run_until_parked();
+        for (t, key) in [(&real.one, "cmd-left"), (&real.two, "cmd-right")] {
+            cx.simulate_keystrokes(key);
+            let screen = Self::show(cx, t);
+            if screen.to_lowercase().contains("trust") {
+                // num deles, o "não" vem marcado
+                let no = screen.contains("❯ No");
+                cx.simulate_keystrokes(if no { "down enter" } else { "enter" });
+            }
+        }
+        real.until(cx, "prontos", 40, |a, b, _| {
+            let asks = |s: &str| s.contains("Trust this") || s.contains("Do you trust");
+            !asks(a) && !asks(b)
+        });
+        std::thread::sleep(Duration::from_secs(3));
+        (real, cx)
+    }
+
+    fn show(cx: &mut VisualTestContext, t: &Entity<Terminal>) -> String {
         let screen = t.read_with(cx, |t, _| t.screen());
         let lines = screen.lines().map(str::trim_end).filter(|l| !l.is_empty());
         lines.collect::<Vec<_>>().join("\n")
-    };
-    let until = |cx: &mut VisualTestContext,
-                 what: &str,
-                 secs: u64,
-                 done: &dyn Fn(&str, &str, &Overkill) -> bool| {
-        let start = std::time::Instant::now();
+    }
+
+    fn until(
+        &self,
+        cx: &mut VisualTestContext,
+        what: &str,
+        secs: u64,
+        done: impl Fn(&str, &str, &Overkill) -> bool,
+    ) {
+        let start = Instant::now();
         loop {
             cx.executor().advance_clock(Duration::from_millis(600));
             cx.run_until_parked();
-            let (a, b) = (show(cx, &one), show(cx, &two));
-            let ok = o.read_with(cx, |o, _| done(&a, &b, o));
+            let (a, b) = (Self::show(cx, &self.one), Self::show(cx, &self.two));
+            let ok = self.o.read_with(cx, |o, _| done(&a, &b, o));
             if ok || start.elapsed().as_secs() > secs {
-                println!(
-                    "=== {what}: {ok}, {:?}\n--- Claude\n{a}\n--- Gemini\n{b}",
-                    start.elapsed()
-                );
-                println!("--- ligações {:?}", o.read_with(cx, |o, _| o.wired()));
+                let time = start.elapsed();
+                println!("=== {what}: {ok}, {time:?}\n--- Claude\n{a}\n--- Gemini\n{b}");
+                let all = self
+                    .o
+                    .read_with(cx, |o, _| (o.names(), o.wired(), o.notice()));
+                println!("--- {all:?}");
                 assert!(ok, "não aconteceu: {what}");
                 return;
             }
             std::thread::sleep(Duration::from_millis(200));
         }
-    };
-    // a pasta é nossa e está vazia: pode confiar
-    until(cx, "abrir", 40, &|a, b, _| a.len() > 40 && b.len() > 40);
-    std::thread::sleep(Duration::from_secs(4));
-    cx.run_until_parked();
-    for (t, key) in [(&one, "cmd-left"), (&two, "cmd-right")] {
-        cx.simulate_keystrokes(key);
-        if show(cx, t).to_lowercase().contains("trust") {
-            println!("=== pergunta de confiança\n{}", show(cx, t));
-            // num deles, o "não" vem marcado
-            let no = show(cx, t).contains("❯ No");
-            cx.simulate_keystrokes(if no { "down enter" } else { "enter" });
-        }
     }
-    until(cx, "prontos", 40, &|a, b, _| {
-        let asks = |s: &str| s.to_lowercase().contains("trust this") || s.contains("Do you trust");
-        !asks(a) && !asks(b)
-    });
-    std::thread::sleep(Duration::from_secs(3));
 
+    /// Escreve no que está em uso e envia.
+    fn ask(cx: &mut VisualTestContext, text: &str) {
+        cx.simulate_input(text);
+        std::thread::sleep(Duration::from_millis(500));
+        cx.simulate_keystrokes("enter");
+    }
+}
+
+/// As ligações, com uns três pedidos curtos. `PASTA` é uma pasta vazia, e `LATTY` o programa
+/// instalado, que atende os ganchos:
+/// `PASTA=… LATTY=… cargo test -p latty overkill_de_verdade -- --ignored --nocapture`
+#[gpui::test]
+#[ignore = "usa os agentes de verdade, e gasta a cota"]
+fn overkill_de_verdade_ligacoes(cx: &mut TestAppContext) {
+    let root = PathBuf::from(std::env::var("PASTA").unwrap());
+    let state = tempfile::tempdir().unwrap();
+    let (real, cx) = Real::open(&root, state.path(), "enter", cx);
     // Claude > Gemini, com o Enter da pessoa; Gemini > Claude, sozinho
     cx.simulate_keystrokes("cmd-right cmd-l right right escape cmd-left cmd-l enter");
-    cx.simulate_input("Responda só com uma palavra, sem usar ferramentas: uma cor.");
-    std::thread::sleep(Duration::from_millis(500));
-    cx.simulate_keystrokes("enter");
-    until(
+    Real::ask(
+        cx,
+        "Responda só com uma palavra, sem usar ferramentas: uma cor.",
+    );
+    real.until(
         cx,
         "a resposta do Claude escrita no Gemini",
         90,
-        &|_, b, _| b.contains("O Claude 1 respondeu") || b.to_lowercase().contains("pasted"),
+        |_, b, _| b.contains("O Claude 1 respondeu") || b.to_lowercase().contains("pasted"),
     );
-    assert_eq!(two.read_with(cx, |t, _| t.enters()), 0);
+    assert_eq!(real.two.read_with(cx, |t, _| t.enters()), 0);
     cx.simulate_keystrokes("cmd-right");
-    cx.simulate_input(
+    let before = real.one.read_with(cx, |t, _| t.enters());
+    Real::ask(
+        cx,
         " -- Responda só com uma palavra, sem usar ferramentas: uma fruta dessa cor.",
     );
-    std::thread::sleep(Duration::from_millis(500));
-    let before = one.read_with(cx, |t, _| t.enters());
-    cx.simulate_keystrokes("enter");
-    until(
+    real.until(
         cx,
         "a do Gemini enviada sozinha no Claude",
         120,
-        &|_, _, o| {
-            o.wired()
-                .iter()
-                .any(|l| l.starts_with("Gemini 1 > Claude 1 4"))
+        |_, _, o| {
+            let wired = o.wired();
+            wired.iter().any(|l| l.starts_with("Gemini 1 > Claude 1 4"))
         },
     );
-    until(
+    real.until(
         cx,
         "a nova resposta do Claude de volta no Gemini",
         120,
-        &|_, _, o| o.held(1) == Some(1),
+        |_, _, o| o.held(1) == Some(1),
     );
-    assert_eq!(one.read_with(cx, |t, _| t.enters()), before + 1);
+    assert_eq!(real.one.read_with(cx, |t, _| t.enters()), before + 1);
+}
+
+/// As cópias e os subagentes: cada um, na cópia dele, pede um arquivo a um subagente. Dois
+/// pedidos, mais o que os subagentes gastarem. Roda como o de cima.
+#[gpui::test]
+#[ignore = "usa os agentes de verdade, e gasta a cota"]
+fn overkill_de_verdade_copias(cx: &mut TestAppContext) {
+    let folder = PathBuf::from(std::env::var("PASTA").unwrap());
+    let folder = folder.join(format!("copias-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let root = git_project(&folder);
+    let state = tempfile::tempdir().unwrap();
+    let (real, cx) = Real::open(&root, state.path(), "up space enter", cx);
+    let side = |n: &str| root.with_file_name(n);
+    assert!(side("loja-claude-1").is_dir() && side("loja-gemini-1").is_dir());
+    let helper = |o: &Overkill, i: usize| o.helper_state(i);
+
+    // o subagente do Claude aparece, trabalha na cópia e termina
+    cx.simulate_keystrokes("cmd-left");
+    Real::ask(
+        cx,
+        "Chame um único subagente (ferramenta Agent). Ele deve criar o arquivo cor.txt na pasta atual com a palavra azul, e responder só: criei o cor.txt. Depois responda só: pronto.",
+    );
+    real.until(cx, "o subagente do Claude", 120, |_, _, o| {
+        helper(o, 2).is_some()
+    });
+    real.until(cx, "o subagente do Claude terminar", 180, |_, _, o| {
+        helper(o, 2).is_some_and(|(done, _)| done)
+    });
+    println!("--- {:?}", real.o.read_with(cx, |o, _| helper(o, 2)));
+    assert!(side("loja-claude-1/cor.txt").exists() && !root.join("cor.txt").exists());
+
+    // ligado ao Gemini, a resposta dele chega lá
+    cx.simulate_keystrokes("cmd-down cmd-l enter");
+    real.until(
+        cx,
+        "a resposta do subagente escrita no Gemini",
+        60,
+        |_, b, _| b.contains("subagente \"") || b.to_lowercase().contains("pasted"),
+    );
+    cx.simulate_keystrokes("cmd-up cmd-right");
+    Real::ask(
+        cx,
+        " -- Agora use invoke_subagent uma única vez: o subagente deve criar o arquivo fruta.txt na pasta atual com a palavra mirtilo. Depois responda só: pronto.",
+    );
+    real.until(cx, "o subagente do Gemini", 180, |_, _, o| {
+        helper(o, 3).is_some()
+    });
+    real.until(cx, "o subagente do Gemini terminar", 180, |_, _, o| {
+        helper(o, 3).is_some_and(|(done, _)| done)
+    });
+    println!("--- {:?}", real.o.read_with(cx, |o, _| helper(o, 3)));
+    let fruit = side("loja-gemini-1/fruta.txt");
+    real.until(cx, "o arquivo do Gemini", 60, |_, _, _| fruit.exists());
+    assert!(!root.join("fruta.txt").exists());
+
+    // o trabalho dos dois vem para o projeto
+    for (key, file) in [("cmd-right", "fruta.txt"), ("cmd-left", "cor.txt")] {
+        cx.simulate_keystrokes(key);
+        cx.simulate_keystrokes("cmd-j");
+        real.until(cx, "a lista do que mudou", 20, |_, _, o| o.can_bring());
+        cx.simulate_keystrokes("enter");
+        real.until(cx, file, 20, |_, _, o| {
+            o.notice().contains("já está no projeto")
+        });
+        assert!(root.join(file).exists());
+    }
+    let log = lagit::git::run(&root, &["log", "--oneline", "--all"]).unwrap();
+    println!("--- commits\n{log}");
+
+    // ao fechar, as cópias já trazidas somem
+    cx.simulate_keystrokes("cmd-w cmd-w");
+    for _ in 0..100 {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    for name in ["loja-claude-1", "loja-gemini-1"] {
+        assert!(!side(name).exists(), "{name} ficou");
+    }
 }
 
 /// Fotografa o overkill depois de cada grupo de teclas. `before` prepara o que os agentes de

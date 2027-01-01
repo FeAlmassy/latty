@@ -719,7 +719,8 @@ impl Overkill {
                     Some((_, h)) if h.seen.same(&seen) => {}
                     Some((id, h)) => {
                         let before = h.open();
-                        if seen.done && !h.seen.done {
+                        // terminou agora, ou a resposta só chegou depois
+                        if seen.done && (!h.seen.done || h.seen.answer() != seen.answer()) {
                             said.extend(seen.answer().map(|a| (id, Arc::from(a))));
                         }
                         h.seen = seen;
@@ -1030,7 +1031,9 @@ impl Overkill {
                 let (nx, ny) = n.place.center();
                 (nx - x).hypot(ny - y)
             };
-            let next = self.nodes.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
+            // um terminal, e não o painel de um subagente de outro
+            let all = self.nodes.iter().filter(|n| n.terminal().is_some());
+            let next = all.min_by(|a, b| far(a).total_cmp(&far(b)));
             self.focused = next.map(|n| n.id);
             self.follow();
         }
@@ -1707,7 +1710,7 @@ impl Overkill {
         let lines = lines[lines.len().saturating_sub(SHOWN)..].iter().map(|l| {
             let color = match l.kind {
                 Kind::Asked => p.yellow,
-                Kind::Said => p.text,
+                Kind::Said | Kind::Report => p.text,
                 Kind::Tool => p.blue,
                 Kind::Result => p.overlay0,
                 Kind::Failed => p.red,
@@ -2158,6 +2161,26 @@ impl Overkill {
     /// Quantos Enters havia quando a última resposta foi escrita neste. `None`: nenhuma.
     pub fn held(&self, i: usize) -> Option<u64> {
         self.nodes[i].got.as_ref().map(|g| g.1)
+    }
+
+    /// O subagente deste lugar: se terminou, e a resposta.
+    pub fn helper_state(&self, i: usize) -> Option<(bool, String)> {
+        let h = self.nodes.get(i)?.helper()?;
+        Some((h.seen.done, h.seen.answer().unwrap_or_default().into()))
+    }
+
+    /// A lista do que vem da cópia está na tela, esperando o Enter.
+    pub fn can_bring(&self) -> bool {
+        let found = |p: &Panel| {
+            matches!(
+                p,
+                Panel::Bring {
+                    work: Work::Found(_),
+                    ..
+                }
+            )
+        };
+        self.panel.as_ref().is_some_and(found)
     }
 
     /// Volta aos agentes de verdade.
