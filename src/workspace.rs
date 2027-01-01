@@ -39,6 +39,7 @@ use latty_base::{
 use crate::{
     alerts,
     menu::{Menu, MenuEvent},
+    remote::Asked,
     session::{self, Saved, Session, SessionFile},
     shortcuts::{self, Keys, Page},
     strip::{Dir, Rect, Strip, TileId},
@@ -245,6 +246,8 @@ pub enum Start {
     Terminal,
     Folder,
     File(PathBuf),
+    /// O Git da pasta do projeto.
+    Git,
 }
 
 fn slide_time() -> Duration {
@@ -501,6 +504,7 @@ impl Workspace {
                 }
             }
             Start::Folder => this.toggle_explorer(window, cx),
+            Start::Git => this.open_git(this.root.clone(), window, cx),
             Start::File(path) => {
                 this.toggle_explorer(window, cx);
                 this.open_file(path, None, window, cx);
@@ -651,21 +655,19 @@ impl Workspace {
         self.sync(window, cx);
     }
 
-    /// Atende os pedidos do comando `lacode`.
+    /// Atende os pedidos dos comandos `lacode` e `lagit`.
     pub fn listen(
         &mut self,
-        mut asked: UnboundedReceiver<PathBuf>,
+        mut asked: UnboundedReceiver<Asked>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         cx.spawn_in(window, async move |this, cx| {
-            while let Some(path) = asked.next().await {
-                let alive = this.update_in(cx, |this, window, cx| {
-                    if path.is_dir() {
-                        this.open_folder(&path, window, cx);
-                    } else {
-                        this.open_file(path, None, window, cx);
-                    }
+            while let Some(what) = asked.next().await {
+                let alive = this.update_in(cx, |this, window, cx| match what {
+                    Asked::Git(folder) => this.open_git(folder, window, cx),
+                    Asked::Open(path) if path.is_dir() => this.open_folder(&path, window, cx),
+                    Asked::Open(path) => this.open_file(path, None, window, cx),
                 });
                 if alive.is_err() {
                     break;
@@ -2623,6 +2625,18 @@ impl Workspace {
             Overlay::Help(keys) => Some(keys.read(cx).page()),
             _ => None,
         }
+    }
+
+    /// A pasta que o tile de Git mostra, se ele estiver aberto.
+    pub fn git_shown(&self, cx: &App) -> Option<PathBuf> {
+        match self.tiles.get(&self.git?)? {
+            Tile::Git(g) => Some(g.read(cx).dir().to_path_buf()),
+            _ => None,
+        }
+    }
+
+    pub fn git_focused(&self) -> bool {
+        self.git.is_some() && self.strip.focused() == self.git
     }
 
     /// Títulos dos tiles, com o focado entre colchetes.

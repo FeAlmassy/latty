@@ -33,7 +33,14 @@ lacode .              # abre a pasta no explorador, já com o teclado nele
 lacode arquivo.rs     # abre o arquivo no editor (se não existir, é criado ao salvar)
 ```
 
-Fora do latty, o `lacode` abre um latty novo.
+E `lagit` abre o Git, também na mesma janela:
+
+```sh
+lagit                 # Git da pasta atual (o mesmo que Cmd + G)
+lagit ~/outro-projeto # Git de outra pasta, sem sair da atual
+```
+
+Fora do latty, o `lacode` e o `lagit` abrem um latty novo.
 
 Para instalar, ou depois de mudar o código: `~/latty/bin/instalar`. Ele compila e põe o `latty.app` em
 `~/Applications`; o comando `latty` abre esse mesmo app.

@@ -1,0 +1,20 @@
+#!/bin/sh
+# lagit [pasta]   abre o Git na janela do latty em que você está; fora dele, abre um latty
+case "$1" in
+-h | --help)
+  echo "lagit                abre o Git da pasta atual"
+  echo "lagit <pasta>        abre o Git de outra pasta"
+  exit
+  ;;
+esac
+APP="$HOME/Applications/latty.app/Contents/MacOS/latty"
+[ -x "$APP" ] || APP="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/target/release/latty"
+if [ ! -x "$APP" ]; then
+  echo "Falta instalar. Rode: ~/latty/bin/instalar" >&2
+  exit 1
+fi
+"$APP" --lagit "${1:-.}"
+code=$?
+# 3: não há janela para atender
+[ $code = 3 ] || exit $code
+nohup "$APP" --git "${1:-.}" >/dev/null 2>&1 &

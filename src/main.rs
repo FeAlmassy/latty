@@ -33,7 +33,7 @@ latty                abre com um terminal na pasta atual
 latty <pasta>        abre a pasta no explorador
 latty <arquivo>      abre o arquivo no editor
 
-Num terminal do latty, `lacode .` abre a pasta ali mesmo, na mesma janela.";
+Num terminal do latty, `lacode .` abre a pasta e `lagit` abre o Git dela, na mesma janela.";
 
 /// Pasta do projeto e o que mostrar, a partir do que foi digitado.
 fn parse(arg: Option<PathBuf>, cwd: PathBuf, home: PathBuf) -> (PathBuf, Start) {
@@ -111,6 +111,42 @@ fn open_here() -> i32 {
     }
 }
 
+/// A pasta pedida ao `lagit`, se existir e tiver Git.
+fn git_folder(arg: Option<PathBuf>, cwd: PathBuf) -> Result<PathBuf, String> {
+    let path = cwd.join(arg.unwrap_or_else(|| ".".into()));
+    let Some(folder) = path.canonicalize().ok().filter(|p| p.is_dir()) else {
+        return Err(format!("Não é uma pasta: {}", path.display()));
+    };
+    match lagit::git::top(&folder) {
+        Ok(_) => Ok(folder),
+        Err(e) if e.contains("not a git repository") => {
+            Err(format!("Esta pasta não tem Git: {}", folder.display()))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// O comando `lagit`. Devolve o mesmo que o `open_here`.
+fn open_git_here() -> i32 {
+    let arg = std::env::args_os().nth(2).map(PathBuf::from);
+    let folder = match git_folder(arg, std::env::current_dir().unwrap_or_default()) {
+        Ok(folder) => folder,
+        Err(e) => {
+            eprintln!("{e}");
+            return 1;
+        }
+    };
+    let socket = std::env::var_os(remote::SOCKET).unwrap_or_default();
+    match remote::ask_git(socket.as_ref(), &folder) {
+        Ok(true) => 0,
+        Ok(false) => {
+            eprintln!("Este latty foi aberto antes da atualização. Feche e abra de novo.");
+            1
+        }
+        Err(_) => 3,
+    }
+}
+
 fn main() {
     let arg = std::env::args_os().nth(1).map(PathBuf::from);
     if arg.as_deref().is_some_and(|a| a == alerts::REQUEST) {
@@ -119,9 +155,14 @@ fn main() {
     if arg.as_deref().is_some_and(|a| a == remote::OPEN) {
         std::process::exit(open_here());
     }
-    if arg
-        .as_deref()
-        .is_some_and(|a| a.to_string_lossy().starts_with('-'))
+    if arg.as_deref().is_some_and(|a| a == remote::OPEN_GIT) {
+        std::process::exit(open_git_here());
+    }
+    let git = arg.as_deref().is_some_and(|a| a == remote::NEW_GIT);
+    if !git
+        && arg
+            .as_deref()
+            .is_some_and(|a| a.to_string_lossy().starts_with('-'))
     {
         println!("{HELP}");
         return;
@@ -133,7 +174,18 @@ fn main() {
     latty_base::config::load();
     let home = std::env::home_dir().unwrap_or_else(|| "/".into());
     let cwd = std::env::current_dir().unwrap_or_else(|_| home.clone());
-    let (root, start) = parse(arg, cwd, home);
+    let (root, start) = if git {
+        let folder = std::env::args_os().nth(2).map(PathBuf::from);
+        match git_folder(folder, cwd) {
+            Ok(folder) => (folder, Start::Git),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        parse(arg, cwd, home)
+    };
 
     #[cfg(target_os = "macos")]
     mac::install();
@@ -209,6 +261,23 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pasta_do_lagit() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().canonicalize().unwrap();
+        let sub = d.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(d.join("a.txt"), "").unwrap();
+        let ask = |arg: Option<&str>| git_folder(arg.map(PathBuf::from), d.clone());
+        assert!(ask(None).unwrap_err().starts_with("Esta pasta não tem Git"));
+        lagit::git::run(&d, &["init"]).unwrap();
+        assert_eq!(ask(None), Ok(d.clone()));
+        assert_eq!(ask(Some("sub")), Ok(sub));
+        for bad in ["nada", "a.txt"] {
+            assert!(ask(Some(bad)).unwrap_err().starts_with("Não é uma pasta"));
+        }
+    }
 
     #[test]
     fn argumentos() {

@@ -1568,6 +1568,55 @@ fn comando_lacode(cx: &mut TestAppContext) {
     assert!(crate::remote::ask(&root.join("nada"), &root).is_err());
 }
 
+/// `lagit` e `lagit pasta`, digitados no terminal, abrem o Git na mesma janela.
+#[gpui::test]
+fn comando_lagit(cx: &mut TestAppContext) {
+    let (one, two) = (project(), project());
+    let one = one.path().canonicalize().unwrap();
+    let two = two.path().canonicalize().unwrap();
+    repository(&one);
+    repository(&two);
+    lagit::git::run(&two, &["switch", "-qc", "outra"]).unwrap();
+    let place = tempfile::tempdir().unwrap();
+    let socket = place.path().join("s");
+    let asked = crate::remote::listen(&socket).unwrap();
+    let (w, cx) = open(&one, Start::Terminal, cx);
+    w.update_in(cx, |w, window, cx| w.listen(asked, window, cx));
+    cx.simulate_keystrokes("escape");
+    let tiles = |cx: &mut VisualTestContext| summary(&w, cx).matches("git: ").count();
+    let shown = |cx: &mut VisualTestContext| w.read_with(cx, |w, cx| w.git_shown(cx));
+    assert_eq!(tiles(cx), 0);
+
+    for folder in [&one, &two, &two] {
+        assert!(crate::remote::ask_git(&socket, folder).unwrap());
+        until(cx, "o Git da pasta", |cx| {
+            shown(cx).as_ref() == Some(folder)
+        });
+        // um tile só, com o teclado nele; pedir de novo não o fecha
+        cx.run_until_parked();
+        assert_eq!(tiles(cx), 1, "{}", summary(&w, cx));
+        assert!(w.read_with(cx, |w, _| w.git_focused()));
+    }
+
+    // janela que já fechou, e latty antigo, que fecha a conversa sem responder
+    assert!(crate::remote::ask_git(&place.path().join("nada"), &one).is_err());
+    let old = place.path().join("antigo");
+    let listener = std::os::unix::net::UnixListener::bind(&old).unwrap();
+    std::thread::spawn(move || {
+        std::io::read_to_string(listener.accept().unwrap().0).unwrap();
+    });
+    assert!(!crate::remote::ask_git(&old, &one).unwrap());
+}
+
+/// `lagit` fora do latty abre uma janela já no Git.
+#[gpui::test]
+fn comeca_no_git(cx: &mut TestAppContext) {
+    let dir = project();
+    repository(dir.path());
+    let (w, cx) = open(dir.path(), Start::Git, cx);
+    assert!(w.read_with(cx, |w, _| w.git_focused()));
+}
+
 /// Comando demorado e sino: marca na barra com o latty na frente, aviso do sistema
 /// fora dele, e nada no tile que a pessoa está olhando.
 #[gpui::test]

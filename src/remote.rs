@@ -1,9 +1,10 @@
-//! O comando `lacode`, digitado num terminal do latty: pede à janela de onde foi
-//! chamado para abrir uma pasta ou um arquivo.
+//! Os comandos `lacode` e `lagit`, digitados num terminal do latty: pedem à janela de
+//! onde foram chamados para abrir uma pasta, um arquivo ou o Git de uma pasta.
 
 use std::{
     ffi::OsString,
     io::{self, Read, Write},
+    net::Shutdown,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::{DirBuilderExt, PermissionsExt},
@@ -18,8 +19,37 @@ use futures::channel::mpsc::{self, UnboundedReceiver};
 
 /// Como o comando `lacode` chama este programa.
 pub const OPEN: &str = "--lacode";
+/// Como o comando `lagit` chama este programa.
+pub const OPEN_GIT: &str = "--lagit";
+/// Abre uma janela nova já no Git da pasta.
+pub const NEW_GIT: &str = "--git";
 /// Onde cada terminal acha a janela em que está.
 pub const SOCKET: &str = "LATTY_SOCKET";
+
+/// Vem antes da pasta quando o pedido é do Git. Sem isto, é só o caminho.
+const GIT: &[u8] = b"git:";
+const DONE: &[u8] = b"ok";
+
+/// O que um comando pediu à janela.
+#[derive(Debug, PartialEq)]
+pub enum Asked {
+    Open(PathBuf),
+    Git(PathBuf),
+}
+
+impl Asked {
+    fn read(text: &[u8]) -> Option<Self> {
+        let (git, path) = match text.strip_prefix(GIT) {
+            Some(path) => (true, path),
+            None => (false, text),
+        };
+        let path = PathBuf::from(OsString::from_vec(path.to_vec()));
+        path.is_absolute().then_some(match git {
+            true => Self::Git(path),
+            false => Self::Open(path),
+        })
+    }
+}
 
 /// O endereço desta janela. Vazio nos testes, que não podem falar com um latty aberto.
 static HERE: OnceLock<PathBuf> = OnceLock::new();
@@ -29,7 +59,7 @@ pub fn here() -> OsString {
 }
 
 /// Passa a receber pedidos, num endereço só deste processo.
-pub fn start(folder: &Path) -> io::Result<UnboundedReceiver<PathBuf>> {
+pub fn start(folder: &Path) -> io::Result<UnboundedReceiver<Asked>> {
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -48,23 +78,27 @@ pub fn start(folder: &Path) -> io::Result<UnboundedReceiver<PathBuf>> {
     Ok(asked)
 }
 
-pub fn listen(path: &Path) -> io::Result<UnboundedReceiver<PathBuf>> {
+pub fn listen(path: &Path) -> io::Result<UnboundedReceiver<Asked>> {
     let listener = UnixListener::bind(path)?;
     // só a própria pessoa pode pedir
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
     let (tx, rx) = mpsc::unbounded();
     std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
+        for mut stream in listener.incoming().flatten() {
             // quem conecta e não fala nada não pode travar os próximos
             stream.set_read_timeout(Some(Duration::from_secs(2))).ok();
-            let mut path = Vec::new();
-            if stream.take(64 * 1024).read_to_end(&mut path).is_err() || path.is_empty() {
+            let mut text = Vec::new();
+            if (&stream).take(64 * 1024).read_to_end(&mut text).is_err() {
                 continue;
             }
-            let path = PathBuf::from(OsString::from_vec(path));
-            if path.is_absolute() && tx.unbounded_send(path).is_err() {
+            let Some(asked) = Asked::read(&text) else {
+                continue;
+            };
+            if tx.unbounded_send(asked).is_err() {
                 return;
             }
+            // o `lacode` não espera a resposta
+            stream.write_all(DONE).ok();
         }
     });
     Ok(rx)
@@ -73,4 +107,16 @@ pub fn listen(path: &Path) -> io::Result<UnboundedReceiver<PathBuf>> {
 /// Pede à janela para abrir. Dá erro se ela não existir mais.
 pub fn ask(socket: &Path, path: &Path) -> io::Result<()> {
     UnixStream::connect(socket)?.write_all(path.as_os_str().as_bytes())
+}
+
+/// Pede à janela o Git da pasta. Dá erro se ela não existir mais, e `false` se for de
+/// um latty aberto antes de este pedido existir, que não o entende.
+pub fn ask_git(socket: &Path, folder: &Path) -> io::Result<bool> {
+    let mut stream = UnixStream::connect(socket)?;
+    stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+    stream.write_all(&[GIT, folder.as_os_str().as_bytes()].concat())?;
+    stream.shutdown(Shutdown::Write)?;
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).ok();
+    Ok(answer == DONE)
 }
