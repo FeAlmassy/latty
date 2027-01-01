@@ -886,6 +886,31 @@ fn roda_o_codigo(cx: &mut TestAppContext) {
     assert!(!summary(&w, cx).contains("rodar"));
 }
 
+#[gpui::test]
+fn terminal_novo_abre_onde_estou(cx: &mut TestAppContext) {
+    let dir = project();
+    let sub = dir.path().join("dentro");
+    std::fs::create_dir(&sub).unwrap();
+    std::fs::write(sub.join("c.txt"), "oi\n").unwrap();
+    let sub = sub.canonicalize().unwrap();
+    let (w, cx) = open(dir.path(), Start::File(sub.join("c.txt")), cx);
+    let folder = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        let t = w.read_with(cx, |w, _| w.focused_terminal().unwrap());
+        t.read_with(cx, |t, _| t.folder())
+    };
+    // a partir do arquivo, e depois a partir do próprio terminal
+    for keys in ["cmd-enter", "cmd-enter", "cmd-shift-enter"] {
+        cx.simulate_keystrokes(keys);
+        assert_eq!(folder(cx).as_ref(), Some(&sub), "{keys}");
+    }
+    assert_eq!(summary(&w, cx).matches("terminal").count(), 3);
+    // a pasta foi apagada: abre na do projeto
+    std::fs::remove_dir_all(&sub).unwrap();
+    cx.simulate_keystrokes("cmd-enter");
+    assert_eq!(folder(cx), dir.path().canonicalize().ok());
+}
+
 /// Aperta as letras com o Shift segurado; "+" na frente seleciona.
 fn walk(cx: &mut VisualTestContext, keys: &str) {
     let select = if cfg!(target_os = "macos") {

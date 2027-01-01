@@ -801,8 +801,14 @@ impl Workspace {
             },
             str::to_string,
         );
+        // o terminal abre onde a pessoa está; o Claude, na pasta do projeto
+        let folder = match command {
+            None => Some(self.folder(cx)).filter(|f| f.is_dir()),
+            Some(_) => None,
+        };
+        let folder = folder.unwrap_or_else(|| self.root.clone());
         // liga o shell antes de mexer na fita: se ele falhar, nada muda na tela
-        let session = match terminal::spawn(command, self.root.clone()) {
+        let session = match terminal::spawn(command, folder) {
             Ok(session) => session,
             Err(e) => return self.say(format!("Não consegui abrir o terminal: {e}"), cx),
         };

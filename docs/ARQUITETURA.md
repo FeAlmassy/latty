@@ -79,7 +79,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
   Lock também chega sem o Shift. `Workspace::shift` serve só para mostrar ANDAR.
 - **Pular:** `lide/src/hop.rs` acha os lugares e escolhe as letras; o editor desenha e recebe as teclas.
 - **Pasta em uso:** `Workspace::folder`. No terminal, pergunta ao sistema a pasta do processo do
-  shell (`folder_of`). `read_git` lê o git dela a cada 2 s e ao mudar de tile; o lagit avisa com
+  shell (`folder_of`). É onde `new_terminal` abre. `read_git` lê o git dela a cada 2 s e ao mudar de tile; o lagit avisa com
   `Worked` quando termina um comando.
 - **Aparência:** `config::set` + `theme::init` + redesenhar. Só o programa de verdade chama
   `config::load`; sem isso (nos testes) nada é lido nem gravado na pasta do usuário.

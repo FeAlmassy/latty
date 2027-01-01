@@ -62,6 +62,9 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + K` | menu de atalhos |
 | `Cmd + Q` | sair |
 
+**Terminal novo:** abre na pasta em que você está: a do terminal em uso (acompanha o `cd`) ou a do
+arquivo aberto.
+
 **Barra de baixo:** mostra onde o teclado está (TERMINAL, IDE, EXPLORADOR, GIT, CLAUDE...), a
 branch, quantos arquivos mudaram e o que falta enviar ou baixar. Acompanha o `cd` do terminal e
 avisa quando a pasta não é um repositório.

@@ -68,6 +68,5 @@
 - Não renomeia quando seria preciso renomear também arquivos.
 - Se o programa da linguagem parar, é preciso fechar e abrir o arquivo.
 - Precisa da fonte JetBrainsMono Nerd Font instalada.
-- Terminal novo abre na pasta do projeto, não na pasta do terminal atual.
 - Clique do mouse não é enviado a programas do terminal (a rolagem é).
 - Recarregar um arquivo do disco apaga o histórico de desfazer dele.
