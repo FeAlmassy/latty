@@ -513,6 +513,11 @@ impl Render for Explorer {
                         let selected = i == this.selected;
                         let folder = if e.git == Git::Root { p.peach } else { p.blue };
                         let half = e.dir && e.git == Git::Inside;
+                        let mark = match e.git {
+                            Git::Root => Some(("\u{e702}", p.peach)),
+                            Git::Inside if e.dir => Some(("\u{e0a0}", p.overlay0)),
+                            _ => None,
+                        };
                         let project = e.path == this.tree.project;
                         let (icon, color) = match e.dir {
                             true if this.tree.open.contains(&e.path) => ("\u{f07c}", folder),
@@ -557,9 +562,21 @@ impl Render for Explorer {
                             .child(
                                 div()
                                     .flex_1()
-                                    .truncate()
-                                    .when(project, |d| d.font_weight(FontWeight::BOLD))
-                                    .child(e.name()),
+                                    .min_w_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .when(project, |d| d.font_weight(FontWeight::BOLD))
+                                            .child(e.name()),
+                                    )
+                                    // o símbolo do git na raiz do repositório, e o de branch nas subpastas
+                                    .children(mark.map(|(icon, color)| {
+                                        div().flex_none().text_color(theme::c(color)).child(icon)
+                                    })),
                             )
                             // abre um terminal ali: na linha escolhida, ou na do mouse
                             .child(
