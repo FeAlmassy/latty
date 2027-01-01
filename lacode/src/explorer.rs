@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashSet,
+    io::Write,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -12,6 +13,7 @@ use gpui::{
     uniform_list,
 };
 
+use crate::editor::starter;
 use latty_base::{
     OpenFile,
     ask::{Answer, Ask},
@@ -62,7 +64,7 @@ fn inside(dir: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(dir.join(name))
 }
 
-/// Cria um arquivo vazio, ou uma pasta se o nome terminar com "/".
+/// Cria um arquivo (vazio, a não ser o `main.rs`), ou uma pasta se o nome terminar com "/".
 fn create(dir: &Path, name: &str) -> Result<PathBuf, String> {
     let path = inside(dir, name)?;
     if path.symlink_metadata().is_ok() {
@@ -72,7 +74,8 @@ fn create(dir: &Path, name: &str) -> Result<PathBuf, String> {
         std::fs::create_dir_all(&path)
     } else {
         std::fs::create_dir_all(path.parent().unwrap_or(dir))
-            .and_then(|_| std::fs::File::create_new(&path).map(drop))
+            .and_then(|_| std::fs::File::create_new(&path))
+            .and_then(|mut file| file.write_all(starter(&path).as_bytes()))
     };
     made.map_err(|e| e.to_string())?;
     // sem a barra do final, para bater com o que a lista mostra

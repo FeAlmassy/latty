@@ -172,6 +172,14 @@ pub fn language(path: &Path) -> &'static str {
     }
 }
 
+/// Como um arquivo novo começa. Só o `main.rs` não é vazio.
+pub(crate) fn starter(path: &Path) -> &'static str {
+    match path.file_name().and_then(|n| n.to_str()) {
+        Some("main.rs") => "fn main() {\n    \n}\n",
+        _ => "",
+    }
+}
+
 /// Recuo que o arquivo já usa; sem pistas, 2 espaços.
 fn indentation(text: &str) -> TabSize {
     let lines = || text.lines().take(1000).filter(|l| !l.trim().is_empty());
@@ -196,7 +204,13 @@ impl FileEditor {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (String::new(), false),
             r => r?,
         };
-        let tab = indentation(&saved);
+        // novo, ou criado vazio (com o `touch`): já vem começado, mas só grava se salvar
+        let text = match saved.as_str() {
+            "" => starter(&path).to_string(),
+            _ => saved.clone(),
+        };
+        let begun = !text.is_empty() && text == starter(&path);
+        let tab = indentation(&text);
         let library = servers::is_library(&path);
         let state = cx.new(|cx| {
             EditorState::new(window, cx)
@@ -206,10 +220,16 @@ impl FileEditor {
                 .soft_wrap(false)
                 .tab_size(tab)
                 .cursor_surrounding_lines(Some(6))
-                .default_value(saved.clone())
+                .default_value(text.clone())
         });
         if library {
             state.update(cx, |s, cx| s.set_readonly(true, cx));
+        }
+        if begun {
+            // dentro do `main`, pronto para escrever
+            state.update(cx, |s, cx| {
+                s.set_cursor_position(Position::new(1, 4), window, cx)
+            });
         }
         Ok(cx.new(|cx| {
             cx.subscribe(&state, |this: &mut Self, _, e: &InputEvent, cx| {
@@ -239,9 +259,9 @@ impl FileEditor {
                 mtime: mtime(&path),
                 path,
                 state,
+                dirty: text != saved,
                 saved,
                 crlf,
-                dirty: false,
                 selecting: false,
                 conflict: false,
                 tab: tab.tab_size,
