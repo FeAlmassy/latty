@@ -3,16 +3,11 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, App, Context, Div, MouseButton, ScrollHandle, SharedString, Stateful, Window,
-    canvas, div, prelude::*, px, relative, uniform_list,
+    AnyElement, Context, Div, MouseButton, SharedString, Stateful, Window, canvas, div, prelude::*,
+    px, relative, uniform_list,
 };
 
-use latty_base::{
-    Act,
-    ask::Ask,
-    config, theme,
-    welcome::{self, Banner},
-};
+use latty_base::{Act, ask::Ask, theme};
 
 use super::*;
 
@@ -56,7 +51,6 @@ impl GitView {
                         cx.listener(move |this, _, _, cx| {
                             this.show_tab(tab, cx);
                             this.inside = None;
-                            this.welcome = false;
                             this.select(i, cx)
                         }),
                     );
@@ -191,32 +185,6 @@ impl GitView {
             .child(div().flex_1().min_h_0().px_1().pb_1().child(list))
     }
 
-    fn render_welcome(&self, window: &Window) -> AnyElement {
-        let p = theme::palette();
-        let about = match self.status.changes.len() {
-            0 => "Nada mudou desde o último commit.".into(),
-            1 => "1 arquivo mudou desde o último commit.".into(),
-            n => format!("{n} arquivos mudaram desde o último commit."),
-        };
-        let banner = Banner {
-            name: "LAGIT",
-            colors: (p.peach, p.pink),
-            about: about.into(),
-            foot: match self.len() {
-                0 => "".into(),
-                _ => "↑↓ mostra o que mudou em cada arquivo".into(),
-            },
-        };
-        let rows = first_steps();
-        let click = |i: usize, window: &mut Window, cx: &mut App| {
-            if let Some(row) = first_steps().into_iter().nth(i) {
-                window.dispatch_action(row.action, cx);
-            }
-        };
-        let scroll = ScrollHandle::new();
-        welcome::card(&banner, &rows, None, &scroll, window, click).into_any_element()
-    }
-
     /// Onde estamos: repositório, branch e a distância do servidor.
     fn render_head(&self) -> Div {
         let p = theme::palette();
@@ -349,14 +317,8 @@ impl GitView {
         )
     }
 
-    fn render_detail(&self, focused: bool, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn render_detail(&self, focused: bool, cx: &mut Context<Self>) -> Div {
         let p = theme::palette();
-        let blank = self.len() == 0;
-        let welcome = self.welcome
-            || (blank
-                && self.tab == Tab::Changes
-                && self.status.merging.is_none()
-                && config::get().menu_ao_abrir);
         let inside = focused && self.inside.is_some();
         let count = |kind| self.diff.iter().filter(|l| l.kind == kind).count();
         let (more, less) = (count(Kind::Added), count(Kind::Removed));
@@ -411,12 +373,15 @@ impl GitView {
             .border_1()
             .border_color(theme::c(if inside { p.peach } else { p.surface0 }))
             .rounded(theme::small_radius())
-            .when(!welcome, |d| d.child(title).children(self.render_request()))
-            .child(div().flex_1().min_h_0().w_full().child(if welcome {
-                self.render_welcome(window)
-            } else {
-                self.render_diff(cx)
-            }))
+            .child(title)
+            .children(self.render_request())
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(self.render_diff(cx)),
+            )
     }
 
     fn render_diff(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -618,7 +583,7 @@ impl GitView {
                 .child(problem.clone())
                 .into_any_element();
         }
-        let detail = self.render_detail(focused, window, cx);
+        let detail = self.render_detail(focused, cx);
         if self.narrow() {
             return div()
                 .size_full()

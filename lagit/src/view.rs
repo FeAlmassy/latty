@@ -16,7 +16,6 @@ use latty_base::{
     OpenFile, Tip,
     ask::{Answer, Ask},
     trash::trash,
-    welcome::Row,
 };
 
 use crate::{
@@ -208,19 +207,6 @@ fn pages(tab: Tab) -> &'static [&'static str] {
     }
 }
 
-/// O que dá para fazer ao chegar. São as teclas de sempre do lagit.
-fn first_steps() -> Vec<Row> {
-    vec![
-        Row::new("c", "\u{f00c}", "Fazer um commit", Commit),
-        Row::new("p", "\u{f093}", "Enviar ao GitHub", Push),
-        Row::new("b", "\u{f019}", "Baixar", Pull),
-        Row::new("2", "\u{e0a0}", "Branches", Branches),
-        Row::new("3", "\u{f1da}", "Histórico", History),
-        Row::new("4", "\u{f187}", "Guardadas", Stashes),
-        Row::new("5", "\u{f06a9}", "O que o Claude mudou", Claude),
-    ]
-}
-
 /// O item escolhido, cujo detalhe aparece à direita.
 #[derive(Clone, PartialEq)]
 enum Target {
@@ -314,8 +300,6 @@ pub struct GitView {
     ask: Option<Entity<Ask>>,
     /// O título do commit, enquanto falta perguntar a descrição.
     next: Option<String>,
-    /// Boas-vindas no lugar do detalhe, até a primeira tecla.
-    welcome: bool,
     focus: FocusHandle,
     list_scroll: [UniformListScrollHandle; 5],
     diff_scroll: UniformListScrollHandle,
@@ -386,7 +370,6 @@ impl GitView {
             message: None,
             ask: None,
             next: None,
-            welcome: false,
             focus: cx.focus_handle(),
             list_scroll: Default::default(),
             diff_scroll: UniformListScrollHandle::new(),
@@ -674,7 +657,6 @@ impl GitView {
             return;
         }
         self.tab = tab;
-        self.welcome = false;
         self.inside = None;
         self.message = None;
         self.set_diff(Vec::new());
@@ -783,18 +765,6 @@ impl GitView {
         Some((c, index, self.inside?))
     }
 
-    /// Mostra ou tira as boas-vindas.
-    pub fn set_welcome(&mut self, on: bool, cx: &mut Context<Self>) {
-        if self.welcome != on {
-            self.welcome = on;
-            cx.notify();
-        }
-    }
-
-    pub fn welcoming(&self) -> bool {
-        self.welcome
-    }
-
     pub fn on_claude(&self) -> bool {
         self.tab == Tab::Claude
     }
@@ -804,7 +774,6 @@ impl GitView {
         self.back = 0;
         self.diff_of = None;
         self.inside = None;
-        self.welcome = false;
         match self.tab {
             Tab::Claude => self.refresh(cx),
             _ => self.show_tab(Tab::Claude, cx),
@@ -860,7 +829,6 @@ impl GitView {
                 _ => self.fail("Não há arquivos aqui.", cx),
             };
         }
-        self.welcome = false;
         self.message = None;
         self.select_block(0, cx);
     }
