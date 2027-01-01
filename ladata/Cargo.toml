@@ -1,0 +1,19 @@
+[package]
+name = "ladata"
+version = "0.1.0"
+edition = "2024"
+description = "ladata: as tabelas do latty, no teclado"
+publish = false
+# compila junto com o latty, que precisa estar na pasta ao lado
+workspace = "../latty"
+
+[dependencies]
+latty-base.workspace = true
+gpui.workspace = true
+csv = "1.4.0"
+calamine = "0.41.0"
+encoding_rs = "0.8.44"
+parquet = { version = "60.3.0", default-features = false, features = ["snap", "brotli", "flate2-zlib-rs", "lz4", "zstd"] }
+
+[dev-dependencies]
+tempfile.workspace = true
