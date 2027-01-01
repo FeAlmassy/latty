@@ -344,7 +344,8 @@ impl Explorer {
         .detach();
     }
 
-    fn set_root(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+    /// Passa a mostrar outra pasta.
+    pub fn set_root(&mut self, root: PathBuf, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.root, root.clone());
         self.selected = 0;
         self.refresh();
