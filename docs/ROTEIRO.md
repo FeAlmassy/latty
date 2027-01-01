@@ -58,6 +58,9 @@
 - [x] Continuar de onde parei, no menu iniciar
 - [x] Ícone novo
 
+## Feito na v0.16.0
+- [x] GPT no `Cmd+Shift+O`
+
 ## Próximo
 - [ ] Avisar quando um comando demorado termina ou o Claude espera resposta
 - [ ] Buscar no que já passou no terminal; abrir links e arquivos com `Cmd+clique`

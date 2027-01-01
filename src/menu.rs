@@ -27,6 +27,7 @@ enum Row {
     Git,
     Claude,
     Gemini,
+    Gpt,
     Commands,
     Opacity,
     Blur,
@@ -42,8 +43,8 @@ enum Row {
 
 use Row::*;
 
-const ACTIONS: [Row; 8] = [
-    Terminal, Files, Text, Explorer, Git, Claude, Gemini, Commands,
+const ACTIONS: [Row; 9] = [
+    Terminal, Files, Text, Explorer, Git, Claude, Gemini, Gpt, Commands,
 ];
 const LOOK: [Row; 10] = [
     Opacity,
@@ -68,6 +69,7 @@ impl Row {
             Git => "Git",
             Claude => "Claude Code",
             Gemini => "Gemini",
+            Gpt => "GPT",
             Commands => "Todos os comandos",
             Opacity => "Transparência",
             Blur => "Desfoque atrás da janela",
@@ -94,6 +96,7 @@ impl Row {
             Claude => ("c", "\u{f06a9}", Box::new(workspace::OpenClaude)),
             // o G já é do Git
             Gemini => ("m", "\u{f0674}", Box::new(workspace::OpenGemini)),
+            Gpt => ("o", "\u{f0b79}", Box::new(workspace::OpenGpt)),
             Commands => ("p", "\u{f0e7}", Box::new(workspace::Palette)),
             _ => return None,
         })

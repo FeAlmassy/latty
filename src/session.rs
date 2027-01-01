@@ -16,6 +16,7 @@ pub enum Saved {
     Terminal(PathBuf),
     Claude(PathBuf),
     Gemini(PathBuf),
+    Gpt(PathBuf),
     File(PathBuf),
 }
 

@@ -1253,8 +1253,8 @@ fn menu_iniciar(cx: &mut TestAppContext) {
     let dir = project();
     let (w, cx) = open(dir.path(), Start::File(dir.path().join("a.txt")), cx);
     let before = latty_base::config::get().cantos;
-    // 8 ações, depois transparência, desfoque e cantos
-    cx.simulate_keystrokes("cmd-, down down down down down down down down down down right");
+    // 9 ações, depois transparência, desfoque e cantos
+    cx.simulate_keystrokes("cmd-, down down down down down down down down down down down right");
     assert_eq!(latty_base::config::get().cantos, before + 2.0);
     cx.simulate_keystrokes("left");
     assert_eq!(latty_base::config::get().cantos, before);
@@ -1264,6 +1264,7 @@ fn menu_iniciar(cx: &mut TestAppContext) {
     let original = (*latty_base::config::get()).clone();
     let mut fake = original.clone();
     fake.gemini = "cat".into();
+    fake.gpt = "cat".into();
     latty_base::config::set(fake);
     cx.simulate_keystrokes("escape cmd-shift-g");
     cx.run_until_parked();
@@ -1278,7 +1279,18 @@ fn menu_iniciar(cx: &mut TestAppContext) {
     // fechado, o atalho abre outro
     cx.simulate_keystrokes("cmd-w cmd-shift-g");
     assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "GEMINI");
-    cx.simulate_keystrokes("cmd-w cmd-,");
+    // o GPT é outro tile, ao lado do Gemini, com o mesmo esquema
+    cx.simulate_keystrokes("cmd-shift-o");
+    cx.run_until_parked();
+    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "GPT");
+    cx.simulate_keystrokes("cmd-k");
+    assert_eq!(w.read_with(cx, |w, cx| w.help_page(cx)), Some("GPT"));
+    cx.simulate_keystrokes("escape cmd-shift-g");
+    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "GEMINI");
+    cx.simulate_keystrokes("cmd-, o");
+    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "GPT");
+    assert_eq!(summary(&w, cx).matches("cat").count(), 2);
+    cx.simulate_keystrokes("cmd-w cmd-shift-g cmd-w cmd-,");
     latty_base::config::set(original);
 
     // "e" leva ao explorador mesmo se ele já estiver em uso, sem fechá-lo
@@ -1485,7 +1497,8 @@ fn foto() {
         // dá tempo para o shell responder e os tiles pararem de deslizar
         // (só as primeiras fotos esperam o shell; as outras, só a animação)
         let shell = name.starts_with(['1', '2', '3', '4']) && name.as_bytes()[1] == b'-'
-            || name == "15-gemini";
+            || name == "15-gemini"
+            || name == "16-gpt";
         for _ in 0..if shell { 60 } else { 16 } {
             // o relógio dos testes só anda quando mandam
             cx.advance_clock(Duration::from_millis(25));
@@ -1527,6 +1540,7 @@ fn foto() {
     shot("14-fonte-outra", "down down");
     // o Gemini de verdade; sem conta ligada, mostra a tela de entrada
     shot("15-gemini", "escape escape cmd-shift-g");
+    shot("16-gpt", "cmd-shift-o");
 }
 
 /// Fotos do editor com o ty ligado.

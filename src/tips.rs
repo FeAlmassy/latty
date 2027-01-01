@@ -64,6 +64,22 @@ pub fn gemini() -> Vec<Tip> {
     ]
 }
 
+/// O programa do GPT é o Codex CLI (`codex`).
+pub fn gpt() -> Vec<Tip> {
+    let cmd = |key: &'static str, what| Tip {
+        key,
+        what,
+        act: Act::Type(key),
+    };
+    vec![
+        cmd("/new", "conversa nova"),
+        cmd("/resume", "voltar a uma conversa"),
+        cmd("/usage", "quanto já usei"),
+        cmd("/model", "trocar o modelo"),
+        Tip::show("/", "todos os comandos"),
+    ]
+}
+
 pub fn editor() -> Vec<Tip> {
     // desfazer, copiar e colar são do sistema, não da tecla principal
     let sys = |mac_key, other| {

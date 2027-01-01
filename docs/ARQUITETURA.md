@@ -22,7 +22,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/terminal.rs` | tile de terminal: processo, texto/acentos, mouse, desenho |
 | `src/walk.rs` | o que cada letra faz com o Shift segurado |
 | `src/shortcuts.rs` | menu de atalhos, em abas |
-| `src/tips.rs` | dicas do terminal, do Claude, do Gemini e do editor (as do Git e do explorador vêm de lá) |
+| `src/tips.rs` | dicas do terminal, do Claude, do Gemini, do GPT e do editor (as do Git e do explorador vêm de lá) |
 | `src/prompt.toml` | o prompt minimalista (Starship) |
 | `src/ansi.rs` | cores pedidas pelos programas → cores do tema |
 | `src/keys.rs` | tecla → bytes que o terminal espera (clássico e protocolo kitty) |
@@ -147,6 +147,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **`set_cursor_position` do editor puxa o foco.** Ao recarregar do disco, devolvemos.
 - **Sem Xcode:** a opção `runtime_shaders` compila os shaders ao abrir. Não tire.
 - **Linhas e blocos (`│ ╭ █`)** são desenhados à mão em `paint_box`; com a fonte sobram frestas.
+- **O tile em uso é sempre desenhado**, mesmo fora da tela: no GPUI, o que não é desenhado não recebe teclas.
 - **`screencapture` não funciona** pelo Claude Code (falta permissão). Use o teste `foto`.
 - **Na `foto`, uma tecla que depende da tela anterior** precisa de outro `shot`: ali a tela só
   é redesenhada entre um e outro.

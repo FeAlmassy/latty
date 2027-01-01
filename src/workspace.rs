@@ -65,6 +65,7 @@ gpui::actions!(
         StackTerminal,
         OpenClaude,
         OpenGemini,
+        OpenGpt,
         ToggleExplorer,
         ToggleGit,
         ShowExplorer,
@@ -115,7 +116,8 @@ pub fn bind_keys(cx: &mut App) {
         "=" => Grow, "+" => Grow, "-" => Shrink, "0" => ResetSizes,
         "f" => ToggleZoom, "w" => CloseTile,
         "enter" => NewTerminal, "shift-enter" => StackTerminal,
-        "shift-c" => OpenClaude, "shift-g" => OpenGemini, "e" => ToggleExplorer, "g" => ToggleGit,
+        "shift-c" => OpenClaude, "shift-g" => OpenGemini, "shift-o" => OpenGpt,
+        "e" => ToggleExplorer, "g" => ToggleGit,
         "b" => GoBack, "p" => FindFile, "t" => FindText, "shift-p" => Palette, "," => ToggleMenu, "j" => TileMenu,
         "s" => Save, "k" => ToggleHelp, "q" => Quit,
     }
@@ -297,6 +299,7 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Terminal embaixo", "Shift Enter", Box::new(StackTerminal)),
         ("Claude Code", "Shift C", Box::new(OpenClaude)),
         ("Gemini", "Shift G", Box::new(OpenGemini)),
+        ("GPT", "Shift O", Box::new(OpenGpt)),
         ("Explorador de arquivos", "E", Box::new(ToggleExplorer)),
         ("Git", "G", Box::new(ToggleGit)),
         ("Salvar", "S", Box::new(Save)),
@@ -377,6 +380,7 @@ pub struct Workspace {
     explorer: Option<TileId>,
     claude: Option<TileId>,
     gemini: Option<TileId>,
+    gpt: Option<TileId>,
     git: Option<TileId>,
     /// O tile que mostra o programa rodando, e de onde ele foi chamado.
     runner: Option<(TileId, TileId)>,
@@ -410,6 +414,7 @@ impl Workspace {
             explorer: None,
             claude: None,
             gemini: None,
+            gpt: None,
             git: None,
             runner: None,
             trail: Vec::new(),
@@ -936,6 +941,7 @@ impl Workspace {
                 Tile::Git(g) => Saved::Git(g.read(cx).dir().into()),
                 Tile::Terminal(t) if self.claude == Some(*id) => Saved::Claude(folder(t)),
                 Tile::Terminal(t) if self.gemini == Some(*id) => Saved::Gemini(folder(t)),
+                Tile::Terminal(t) if self.gpt == Some(*id) => Saved::Gpt(folder(t)),
                 Tile::Terminal(t) => Saved::Terminal(folder(t)),
                 tile => Saved::File(tile.file(cx)?.path),
             })
@@ -1011,6 +1017,11 @@ impl Workspace {
                 let command = config::get().gemini.clone();
                 self.gemini = self.terminal_in(dir, Some(&command), false, window, cx);
                 self.gemini
+            }
+            Saved::Gpt(dir) => {
+                let command = config::get().gpt.clone();
+                self.gpt = self.terminal_in(dir, Some(&command), false, window, cx);
+                self.gpt
             }
             Saved::File(path) => {
                 let next = self.next_id;
@@ -1094,6 +1105,15 @@ impl Workspace {
         self.gemini = self.new_terminal(Some(&config::get().gemini), false, window, cx);
     }
 
+    /// O mesmo, para o GPT.
+    fn open_gpt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.gpt {
+            self.strip.focus_id(id);
+            return self.sync(window, cx);
+        }
+        self.gpt = self.new_terminal(Some(&config::get().gpt), false, window, cx);
+    }
+
     fn remove(&mut self, id: TileId, window: &mut Window, cx: &mut Context<Self>) {
         if self.tiles.remove(&id).is_none() {
             return;
@@ -1112,6 +1132,7 @@ impl Workspace {
             &mut self.explorer,
             &mut self.claude,
             &mut self.gemini,
+            &mut self.gpt,
             &mut self.git,
         ] {
             if *slot == Some(id) {
@@ -1364,8 +1385,9 @@ impl Workspace {
             Some(Tile::Git(_)) => 4,
             Some(Tile::Terminal(_)) if self.claude == id => 6,
             Some(Tile::Terminal(_)) if self.gemini == id => 7,
+            Some(Tile::Terminal(_)) if self.gpt == id => 8,
             Some(Tile::Terminal(_)) => 5,
-            Some(Tile::Notebook(_)) => 8,
+            Some(Tile::Notebook(_)) => 9,
             None => 2,
         };
         let page = |name, tips: Vec<Tip>| Page {
@@ -1400,6 +1422,7 @@ impl Workspace {
             page("Terminal", tips::terminal()),
             page("Claude", tips::claude()),
             page("Gemini", tips::gemini()),
+            page("GPT", tips::gpt()),
             page("Notebook", notebook::tips()),
         ];
         let keys = cx.new(|cx| Keys::new(pages, at, cx));
@@ -1540,6 +1563,7 @@ impl Workspace {
             Some(Tile::Git(g)) => g.read(cx).tips(),
             Some(Tile::Terminal(_)) if self.claude == id => tips::claude(),
             Some(Tile::Terminal(_)) if self.gemini == id => tips::gemini(),
+            Some(Tile::Terminal(_)) if self.gpt == id => tips::gpt(),
             Some(Tile::Terminal(_)) => tips::terminal(),
             None => Vec::new(),
         }
@@ -1743,6 +1767,7 @@ impl Workspace {
             matches!(self.tiles.get(id), Some(Tile::Terminal(_)))
                 && self.claude != Some(*id)
                 && self.gemini != Some(*id)
+                && self.gpt != Some(*id)
         };
         let found = self
             .strip
@@ -1791,6 +1816,7 @@ impl Workspace {
             }
             Tile::Terminal(t) if self.claude == Some(id) => ("\u{f06a9}", t.read(cx).title()),
             Tile::Terminal(t) if self.gemini == Some(id) => ("\u{f0674}", t.read(cx).title()),
+            Tile::Terminal(t) if self.gpt == Some(id) => ("\u{f0b79}", t.read(cx).title()),
             Tile::Terminal(t) => ("\u{f120}", t.read(cx).title()),
         }
     }
@@ -1937,6 +1963,7 @@ impl Workspace {
             Some(Tile::Git(_)) => ("GIT", theme::PEACH),
             Some(Tile::Terminal(_)) if self.claude == id => ("CLAUDE", theme::MAUVE),
             Some(Tile::Terminal(_)) if self.gemini == id => ("GEMINI", theme::BLUE),
+            Some(Tile::Terminal(_)) if self.gpt == id => ("GPT", theme::GREEN),
             Some(Tile::Terminal(_)) => ("TERMINAL", theme::GREEN),
             None => ("", theme::OVERLAY0),
         }
@@ -2222,7 +2249,9 @@ impl Render for Workspace {
         let tiles: Vec<AnyElement> = layout
             .iter()
             .filter(|(id, r)| {
-                r.x + r.w > 0.0 && r.x < w && (!zoomed || self.strip.focused() == Some(*id))
+                // o tile em uso entra mesmo fora da tela (ainda deslizando): sem ser
+                // desenhado, ele não recebe as teclas
+                self.strip.focused() == Some(*id) || (!zoomed && r.x + r.w > 0.0 && r.x < w)
             })
             .map(|(id, r)| self.render_tile(*id, *r, cx))
             .collect();
@@ -2270,6 +2299,7 @@ impl Render for Workspace {
             StackTerminal => |this, window, cx| { this.new_terminal(None, true, window, cx); },
             OpenClaude => |this, window, cx| this.open_claude(window, cx),
             OpenGemini => |this, window, cx| this.open_gemini(window, cx),
+            OpenGpt => |this, window, cx| this.open_gpt(window, cx),
             ToggleExplorer => |this, window, cx| this.toggle_explorer(window, cx),
             ToggleGit => |this, window, cx| this.toggle_git(window, cx),
             ShowExplorer => |this, window, cx| if this.explorer.is_none() || this.strip.focused() != this.explorer { this.toggle_explorer(window, cx) },

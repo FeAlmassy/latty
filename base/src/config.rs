@@ -101,6 +101,8 @@ pub struct Config {
     pub claude: String,
     /// Comando do Cmd+Shift+G: o Antigravity CLI, que substituiu o Gemini CLI.
     pub gemini: String,
+    /// Comando do Cmd+Shift+O: o Codex CLI, da OpenAI.
+    pub gpt: String,
     /// Prompt só com a seta, em vez do que está no Starship do usuário.
     pub prompt_minimo: bool,
     /// Copiar o que foi selecionado com o mouse: "tudo", "terminal" ou "nao".
@@ -138,6 +140,7 @@ impl Default for Config {
             largura_git: 0.60,
             claude: "claude".into(),
             gemini: "agy".into(),
+            gpt: "codex".into(),
             prompt_minimo: true,
             copiar_ao_selecionar: "tudo".into(),
             inteligencia: true,

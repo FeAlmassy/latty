@@ -16,6 +16,7 @@
 # largura_git = 0.6
 # claude = "claude"
 # gemini = "agy"
+# gpt = "codex"
 # prompt_minimo = true
 # copiar_ao_selecionar = "tudo"
 # inteligencia = true

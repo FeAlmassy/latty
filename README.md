@@ -48,6 +48,7 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + Enter` / `Cmd + Shift + Enter` | terminal ao lado / embaixo |
 | `Cmd + Shift + C` | Claude Code (abre ou foca) |
 | `Cmd + Shift + G` | Gemini (abre ou foca) |
+| `Cmd + Shift + O` | GPT (abre ou foca) |
 | `Cmd + E` | explorador (mostra, foca, esconde) |
 | `Cmd + G` | Git (mostra, foca, esconde) |
 | `Cmd + S` | salvar |
@@ -64,7 +65,7 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + K` | menu de atalhos |
 | `Cmd + Q` | sair |
 
-**Terminal novo, Claude Code e Gemini:** abrem na pasta em que você está: a do terminal em uso (acompanha o `cd`) ou a do
+**Terminal novo, Claude Code, Gemini e GPT:** abrem na pasta em que você está: a do terminal em uso (acompanha o `cd`) ou a do
 arquivo aberto.
 
 **Continuar de onde parei:** primeiro item do menu iniciar (letra `r`). Traz de volta os tiles da última
@@ -75,7 +76,10 @@ voltam os programas que estavam rodando, o texto dos terminais nem as variáveis
 Instalar: `brew install --cask antigravity-cli`. Na primeira vez ele pede para entrar com a conta Google.
 Para usar outro programa, mude `gemini` nas preferências.
 
-**Barra de baixo:** mostra onde o teclado está (TERMINAL, IDE, EXPLORADOR, GIT, CLAUDE, GEMINI...), a
+**GPT:** usa o Codex CLI (comando `codex`), da OpenAI. Instalar: `brew install --cask codex`. Na primeira vez
+ele pede para entrar com a conta do ChatGPT. Para usar outro programa, mude `gpt` nas preferências.
+
+**Barra de baixo:** mostra onde o teclado está (TERMINAL, IDE, EXPLORADOR, GIT, CLAUDE, GEMINI, GPT...), a
 branch, quantos arquivos mudaram e o que falta enviar ou baixar. Acompanha o `cd` do terminal e
 avisa quando a pasta não é um repositório.
 
