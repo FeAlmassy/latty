@@ -74,6 +74,18 @@ impl Db {
         Ok(Self(Mutex::new(conn)))
     }
 
+    /// Grava um banco vazio no disco.
+    pub fn create(path: &std::path::Path) -> Result<(), String> {
+        let conn = Connection::open(path).map_err(say)?;
+        conn.execute_batch("CHECKPOINT").map_err(say)
+    }
+
+    /// O mesmo motor, com as mesmas tabelas.
+    pub fn share(&self) -> Result<Self, String> {
+        let conn = self.0.lock().map_err(|e| e.to_string())?;
+        Ok(Self(Mutex::new(conn.try_clone().map_err(say)?)))
+    }
+
     pub fn link(&self, control: &Control) -> Result<Link, String> {
         let conn = self.0.lock().map_err(|e| e.to_string())?;
         let conn = conn.try_clone().map_err(say)?;
@@ -88,6 +100,28 @@ impl Db {
 }
 
 impl Link {
+    /// A mesma ligação, para outro trabalho.
+    pub fn under(self, control: &Control) -> Self {
+        let handles = (self.conn.interrupt_handle(), self.conn.progress_handle());
+        control.0.running.set(handles).ok();
+        Self {
+            conn: self.conn,
+            control: control.clone(),
+        }
+    }
+
+    /// Roda um comando e diz quantas linhas mudaram.
+    pub fn change(&self, sql: &str) -> Result<usize, String> {
+        self.check()?;
+        self.conn.execute(sql, []).map_err(say)
+    }
+
+    /// Desfaz o que um `BEGIN` deixou aberto. Diz se havia algo.
+    pub fn undo(&self) -> bool {
+        // fora de um BEGIN, o motor responde com um erro (e a biblioteca não sabe dizer antes)
+        self.conn.execute_batch("ROLLBACK").is_ok()
+    }
+
     fn check(&self) -> Result<(), String> {
         match self.control.stopped() {
             true => Err(STOPPED.into()),

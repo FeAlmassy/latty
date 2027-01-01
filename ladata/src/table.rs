@@ -79,6 +79,19 @@ pub struct Table {
     /// Faltam números na conta: um banco em que já se apagaram linhas.
     pub holes: bool,
     pub db: Db,
+    /// Foi feita para um resultado: sai do motor junto com ele.
+    passing: bool,
+}
+
+impl Drop for Table {
+    fn drop(&mut self) {
+        if self.passing
+            && let Ok(link) = self.db.link(&Control::default())
+        {
+            link.run(&format!("DROP TABLE IF EXISTS {}", self.from))
+                .ok();
+        }
+    }
 }
 
 fn extension(path: &Path) -> String {
@@ -89,7 +102,73 @@ fn extension(path: &Path) -> String {
 /// As extensões que viram tabela.
 pub fn is(path: &Path) -> bool {
     let ext = extension(path);
-    is_text(path) || ["xlsx", "xlsm", "xlsb", "xls", "ods", "parquet", "duckdb"].contains(&&*ext)
+    is_sheet(path) || ext == "duckdb" || is_bank(path)
+}
+
+/// Uma tabela num arquivo só dela, e não um banco.
+pub fn is_sheet(path: &Path) -> bool {
+    let ext = extension(path);
+    is_text(path) || ["xlsx", "xlsm", "xlsb", "xls", "ods", "parquet"].contains(&&*ext)
+}
+
+/// Um banco SQLite ou DuckDB. O nome não basta: `.db` pode ser qualquer coisa.
+pub fn is_bank(path: &Path) -> bool {
+    let ext = extension(path);
+    ["db", "db3", "sqlite", "sqlite3", "duckdb"].contains(&&*ext) && engine(path).is_some()
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Engine {
+    Sqlite,
+    Duck,
+}
+
+/// Que banco é, pelo começo do arquivo.
+fn engine(path: &Path) -> Option<Engine> {
+    let mut head = [0; 16];
+    File::open(path).ok()?.read_exact(&mut head).ok()?;
+    match &head {
+        b"SQLite format 3\0" => Some(Engine::Sqlite),
+        h if &h[8..12] == b"DUCK" => Some(Engine::Duck),
+        _ => None,
+    }
+}
+
+/// Liga um banco ao motor com o nome `alias`.
+pub fn attach(link: &Link, path: &Path, alias: &str, writing: bool) -> Result<(), String> {
+    let sqlite = match engine(path) {
+        Some(engine) => engine == Engine::Sqlite,
+        None => return Err("o arquivo não é um banco SQLite nem DuckDB".into()),
+    };
+    if sqlite {
+        load_sqlite(link)?;
+    }
+    let mode = match (sqlite, writing) {
+        (true, true) => "(TYPE sqlite)",
+        (true, false) => "(TYPE sqlite, READ_ONLY)",
+        (false, true) => "",
+        (false, false) => "(READ_ONLY)",
+    };
+    let file = quote(&path.to_string_lossy());
+    link.run(&format!("ATTACH {file} AS {} {mode}", name(alias)))
+}
+
+/// O leitor de SQLite é um complemento oficial do motor, baixado uma vez só.
+fn load_sqlite(link: &Link) -> Result<(), String> {
+    if let Some(dir) = cache() {
+        let dir = dir.with_file_name("motor");
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        link.run(&format!(
+            "SET extension_directory = {}",
+            quote(&dir.to_string_lossy())
+        ))?;
+    }
+    if link.run("LOAD sqlite").is_ok() {
+        return Ok(());
+    }
+    link.run("INSTALL sqlite; LOAD sqlite").map_err(|e| {
+        format!("na primeira vez, o leitor de SQLite é baixado da internet, e não deu: {e}")
+    })
 }
 
 /// As que também abrem no editor.
@@ -118,7 +197,10 @@ pub fn load(path: &Path, sheet: usize, control: &Control) -> Result<Table, Strin
     match &*extension(path) {
         "csv" | "tsv" => csv(path, size, control),
         "parquet" => parquet(path, control),
-        "duckdb" => duckdb(path, sheet, control),
+        "duckdb" | "db" | "db3" | "sqlite" | "sqlite3" => match engine(path) {
+            Some(Engine::Sqlite) => sqlite(path, sheet, control),
+            _ => duckdb(path, sheet, control),
+        },
         _ if size > MAX_EXCEL => Err(
             "planilha grande demais (mais de 60 MB). Salve como CSV, que abre de qualquer tamanho"
                 .into(),
@@ -329,7 +411,16 @@ fn separator(text: &str) -> u8 {
 }
 
 fn csv(path: &Path, size: u64, control: &Control) -> Result<Table, String> {
-    let keep = cached(path).filter(|_| size >= BIG);
+    csv_kept(path, size, cached(path).filter(|_| size >= BIG), control)
+}
+
+/// `keep`: onde guardar a cópia convertida.
+fn csv_kept(
+    path: &Path,
+    size: u64,
+    keep: Option<PathBuf>,
+    control: &Control,
+) -> Result<Table, String> {
     if let Some(keep) = &keep
         && keep.exists()
     {
@@ -604,7 +695,7 @@ fn converted(db: Db, link: Link) -> Result<Table, String> {
 }
 
 /// Onde ficam as cópias convertidas.
-fn cache() -> Option<PathBuf> {
+pub fn cache() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("LADATA_CACHE") {
         return Some(dir.into());
     }
@@ -666,11 +757,16 @@ impl Table {
             id,
             holes: false,
             db,
+            passing: false,
         }
     }
 
     /// Conta as linhas e mede a largura das primeiras.
-    fn measure(mut self, link: Link) -> Result<Self, String> {
+    fn measure(self, link: Link) -> Result<Self, String> {
+        self.measured(&link)
+    }
+
+    fn measured(mut self, link: &Link) -> Result<Self, String> {
         let (from, id) = (&self.from, self.id);
         let rows: i64 = link.one(&format!("SELECT count(*) FROM {from}"), |r| r.get(0))?;
         self.rows = rows as usize;
@@ -775,7 +871,171 @@ fn duckdb(path: &Path, sheet: usize, control: &Control) -> Result<Table, String>
     Ok(table)
 }
 
+/// As linhas de um SQLite não são numeradas em sequência: copia a tabela para o motor.
+fn sqlite(path: &Path, sheet: usize, control: &Control) -> Result<Table, String> {
+    let db = Db::new()?;
+    let link = db.link(control)?;
+    attach(&link, path, "src", false)?;
+    let tables = link.all(
+        "SELECT table_name FROM information_schema.tables WHERE table_catalog = 'src' ORDER BY ALL",
+        [],
+        |r| r.get::<_, String>(0),
+    )?;
+    let sheet = sheet.min(tables.len().saturating_sub(1));
+    let table = tables.get(sheet).ok_or("o banco não tem tabelas")?;
+    let copy = format!(
+        "CREATE OR REPLACE TABLE memory.main.t AS SELECT * FROM src.main.{}",
+        name(table)
+    );
+    if let Err(e) = link.run(&copy) {
+        if control.stopped() {
+            return Err(e);
+        }
+        // o SQLite aceita texto numa coluna de números: aí vem tudo como texto
+        link.run("DETACH src; SET sqlite_all_varchar = true")?;
+        attach(&link, path, "src", false)?;
+        link.run(&copy)?;
+    }
+    link.run("DETACH src")?;
+    let columns = typed(&link, "memory.main.t")?;
+    let mut table = Table::new(db, columns, "memory.main.t".into(), "rowid").measure(link)?;
+    (table.sheets, table.sheet) = (tables, sheet);
+    Ok(table)
+}
+
+/// Guarda o que um comando devolve, para mostrar como qualquer tabela. Diz se cortou.
+pub fn result(db: &Db, link: &Link, source: &str, most: usize) -> Result<(Table, bool), String> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let from = format!("memory.main.latty_resultado{n}");
+    link.run(&format!(
+        "CREATE TABLE {from} AS SELECT * FROM {source} LIMIT {}",
+        most + 1
+    ))?;
+    let mut table = Table::new(db.share()?, Vec::new(), from.clone(), "rowid");
+    table.passing = true;
+    table.columns = typed(link, &from)?;
+    table.letters = vec![0; table.columns.len()];
+    let mut table = table.measured(link)?;
+    let cut = table.rows > most;
+    if cut {
+        link.run(&format!("DELETE FROM {from} WHERE rowid >= {most}"))?;
+        table.rows = most;
+    }
+    Ok((table, cut))
+}
+
+/// O tipo de uma coluna do motor.
+pub fn kind(kind: &str) -> Kind {
+    let number = [
+        "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "FLOAT", "DOUBLE",
+    ];
+    match kind {
+        k if number.contains(&k.trim_start_matches('U')) || k.starts_with("DECIMAL") => {
+            Kind::Number
+        }
+        k if k == "DATE" || k.starts_with("TIMESTAMP") => Kind::Date,
+        _ => Kind::Text,
+    }
+}
+
+/// Mostra uma planilha aos comandos com o nome `title`, e cada coluna com o seu tipo.
+pub fn view(
+    link: &Link,
+    path: &Path,
+    sheet: usize,
+    n: usize,
+    title: &str,
+    control: &Control,
+) -> Result<(), String> {
+    let title = format!("memory.main.{}", name(title));
+    if extension(path) == "parquet" {
+        let file = quote(&path.to_string_lossy());
+        return link.run(&format!(
+            "CREATE VIEW {title} AS SELECT * FROM read_parquet({file})"
+        ));
+    }
+    let size = fs::metadata(path).map_err(|e| e.to_string())?.len();
+    let keep = cached(path).ok_or("não há onde guardar a cópia convertida")?;
+    let keep = match is_text(path) {
+        true => keep,
+        false => keep.with_extension(format!("aba{sheet}.duckdb")),
+    };
+    // as colunas já vêm conferidas de quem abre a tabela
+    let columns = match is_text(path) {
+        true => csv_kept(path, size, Some(keep.clone()), control)?
+            .columns
+            .clone(),
+        false => match reopen(&keep, control) {
+            Ok(table) => table.columns.clone(),
+            Err(_) if size > MAX_EXCEL => return Err("planilha grande demais".into()),
+            Err(_) => excel_kept(path, sheet, Some(&keep), control)?
+                .columns
+                .clone(),
+        },
+    };
+    let alias = format!("latty_arquivo{n}");
+    let file = quote(&keep.to_string_lossy());
+    link.run(&format!(
+        "ATTACH IF NOT EXISTS {file} AS {alias} (READ_ONLY)"
+    ))?;
+    let from = format!("{alias}.main.t");
+    // inteiro aparece sem vírgula, e dia sem hora
+    let whole: Vec<String> = columns
+        .iter()
+        .map(|c| {
+            let v = &c.value;
+            let test = match c.kind {
+                Kind::Number => format!("{v} = floor({v}) AND abs({v}) < 9e15"),
+                Kind::Date => format!("{v} % 86400 = 0"),
+                Kind::Text => "true".into(),
+            };
+            format!("coalesce(bool_and({test}), false)")
+        })
+        .collect();
+    let whole: Vec<bool> = match whole.is_empty() {
+        true => return Err("está vazia".into()),
+        false => link.one(&format!("SELECT {} FROM {from}", whole.join(", ")), |r| {
+            (0..columns.len()).map(|i| r.get(i)).collect()
+        })?,
+    };
+    let mut used: Vec<String> = Vec::new();
+    let mut parts = Vec::new();
+    for (c, whole) in columns.iter().zip(whole) {
+        let (v, x) = (&c.value, &c.text);
+        let sql = match (c.kind, whole) {
+            (Kind::Text, _) => format!("nullif({x}, '')"),
+            (Kind::Number, true) => format!("({v})::BIGINT"),
+            (Kind::Number, false) => format!("({v})::DOUBLE"),
+            (Kind::Date, true) => format!("make_timestamp((({v}) * 1000000)::BIGINT)::DATE"),
+            (Kind::Date, false) => format!("make_timestamp((({v}) * 1000000)::BIGINT)"),
+        };
+        // dois nomes iguais não cabem numa tabela
+        let mut title = c.name.clone();
+        let mut n = 2;
+        while used.contains(&title.to_lowercase()) {
+            title = format!("{}_{n}", c.name);
+            n += 1;
+        }
+        used.push(title.to_lowercase());
+        parts.push(format!("{sql} AS {}", name(&title)));
+    }
+    link.run(&format!(
+        "CREATE VIEW {title} AS SELECT {} FROM {from}",
+        parts.join(", ")
+    ))
+}
+
 fn excel(path: &Path, sheet: usize, control: &Control) -> Result<Table, String> {
+    excel_kept(path, sheet, None, control)
+}
+
+fn excel_kept(
+    path: &Path,
+    sheet: usize,
+    keep: Option<&Path>,
+    control: &Control,
+) -> Result<Table, String> {
     let mut book: Sheets<_> = open_workbook_auto(path).map_err(|e| e.to_string())?;
     let sheets = book.sheet_names();
     let sheet = sheet.min(sheets.len().saturating_sub(1));
@@ -810,7 +1070,7 @@ fn excel(path: &Path, sheet: usize, control: &Control) -> Result<Table, String> 
     sample.write(&temp.0)?;
     let db = Db::new()?;
     let link = db.link(control)?;
-    let mut table = import(db, link, &temp.0, &sample.shape(), None)?;
+    let mut table = import(db, link, &temp.0, &sample.shape(), keep)?;
     table.sheets = sheets;
     table.sheet = sheet;
     Ok(table)

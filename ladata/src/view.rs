@@ -32,12 +32,18 @@ gpui::actions!(
     ladata,
     [
         Up, Down, Left, Right, PageUp, PageDown, Top, Bottom, First, Last, FilterBy, Same, Leave,
-        Order, Chart, Record, AsText, NextSheet, Copy,
+        Order, Chart, Record, AsText, NextSheet, Copy, Sql,
     ]
 );
 
 /// Pedido para abrir o arquivo no editor.
 pub struct OpenText(pub PathBuf);
+
+/// Pedido para usar SQL nesta tabela: a aba, e o nome dela se vier de um banco.
+pub struct OpenSql {
+    pub sheet: usize,
+    pub table: Option<String>,
+}
 
 /// O que mostra por baixo da tabela.
 #[derive(Clone, Copy, PartialEq)]
@@ -112,6 +118,7 @@ pub struct DataView {
 }
 
 impl EventEmitter<OpenText> for DataView {}
+impl EventEmitter<OpenSql> for DataView {}
 
 impl Focusable for DataView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
@@ -132,6 +139,7 @@ pub fn tips() -> Vec<Tip> {
         Tip::run("Enter", "ver a linha inteira", Record),
         Tip::run("a", "próxima aba da planilha", NextSheet),
         Tip::run("t", "abrir como texto", AsText),
+        Tip::run("s", "SQL nesta tabela", Sql),
         Tip::run("Cmd C", "copiar a célula", Copy),
         Tip::show("↑ ↓ ← →", "andar"),
         Tip::run("Home", "primeira linha", Top),
@@ -171,34 +179,7 @@ fn widths(table: &Table) -> Vec<f32> {
 impl DataView {
     pub fn open(path: PathBuf, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
-            let mut this = Self {
-                path,
-                data: Data::Loading,
-                mtime: None,
-                changing: None,
-                newest: None,
-                filter: Filter::default(),
-                sort: None,
-                row: 0,
-                column: 0,
-                top: 0,
-                left: 0,
-                widths: Vec::new(),
-                area: Rc::new(Cell::new((700.0, 500.0))),
-                wheel: (0.0, 0.0),
-                panel: Panel::None,
-                summary: None,
-                outdated: false,
-                record: None,
-                hover: None,
-                ask: None,
-                focus: cx.focus_handle(),
-                loading: None,
-                searching: None,
-                summing: None,
-                fetching: None,
-                reading: None,
-            };
+            let mut this = Self::new(path, cx);
             this.load(0, cx);
             // o arquivo pode ser refeito por um notebook, ou pelo Claude
             cx.spawn(async move |this, cx| {
@@ -213,6 +194,67 @@ impl DataView {
             .detach();
             this
         })
+    }
+
+    /// O resultado de um comando: uma tabela sem arquivo.
+    pub fn result(table: Table, cx: &mut App) -> Entity<Self> {
+        cx.new(|cx| {
+            let mut this = Self::new(PathBuf::new(), cx);
+            this.show(table, cx);
+            this
+        })
+    }
+
+    /// A tabela inteira, sem o filtro.
+    pub fn whole(&self) -> Option<&Arc<Table>> {
+        self.newest.as_ref()
+    }
+
+    fn new(path: PathBuf, cx: &mut Context<Self>) -> Self {
+        Self {
+            path,
+            data: Data::Loading,
+            mtime: None,
+            changing: None,
+            newest: None,
+            filter: Filter::default(),
+            sort: None,
+            row: 0,
+            column: 0,
+            top: 0,
+            left: 0,
+            widths: Vec::new(),
+            area: Rc::new(Cell::new((700.0, 500.0))),
+            wheel: (0.0, 0.0),
+            panel: Panel::None,
+            summary: None,
+            outdated: false,
+            record: None,
+            hover: None,
+            ask: None,
+            focus: cx.focus_handle(),
+            loading: None,
+            searching: None,
+            summing: None,
+            fetching: None,
+            reading: None,
+        }
+    }
+
+    fn sql(&mut self, cx: &mut Context<Self>) {
+        if let Some(table) = &self.newest {
+            let named = table.sheets.get(table.sheet).cloned();
+            cx.emit(OpenSql {
+                sheet: table.sheet,
+                table: named.filter(|_| table::is_bank(&self.path)),
+            });
+        } else if matches!(self.data, Data::Loading) && !table::is_bank(&self.path) {
+            // ainda abrindo: num banco, não se sabe qual é a tabela
+            cx.emit(OpenSql {
+                sheet: 0,
+                table: None,
+            });
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -1156,6 +1198,7 @@ impl Render for DataView {
             Chart => |this, _w, cx| this.toggle(Panel::Chart, cx),
             Record => |this, _w, cx| this.toggle(Panel::Record, cx),
             NextSheet => |this, _w, cx| this.next_sheet(cx),
+            Sql => |this, _w, cx| this.sql(cx),
             AsText => |this, _w, cx| if table::is_text(&this.path) { cx.emit(OpenText(this.path.clone())) },
             Copy => |this, _w, cx| if let Some(text) = this.cell() { cx.write_to_clipboard(ClipboardItem::new_string(text.into())) },
         );

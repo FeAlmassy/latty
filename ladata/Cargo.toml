@@ -1,6 +1,6 @@
 [package]
 name = "ladata"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "ladata: as tabelas do latty, no teclado"
 publish = false
@@ -10,6 +10,7 @@ workspace = "../latty"
 [dependencies]
 latty-base.workspace = true
 gpui.workspace = true
+gpui-component = { workspace = true, features = ["tree-sitter-sql"] }
 calamine = "0.41.0"
 csv = "1.4"
 encoding_rs = "0.8.44"
