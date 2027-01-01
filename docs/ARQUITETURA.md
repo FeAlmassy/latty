@@ -50,7 +50,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `~/lacode/src/notebook/kernel.rs`, `kernel.py`, `latty_graficos.py` | o Python que roda as células |
 | `~/lacode/src/run.rs` | o comando para rodar cada tipo de arquivo |
 | `~/lagit/src/git.rs` | conversa com o programa `git`, sem tela |
-| `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches e histórico |
+| `~/lagit/src/conflict.rs`, `hunks.rs`, `stash.rs` | conflitos, trechos e mudanças guardadas, sem tela |
+| `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches, histórico e guardadas |
 
 ## Como as coisas acontecem
 - **Tiles:** `Strip` guarda colunas, foco e larguras. `Strip::layout` devolve a posição
@@ -119,6 +120,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Git:** a cada 2 s, com a janela ativa, o tile lê o estado de novo. Comandos rodam em segundo
   plano, um por vez, e nunca pedem senha (falham com erro). `--no-optional-locks` evita
   atrapalhar o Claude usando o git ao mesmo tempo.
+- **Trechos e conflitos no lagit:** `GitView::inside` diz qual trecho está escolhido. Toda ação leva junto o que estava na
+  tela (`seen`) e só acontece se o arquivo ainda for aquele; senão, pede para conferir.
 
 ## O app do Mac
 - `bin/instalar` monta o `latty.app` com `assets/Info.plist` e `assets/latty.icns`. O ícone é desenhado
@@ -176,4 +179,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   é redesenhada entre um e outro.
 - **Duas pastas de trabalho não podem dividir o `target`:** uma usa o que a outra compilou, e surgem erros sem
   sentido. Dê a cada uma o seu `CARGO_TARGET_DIR` (mas não ao rodar `bin/instalar`, que lê `target/`).
+- **lagit: `--literal-pathspecs` estraga o `git stash push`:** os arquivos novos são guardados, mas não saem da pasta.
+  Ali usamos `--no-literal-pathspecs`.
+- **`git stash apply` que falha já pôs os arquivos novos na pasta.** `stash::restore` confere antes e limpa depois.
+- **Um trecho sozinho precisa do número de linha refeito** (`hunks::only`), senão o git pode acertar um lugar parecido.
+- **`git reset` sem caminho, numa junção, faz o git esquecer a junção.**
 - **Terminal nos testes:** vive em outra thread, então use `wait`, que espera de verdade.

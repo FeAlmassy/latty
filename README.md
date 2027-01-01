@@ -141,10 +141,12 @@ No Mac, as teclas `F1` a `F12` podem precisar do `fn` junto.
 pasta), `r` renomeia, `d` manda para a Lixeira, `-` sobe uma pasta, `Shift+C` entra na
 pasta, `.` mostra ocultos.
 
-**Git:** `1` mudanças, `2` branches, `3` histórico (ou `← →`). Nas branches, `Enter` troca, `n` cria,
+**Git:** `1` mudanças, `2` branches, `3` histórico, `4` guardadas (ou `← →`). Nas branches, `Enter` troca, `n` cria,
 `m` junta a escolhida na atual e `d` apaga. No histórico, laranja = ainda não enviado. Nas mudanças, `espaço` marca o arquivo para o commit, `a` marca tudo, `d` descarta (a versão atual vai para a Lixeira), `c` faz o commit, `p` envia,
 `b` baixa, `Enter` abre o arquivo na linha que mudou, `Shift+↑↓` rola as mudanças.
-Verde = marcado, vermelho = ainda não.
+Verde = marcado, vermelho = ainda não. `t` entra no arquivo para marcar ou descartar só um trecho, e é onde se resolvem
+conflitos: `e` fica com o desta branch, `o` com o da outra, `j` com os dois; `x` desiste da junção. `g` guarda tudo para
+depois. Mais no [README do lagit](https://github.com/FeAlmassy/lagit).
 
 **Terminal:** é o seu zsh de sempre, com tudo do `~/.zshrc` (menu no Tab, sugestões,
 cores). O prompt é só um `❯`: verde se deu certo, vermelho se deu erro. O do seu

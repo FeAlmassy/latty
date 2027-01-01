@@ -70,12 +70,14 @@
 ## Feito na v0.19.0
 - [x] Abrir arquivos do terminal com `Cmd+clique`, na linha certa
 
+## Feito na v0.20.0
+- [x] lagit completo: conflitos, trechos, mudanças guardadas, juntar com o servidor
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Buscar no que já passou no terminal
 - [ ] Notebooks: sugestões e erros dentro das células, busca, fórmulas
 - [ ] Usar no dia a dia e corrigir o que incomodar
-- [ ] Git, parte 4: tela para resolver conflitos, stash
 
 ## Depois
 - [ ] Auxílios do terminal embutidos, para funcionar em computador sem os plugins
@@ -98,5 +100,6 @@
 - Link cortado com `…` (como nas tabelas dos notebooks, acima de 50 letras) não abre, para não ir à página errada.
 - Link comprido que o próprio programa quebra em linhas (e não o terminal) abre só até a quebra.
 - `Cmd+clique` em arquivo: nome com espaço só entre aspas, e pastas não abrem. Imagens e PDF mostram um aviso.
+- lagit: arquivo novo ou que mudou de nome só se marca inteiro. Um rebase começado por fora precisa terminar por fora.
 - Clique do mouse não é enviado a programas do terminal (a rolagem é).
 - Recarregar um arquivo do disco apaga o histórico de desfazer dele.

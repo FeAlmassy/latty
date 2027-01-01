@@ -723,6 +723,208 @@ fn git_descarta_e_junta(cx: &mut TestAppContext) {
     );
 }
 
+/// Repositório isolado das configurações do usuário, com um arquivo de 30 linhas.
+fn repository(root: &Path) -> String {
+    let git = |args: &[&str]| lagit::git::run(root, args).unwrap();
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Teste"]);
+    git(&["config", "user.email", "teste@exemplo.com"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "/dev/null"]);
+    let text: String = (1..=30).map(|n| format!("linha {n}\n")).collect();
+    std::fs::write(root.join("a.txt"), &text).unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "inicio"]);
+    text
+}
+
+/// Duas branches que mudaram as linhas 5 e 25 do mesmo arquivo.
+fn clash(root: &Path) {
+    let git = |args: &[&str]| lagit::git::run(root, args).unwrap();
+    let text = repository(root);
+    let change = |who: &str| {
+        let text = text.replace("linha 5\n", &format!("cinco {who}\n"));
+        let text = text.replace("linha 25\n", &format!("vinte e cinco {who}\n"));
+        std::fs::write(root.join("a.txt"), text).unwrap();
+        git(&["commit", "-qam", who]);
+    };
+    git(&["switch", "-qc", "ideia"]);
+    change("da ideia");
+    git(&["switch", "-q", "main"]);
+    change("da main");
+}
+
+fn press(cx: &mut VisualTestContext, keys: &str) {
+    for key in keys.split(' ') {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn git_resolve_conflito(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    clash(root);
+    let git = |args: &[&str]| lagit::git::run(root, args).unwrap();
+    let read = || std::fs::read_to_string(root.join("a.txt")).unwrap();
+    let before = read();
+    let (w, cx) = open(root, Start::Folder, cx);
+
+    // junta, dá conflito, desiste: volta tudo
+    press(cx, "cmd-g 2 down m");
+    cx.simulate_prompt_answer("Juntar");
+    cx.run_until_parked();
+    assert!(read().contains("<<<<<<<"));
+    press(cx, "x");
+    cx.simulate_prompt_answer("Desistir");
+    cx.run_until_parked();
+    assert_eq!(read(), before);
+
+    // de novo; agora escolhe: o primeiro da outra, o segundo desta
+    press(cx, "2 down m");
+    cx.simulate_prompt_answer("Juntar");
+    cx.run_until_parked();
+    // fora dos trechos, e, o e j não fazem nada; c não deixa fazer o commit
+    press(cx, "e o j c");
+    assert!(read().contains("<<<<<<<"));
+    press(cx, "t o e");
+    let text = read();
+    assert!(!text.contains("<<<<<<<"), "{text}");
+    assert!(text.contains("\ncinco da ideia\n") && text.contains("vinte e cinco da main\n"));
+    // a mensagem já vem escrita
+    press(cx, "c enter");
+    assert_eq!(
+        git(&["log", "-1", "--format=%s"]).trim(),
+        "Merge branch 'ideia'"
+    );
+    assert_eq!(
+        git(&["log", "-1", "--format=%p"])
+            .split_whitespace()
+            .count(),
+        2
+    );
+    assert!(summary(&w, cx).ends_with("[git: main]"));
+}
+
+#[gpui::test]
+fn git_trechos_e_guardadas(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let text = repository(root);
+    let git = |args: &[&str]| lagit::git::run(root, args).unwrap();
+    let read = || std::fs::read_to_string(root.join("a.txt")).unwrap();
+    let new = text
+        .replace("linha 5\n", "CINCO\n")
+        .replace("linha 25\n", "VINTE E CINCO\n");
+    std::fs::write(root.join("a.txt"), &new).unwrap();
+    let (w, cx) = open(root, Start::Folder, cx);
+
+    // marca só o segundo trecho, e faz o commit dele
+    press(cx, "cmd-g t down space escape c o k enter");
+    let last = git(&["show", "--format=%s", "HEAD"]);
+    assert!(last.starts_with("ok") && last.contains("+VINTE"), "{last}");
+    assert!(!last.contains("+CINCO"), "{last}");
+    assert_eq!(read(), new);
+
+    // Enter abre na linha do trecho
+    press(cx, "t enter");
+    let e = w.read_with(cx, |w, _| w.focused_editor().unwrap());
+    let place = e.read_with(cx, |e, cx| e.place(cx));
+    assert!(place.starts_with("text  5:1"), "{place}");
+
+    // guarda o que sobrou, com nome, e traz de volta
+    press(cx, "cmd-g g m e u enter");
+    assert!(!read().contains("CINCO\nlinha 6"));
+    assert!(git(&["stash", "list"]).contains("On main: meu"));
+    press(cx, "4 enter");
+    assert_eq!(read(), new);
+    assert!(git(&["stash", "list"]).is_empty());
+
+    // guarda outra vez e apaga a guardada, perguntando
+    press(cx, "1 g enter 4 d");
+    cx.simulate_prompt_answer("Cancelar");
+    cx.run_until_parked();
+    assert!(!git(&["stash", "list"]).is_empty());
+    press(cx, "d");
+    cx.simulate_prompt_answer("Apagar");
+    cx.run_until_parked();
+    assert!(git(&["stash", "list"]).is_empty());
+}
+
+/// O lagit com conflito, trechos e guardadas.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; rode quando mexer no visual"]
+fn foto_git() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    clash(root);
+    let git = |args: &[&str]| lagit::git::run(root, args).unwrap();
+    std::fs::write(root.join("b.txt"), "guardado\n").unwrap();
+    git(&[
+        "--no-literal-pathspecs",
+        "stash",
+        "push",
+        "-qu",
+        "-m",
+        "ideia pela metade",
+    ]);
+    let text = std::fs::read_to_string(root.join("a.txt")).unwrap();
+    std::fs::write(
+        root.join("a.txt"),
+        text.replace("linha 9\n", "NOVE\n")
+            .replace("linha 28\n", ""),
+    )
+    .unwrap();
+    let system = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(system, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    let window = cx
+        .open_window(size(px(1440.0), px(700.0)), |window, cx| {
+            let w = cx.new(|cx| Workspace::new(root.into(), Start::Folder, window, cx));
+            cx.new(|cx| Root::new(w, window, cx))
+        })
+        .unwrap();
+    let mut shot = |name: &str, keys: &str| {
+        let wait = |cx: &mut gpui::HeadlessAppContext, times| {
+            for _ in 0..times {
+                cx.advance_clock(Duration::from_millis(25));
+                cx.run_until_parked();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        for key in keys.split_whitespace() {
+            let key = Keystroke::parse(key.to_string().leak()).unwrap();
+            cx.update_window(window.into(), |_, window, cx| {
+                window.draw(cx).clear(cx);
+                window.dispatch_keystroke(key, cx)
+            })
+            .unwrap();
+            wait(&mut cx, 20);
+        }
+        cx.update_window(window.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(out.join(format!("{name}.png")))
+            .unwrap();
+    };
+    shot("40-git-trechos", "cmd-g cmd-f t down");
+    shot("41-git-guardadas", "escape 4");
+    git(&["commit", "-qam", "mais"]);
+    lagit::git::merge(root, "refs/heads/ideia", "ideia").unwrap_err();
+    shot("42-git-conflito", "1 t");
+}
+
 #[gpui::test]
 fn git_branches_e_historico(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
