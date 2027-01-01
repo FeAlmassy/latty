@@ -24,7 +24,7 @@ use gpui::{
     relative, size,
 };
 
-use tpp_base::{config, theme};
+use latty_base::{config, theme};
 
 use crate::{ansi, keys};
 
@@ -132,7 +132,7 @@ fn folder_of(pid: u32) -> Option<PathBuf> {
 }
 
 fn prompt_path() -> Option<PathBuf> {
-    Some(std::env::home_dir()?.join(".cache/tpp/prompt.toml"))
+    Some(std::env::home_dir()?.join(".cache/latty/prompt.toml"))
 }
 
 /// Grava o prompt minimalista e diz onde ficou. `None` = usar o do usuário.
@@ -146,7 +146,7 @@ fn prompt_file() -> Option<PathBuf> {
     Some(path)
 }
 
-/// O tpp aberto de dentro de um terminal do tpp herda o prompt de lá, e aí
+/// O latty aberto de dentro de um terminal do latty herda o prompt de lá, e aí
 /// desligar a opção não teria efeito.
 pub fn inherited_prompt() -> bool {
     std::env::var_os("STARSHIP_CONFIG").map(PathBuf::from) == prompt_path()
@@ -183,7 +183,7 @@ pub fn spawn(command: Option<&str>, cwd: PathBuf) -> std::io::Result<Session> {
         [
             ("TERM", "xterm-256color"),
             ("COLORTERM", "truecolor"),
-            ("TERM_PROGRAM", "tpp"),
+            ("TERM_PROGRAM", "latty"),
             ("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION")),
         ]
         .map(|(k, v)| (k.to_string(), v.to_string())),

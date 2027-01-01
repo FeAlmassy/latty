@@ -1,0 +1,10 @@
+#!/bin/sh
+# latty [pasta|arquivo]   abre o latty sem prender o terminal
+APP="$HOME/Applications/latty.app/Contents/MacOS/latty"
+[ -x "$APP" ] || APP="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/target/release/latty"
+if [ ! -x "$APP" ]; then
+  echo "Falta instalar. Rode: ~/latty/bin/instalar" >&2
+  exit 1
+fi
+case "$1" in -*) exec "$APP" "$1" ;; esac
+nohup "$APP" "$@" >/dev/null 2>&1 &

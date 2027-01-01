@@ -3383,11 +3383,42 @@ dependencies = [
 
 [[package]]
 name = "lagit"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "gpui",
+ "latty-base",
  "tempfile",
- "tpp-base",
+]
+
+[[package]]
+name = "latty"
+version = "0.13.0"
+dependencies = [
+ "alacritty_terminal",
+ "futures",
+ "gpui",
+ "gpui-base",
+ "gpui-component",
+ "gpui_platform",
+ "gpui_platform_apple",
+ "lagit",
+ "latty-base",
+ "libc",
+ "lide",
+ "objc2 0.6.5",
+ "tempfile",
+]
+
+[[package]]
+name = "latty-base"
+version = "0.11.0"
+dependencies = [
+ "gpui",
+ "gpui-component",
+ "serde",
+ "serde_json",
+ "toml 1.2.3+spec-1.1.0",
+ "toml_edit 0.25.22+spec-1.1.0",
 ]
 
 [[package]]
@@ -3445,7 +3476,7 @@ dependencies = [
 
 [[package]]
 name = "lide"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3453,12 +3484,12 @@ dependencies = [
  "gpui",
  "gpui-component",
  "ignore",
+ "latty-base",
  "libc",
  "lsp-types",
  "serde",
  "serde_json",
  "tempfile",
- "tpp-base",
 ]
 
 [[package]]
@@ -6299,37 +6330,6 @@ name = "toml_writer"
 version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
-
-[[package]]
-name = "tpp"
-version = "0.12.0"
-dependencies = [
- "alacritty_terminal",
- "futures",
- "gpui",
- "gpui-base",
- "gpui-component",
- "gpui_platform",
- "gpui_platform_apple",
- "lagit",
- "libc",
- "lide",
- "objc2 0.6.5",
- "tempfile",
- "tpp-base",
-]
-
-[[package]]
-name = "tpp-base"
-version = "0.11.0"
-dependencies = [
- "gpui",
- "gpui-component",
- "serde",
- "serde_json",
- "toml 1.2.3+spec-1.1.0",
- "toml_edit 0.25.22+spec-1.1.0",
-]
 
 [[package]]
 name = "tracing"

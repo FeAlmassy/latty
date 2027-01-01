@@ -5,7 +5,7 @@ members = ["base", "../lide", "../lagit"]
 
 # Versões num lugar só: as do gpui precisam andar juntas.
 [workspace.dependencies]
-tpp-base = { path = "base" }
+latty-base = { path = "base" }
 gpui = "0.3.0"
 gpui-component = "1.2.0"
 gpui-base = "1.2.0"
@@ -15,14 +15,14 @@ serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
 
 [package]
-name = "tpp"
-version = "0.12.0"
+name = "latty"
+version = "0.13.0"
 edition = "2024"
-description = "tpp (terminal plus plus): terminal, IDE (Lide) e Git (lagit) em tiles, no teclado"
+description = "latty (lazy tty): terminal, IDE (Lide) e Git (lagit) em tiles, no teclado"
 publish = false
 
 [dependencies]
-tpp-base.workspace = true
+latty-base.workspace = true
 lide = { path = "../lide" }
 lagit = { path = "../lagit" }
 alacritty_terminal = "0.26.0"

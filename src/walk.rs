@@ -8,7 +8,7 @@ use gpui_component::input::{
     MoveRight, MoveToNextWord, MoveToPreviousWord, MoveUp, SelectNextOccurrence,
     SelectToNextWordEnd, SelectToPreviousWordStart,
 };
-use tpp_base::config::{self, Walk};
+use latty_base::config::{self, Walk};
 
 pub enum Do {
     Act(Box<dyn Action>),

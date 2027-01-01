@@ -2,7 +2,7 @@
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
-use tpp_base::theme::{BASE, CURSOR, TEXT};
+use latty_base::theme::{BASE, CURSOR, TEXT};
 
 const ANSI: [u32; 16] = [
     0x45475a, 0xf38ba8, 0xa6e3a1, 0xf9e2af, 0x89b4fa, 0xf5c2e7, 0x94e2d5, 0xbac2de, //

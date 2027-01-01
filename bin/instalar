@@ -1,26 +1,26 @@
 #!/bin/sh
-# Compila e, no Mac, põe o tpp.app em ~/Applications.
+# Compila e, no Mac, põe o latty.app em ~/Applications.
 set -e
 cd "$(dirname "$(readlink -f "$0")")/.."
 cargo build --release -j5
 [ "$(uname)" = Darwin ] || exit 0
 
-NEW=target/tpp.app
-DEST="$HOME/Applications/tpp.app"
+NEW=target/latty.app
+DEST="$HOME/Applications/latty.app"
 VERSION=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' Cargo.toml | head -1)
 rm -rf "$NEW"
 mkdir -p "$NEW/Contents/MacOS" "$NEW/Contents/Resources" "$HOME/Applications"
 sed "s/VERSAO/$VERSION/" assets/Info.plist >"$NEW/Contents/Info.plist"
-cp assets/tpp.icns "$NEW/Contents/Resources/"
-cp target/release/tpp "$NEW/Contents/MacOS/"
+cp assets/latty.icns "$NEW/Contents/Resources/"
+cp target/release/latty "$NEW/Contents/MacOS/"
 codesign --force --sign - "$NEW"
 
 # nunca apaga um app de mesmo nome que não seja este
-if [ -e "$DEST" ] && ! grep -q "br.tpp.app" "$DEST/Contents/Info.plist" 2>/dev/null; then
+if [ -e "$DEST" ] && ! grep -q "br.latty.app" "$DEST/Contents/Info.plist" 2>/dev/null; then
   echo "Já existe outro app em $DEST; não mexi nele." >&2
   exit 1
 fi
 rm -rf "$DEST"
 mv "$NEW" "$DEST"
 touch "$DEST"
-echo "tpp $VERSION instalado em $DEST"
+echo "latty $VERSION instalado em $DEST"

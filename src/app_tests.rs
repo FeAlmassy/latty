@@ -1,4 +1,4 @@
-//! Testes do tpp inteiro: abrem a janela (sem mostrar), apertam as mesmas
+//! Testes do latty inteiro: abrem a janela (sem mostrar), apertam as mesmas
 //! teclas que você aperta e conferem o resultado.
 
 use std::{
@@ -708,7 +708,7 @@ fn ide_em_c(cx: &mut TestAppContext) {
 }
 
 /// Com o rust-analyzer e o ty de verdade. Demora uns segundos:
-/// cargo test -p tpp ide_ -- --ignored
+/// cargo test -p latty ide_ -- --ignored
 #[gpui::test]
 #[ignore]
 fn ide_em_rust(cx: &mut TestAppContext) {
@@ -1199,12 +1199,12 @@ fn shift_segurado(cx: &mut TestAppContext) {
 fn menu_iniciar(cx: &mut TestAppContext) {
     let dir = project();
     let (w, cx) = open(dir.path(), Start::File(dir.path().join("a.txt")), cx);
-    let before = tpp_base::config::get().cantos;
+    let before = latty_base::config::get().cantos;
     // 7 ações, depois transparência, desfoque e cantos
     cx.simulate_keystrokes("cmd-, down down down down down down down down down right");
-    assert_eq!(tpp_base::config::get().cantos, before + 2.0);
+    assert_eq!(latty_base::config::get().cantos, before + 2.0);
     cx.simulate_keystrokes("left");
-    assert_eq!(tpp_base::config::get().cantos, before);
+    assert_eq!(latty_base::config::get().cantos, before);
 
     // "e" leva ao explorador mesmo se ele já estiver em uso, sem fechá-lo
     cx.simulate_keystrokes("e");
@@ -1230,7 +1230,7 @@ fn menu_iniciar(cx: &mut TestAppContext) {
     assert!(summary(&w, cx).ends_with("[a.txt \u{25cf}]"));
 }
 
-/// Os auxílios do zsh do usuário precisam funcionar dentro do tpp.
+/// Os auxílios do zsh do usuário precisam funcionar dentro do latty.
 /// Só digita e aperta Tab, nunca Enter, para não sujar o histórico.
 #[gpui::test]
 fn auxilios_do_zsh(cx: &mut TestAppContext) {
@@ -1328,7 +1328,7 @@ fn foto_notebook() {
     }
 }
 
-/// Gera fotos do tpp em target/fotos, para conferir o visual sem abrir nada:
+/// Gera fotos do latty em target/fotos, para conferir o visual sem abrir nada:
 /// `cargo test foto -- --ignored`
 #[cfg(target_os = "macos")]
 #[test]

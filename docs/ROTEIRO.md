@@ -7,7 +7,7 @@
 - [x] Explorador que se atualiza sozinho
 
 ## Feito na v0.2.0
-- [x] Nome novo: tpp
+- [x] Nome novo: tpp (na v0.13.0 virou latty)
 - [x] Tile de Git: ver mudanças, marcar, commit, enviar, baixar
 - [x] Criar, renomear e apagar no explorador; subir e entrar em pastas
 - [x] Barra de baixo, recuo do arquivo, preferências
@@ -32,7 +32,7 @@
 - [x] Buscar texto no projeto inteiro
 
 ## Feito na v0.7.0
-- [x] `tpp.app` com ícone
+- [x] `latty.app` com ícone
 
 ## Feito na v0.8.0
 - [x] Sugestões, erros, definição, usos, renomear e consertos em Rust, Python e C/C++

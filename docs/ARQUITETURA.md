@@ -8,9 +8,9 @@
 | `alacritty_terminal` 0.26 | motor do terminal: roda o shell e interpreta a saída |
 
 ## Partes
-`tpp` usa `lide` e `lagit`; os três usam `tpp-base`. A Lide e o lagit não se conhecem.
-Quando um deles quer abrir um arquivo, emite `tpp_base::OpenFile` e o tpp decide onde.
-As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do tpp.
+`latty` usa `lide` e `lagit`; os três usam `latty-base`. A Lide e o lagit não se conhecem.
+Quando um deles quer abrir um arquivo, emite `latty_base::OpenFile` e o latty decide onde.
+As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do latty.
 
 | Arquivo | O que faz |
 |---|---|
@@ -25,8 +25,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 | `src/prompt.toml` | o prompt minimalista (Starship) |
 | `src/ansi.rs` | cores pedidas pelos programas → cores do tema |
 | `src/keys.rs` | tecla → bytes que o terminal espera (clássico e protocolo kitty) |
-| `src/app_tests.rs` | testes do tpp inteiro, apertando teclas, e as fotos |
-| `base/src/config.rs` | preferências (`~/.config/tpp/config.toml`): ler, mudar na hora, gravar |
+| `src/app_tests.rs` | testes do latty inteiro, apertando teclas, e as fotos |
+| `base/src/config.rs` | preferências (`~/.config/latty/config.toml`): ler, mudar na hora, gravar |
 | `base/src/theme.rs`, `theme.json` | cores, fonte, cantos; o JSON é do editor |
 | `base/src/picker.rs` | lista com campo de busca (arquivos, comandos, fontes) |
 | `base/src/fuzzy.rs` | dá nota a cada resultado da busca |
@@ -43,7 +43,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 | `~/lide/src/notebook/mod.rs` | tile de notebook: células, teclas, fila do que roda |
 | `~/lide/src/notebook/ipynb.rs` | o arquivo `.ipynb`, sem tela; tabelas em HTML e texto com `\r` |
 | `~/lide/src/notebook/output.rs` | resultados na tela |
-| `~/lide/src/notebook/kernel.rs`, `kernel.py`, `tpp_graficos.py` | o Python que roda as células |
+| `~/lide/src/notebook/kernel.rs`, `kernel.py`, `latty_graficos.py` | o Python que roda as células |
 | `~/lide/src/run.rs` | o comando para rodar cada tipo de arquivo |
 | `~/lagit/src/git.rs` | conversa com o programa `git`, sem tela |
 | `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches e histórico |
@@ -74,13 +74,13 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 - **Salvar:** se der para formatar, espera até 2 s; com erro no código, salva como está.
 - **Rodar:** `Workspace::run` abre um terminal com `/bin/sh -c`, que espera um Enter no final.
 - **Notebook:** `kernel.py` é um processo só nosso (não é o do Jupyter, e não precisa de nada instalado).
-  O tpp o grava em `~/.cache/tpp/notebook` e conversa com ele por linhas de JSON. Ele desvia os caminhos
+  O latty o grava em `~/.cache/latty/notebook` e conversa com ele por linhas de JSON. Ele desvia os caminhos
   1 e 2, para pegar também o que outros programas escrevem. Parar é um `SIGINT`; fechar mata o grupo.
-  Se o tpp cair, a entrada fecha e ele sai sozinho.
+  Se o latty cair, a entrada fecha e ele sai sozinho.
 - **Linguagem nova:** `Kind` em `servers.rs`; para só rodar, `run.rs`.
 - **Comando novo:** ação em `actions!`, tecla em `bind_keys`, linha em `commands()` (aparece
   sozinha na paleta e na ajuda) e o que fazer no `render`.
-- **Dicas:** cada tile tem uma lista de `tpp_base::Tip`, que alimenta o menu de atalhos (`Cmd+K`,
+- **Dicas:** cada tile tem uma lista de `latty_base::Tip`, que alimenta o menu de atalhos (`Cmd+K`,
   `src/shortcuts.rs`) e o menu do tile (`Cmd+J`). Não há atalhos fixos na tela.
 - **Shift segurado:** `Workspace::intercept` vê cada tecla antes de todos e, no editor, troca as letras
   com Shift por ações. Só letras: o macOS entrega os símbolos já prontos (`(`), sem o Shift, e o Caps
@@ -91,14 +91,14 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
   `Worked` quando termina um comando.
 - **Aparência:** `config::set` + `theme::init` + redesenhar. Só o programa de verdade chama
   `config::load`; sem isso (nos testes) nada é lido nem gravado na pasta do usuário.
-- **Prompt:** o tpp grava `~/.cache/tpp/prompt.toml` e aponta `STARSHIP_CONFIG` para ele. Os
+- **Prompt:** o latty grava `~/.cache/latty/prompt.toml` e aponta `STARSHIP_CONFIG` para ele. Os
   dotfiles do usuário não são tocados. Vale para terminais abertos depois da mudança.
 - **Git:** a cada 2 s, com a janela ativa, o tile lê o estado de novo. Comandos rodam em segundo
   plano, um por vez, e nunca pedem senha (falham com erro). `--no-optional-locks` evita
   atrapalhar o Claude usando o git ao mesmo tempo.
 
 ## O app do Mac
-- `bin/instalar` monta o `tpp.app` com `assets/Info.plist` e `assets/tpp.icns`. O ícone é desenhado
+- `bin/instalar` monta o `latty.app` com `assets/Info.plist` e `assets/latty.icns`. O ícone é desenhado
   por `assets/icone.swift`; mudou o desenho, gere o `.icns` de novo (`sips` e `iconutil`).
 - Para medir a abertura, use `open -n`, como o Dock. Rodando o executável direto, o macOS às vezes deixa
   a janela pronta fora da tela por até 30 s, e parece que o app é lento.
@@ -124,7 +124,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 - **`mac.rs` depende do nome de uma classe interna do gpui.** Se mudar numa atualização, um teste falha.
 - **`on_mouse_move` só vale com o mouse em cima do elemento.** Para arrastar para fora, registre
   com `window.on_mouse_event` no `paint` (veja o terminal).
-- **`cfg!(test)` só vale na parte que está sendo testada:** a `base` não sabe que o tpp está em teste.
+- **`cfg!(test)` só vale na parte que está sendo testada:** a `base` não sabe que o latty está em teste.
 - **Notebook: as letras são comandos só com o contexto `Notebook`.** Dentro da célula ele vira
   `NotebookEdit`. `notebook::bind_keys` vem por último, senão o `Shift+Enter` seria o do editor.
 - **`serde_json` com `preserve_order`:** sem isso, salvar um notebook embaralharia o arquivo. Para tirar
@@ -134,8 +134,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 - **Atalho de uma letra só** (`a`, `c`, `espaço`): o contexto (`Explorer`, `Git`) fica só na
   lista, nunca em volta de um campo de texto, senão a letra não chega no campo.
 - **O contexto mais de dentro ganha o atalho.** O editor (contexto `Input`) tem
-  `Cmd+setas` e `Cmd+F` próprios. Por isso `bind_keys` registra cada atalho em `Tpp` e
-  em `Tpp > Input`.
+  `Cmd+setas` e `Cmd+F` próprios. Por isso `bind_keys` registra cada atalho em `Latty` e
+  em `Latty > Input`.
 - **O gpui-component pega teclas da janela toda** (`Tab`, `Ctrl+C` no Linux...). No
   terminal elas são desligadas com `NoAction`. Tecla que não chega ao shell: olhe ali.
 - **`KeyBinding::new` só aceita texto fixo** (`&'static str`), daí o `leak` em `with_mod`.

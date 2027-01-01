@@ -1,4 +1,4 @@
-// Desenha o ícone do tpp. Uso: swift assets/icone.swift saida.png
+// Desenha o ícone do latty. Uso: swift assets/icone.swift saida.png
 import AppKit
 
 let size = 1024
@@ -33,16 +33,9 @@ func line(_ points: [(CGFloat, CGFloat)], _ hex: Int, _ width: CGFloat) {
     path.stroke()
 }
 
-func plus(_ x: CGFloat, _ hex: Int) {
-    let (y, arm): (CGFloat, CGFloat) = (512, 74)
-    line([(x - arm, y), (x + arm, y)], hex, 52)
-    line([(x, y - arm), (x, y + arm)], hex, 52)
-}
-
-// ❯ do prompt, e os dois "plus"
-line([(246, 672), (386, 512), (246, 352)], 0xa6e3a1, 76)
-plus(540, 0x89b4fa)
-plus(752, 0xcba6f7)
+// ❯ do prompt, e o cursor esperando
+line([(296, 672), (456, 512), (296, 352)], 0xa6e3a1, 76)
+line([(548, 352), (728, 352)], 0x89b4fa, 76)
 
 try! rep.representation(using: .png, properties: [:])!
     .write(to: URL(fileURLWithPath: CommandLine.arguments[1]))

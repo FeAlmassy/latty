@@ -1,9 +1,9 @@
-//! O menu de atalhos (Cmd+K): uma aba para cada parte do tpp.
+//! O menu de atalhos (Cmd+K): uma aba para cada parte do latty.
 
 use gpui::{
     Context, FocusHandle, Focusable, FontWeight, IntoElement, Render, Window, div, prelude::*, px,
 };
-use tpp_base::theme;
+use latty_base::theme;
 
 gpui::actions!(shortcuts, [Next, Previous]);
 

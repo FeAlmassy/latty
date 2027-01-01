@@ -4,7 +4,7 @@ use gpui::{
     Action, App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent,
     MouseButton, SharedString, Window, div, prelude::*, px,
 };
-use tpp_base::{config, config::Config, theme};
+use latty_base::{config, config::Config, theme};
 
 use crate::workspace;
 
@@ -310,7 +310,7 @@ impl Render for Menu {
                             .text_size(px(30.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(theme::c(theme::BLUE))
-                            .child("tpp"),
+                            .child("latty"),
                     ),
             )
             .children(lines)

@@ -1,4 +1,4 @@
-# Prompt minimalista do tpp: só a seta. Verde = deu certo, vermelho = deu erro.
+# Prompt minimalista do latty: só a seta. Verde = deu certo, vermelho = deu erro.
 # O tempo aparece quando o comando demora mais de 2 segundos.
 format = "$cmd_duration$character"
 add_newline = false

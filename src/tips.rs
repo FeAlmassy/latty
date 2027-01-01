@@ -1,7 +1,7 @@
 //! Os principais comandos e atalhos de cada tile, para os menus de atalhos.
 
 use gpui_component::input;
-use tpp_base::{Act, Tip, config};
+use latty_base::{Act, Tip, config};
 
 /// Comandos do terminal. Escolher um só escreve; quem aperta Enter é a pessoa.
 pub fn terminal() -> Vec<Tip> {

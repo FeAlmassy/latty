@@ -1,4 +1,4 @@
-//! tpp (terminal plus plus): terminal, IDE (a Lide) e Git em tiles, tudo no teclado. Leia docs/ARQUITETURA.md.
+//! latty (lazy tty): terminal, IDE (a Lide) e Git em tiles, tudo no teclado. Leia docs/ARQUITETURA.md.
 
 mod ansi;
 mod keys;
@@ -24,9 +24,9 @@ use gpui_component::Root;
 use workspace::{Start, Workspace};
 
 const HELP: &str = "\
-tpp                abre com um terminal na pasta atual
-tpp <pasta>        abre a pasta no explorador
-tpp <arquivo>      abre o arquivo no editor";
+latty                abre com um terminal na pasta atual
+latty <pasta>        abre a pasta no explorador
+latty <arquivo>      abre o arquivo no editor";
 
 /// Pasta do projeto e o que mostrar, a partir do que foi digitado.
 fn parse(arg: Option<PathBuf>, cwd: PathBuf, home: PathBuf) -> (PathBuf, Start) {
@@ -50,8 +50,8 @@ fn parse(arg: Option<PathBuf>, cwd: PathBuf, home: PathBuf) -> (PathBuf, Start) 
 
 pub fn init(cx: &mut App) {
     gpui_component::init(cx);
-    tpp_base::theme::init(cx);
-    tpp_base::bind_keys(cx);
+    latty_base::theme::init(cx);
+    latty_base::bind_keys(cx);
     lide::bind_keys(cx);
     lagit::bind_keys(cx);
     workspace::bind_keys(cx);
@@ -70,7 +70,7 @@ fn main() {
         // SAFETY: ainda não existe nenhuma outra thread
         unsafe { std::env::remove_var("STARSHIP_CONFIG") };
     }
-    tpp_base::config::load();
+    latty_base::config::load();
     let home = std::env::home_dir().unwrap_or_else(|| "/".into());
     let cwd = std::env::current_dir().unwrap_or_else(|_| home.clone());
     let (root, start) = parse(arg, cwd, home);
@@ -94,13 +94,13 @@ fn main() {
                 cx,
             ))),
             titlebar: Some(TitlebarOptions {
-                title: Some("tpp".into()),
+                title: Some("latty".into()),
                 appears_transparent: true,
                 traffic_light_position: Some(point(px(14.0), px(13.0))),
             }),
-            window_background: tpp_base::theme::background(),
+            window_background: latty_base::theme::background(),
             window_min_size: Some(size(px(480.0), px(320.0))),
-            app_id: Some("tpp".into()),
+            app_id: Some("latty".into()),
             ..Default::default()
         };
         cx.open_window(options, |window, cx| {

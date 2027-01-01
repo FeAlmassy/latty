@@ -1,32 +1,33 @@
-# tpp (terminal plus plus)
+# latty (lazy tty)
 
 Terminal, IDE e Git na mesma janela, em tiles, tudo no teclado.
-Feito em Rust, para Mac e Linux. O nome é provisório.
+Feito em Rust, para Mac e Linux. O nome é lazy + tty, o nome clássico
+do terminal no Unix, como em kitty e ghostty.
 
 São três partes, cada uma no seu repositório:
 
 | Parte | O que é | Pasta |
 |---|---|---|
-| **tpp** | o terminal e a janela que junta tudo | `~/tpp` |
+| **latty** | o terminal e a janela que junta tudo | `~/latty` |
 | **Lide** | a IDE: editor, explorador e busca de arquivos | `~/lide` |
 | **lagit** | o Git | `~/lagit` |
 
-As três pastas precisam ficar lado a lado: o tpp usa as outras duas para compilar.
+As três pastas precisam ficar lado a lado: o latty usa as outras duas para compilar.
 
 > Status: **v0.8.0, protótipo** (31/12/2026). Usado só no Mac até agora.
 
 ## Como abrir
 
-No Mac, pelo Spotlight (`Cmd + espaço`, escreva `tpp`), pelo Launchpad ou pelo Dock. Ou num terminal:
+No Mac, pelo Spotlight (`Cmd + espaço`, escreva `latty`), pelo Launchpad ou pelo Dock. Ou num terminal:
 
 ```sh
-tpp                 # terminal na pasta atual, com o menu iniciar por cima
-tpp ~/meu-projeto   # abre a pasta no explorador
-tpp arquivo.txt     # abre o arquivo no editor
+latty                 # terminal na pasta atual, com o menu iniciar por cima
+latty ~/meu-projeto   # abre a pasta no explorador
+latty arquivo.txt     # abre o arquivo no editor
 ```
 
-Para instalar, ou depois de mudar o código: `~/tpp/bin/instalar`. Ele compila e põe o `tpp.app` em
-`~/Applications`; o comando `tpp` abre esse mesmo app.
+Para instalar, ou depois de mudar o código: `~/latty/bin/instalar`. Ele compila e põe o `latty.app` em
+`~/Applications`; o comando `latty` abre esse mesmo app.
 
 ## Atalhos
 
@@ -73,7 +74,7 @@ No editor, ao lado de IDE, aparece o que as teclas estão fazendo: **INSERÇÃO*
 (depois do `Esc` ou de andar), **ANDAR** (Shift segurado) e **PULAR**. É só informação: no
 NORMAL, digitar escreve do mesmo jeito.
 
-**Menu de atalhos (`Cmd + K`):** uma aba para cada parte do tpp, e abre na do tile em uso. `←` `→`
+**Menu de atalhos (`Cmd + K`):** uma aba para cada parte do latty, e abre na do tile em uso. `←` `→`
 trocam de aba. O `Cmd + J` lista só os do tile em uso, para escolher: no terminal ele **escreve** o
 comando (`ls`, `cd`, `mkdir`...), e o `Enter` é sempre seu.
 
@@ -164,7 +165,7 @@ o do sistema. A barra de baixo diz qual. Para criar um, no terminal, na pasta do
 
 Transparência, desfoque, cantos, fonte e prompt mudam na hora pelo menu iniciar (`Cmd + ,`). A ajuda
 no código (`inteligencia`) e o `formatar_ao_salvar` também ficam lá.
-O resto (tecla principal, larguras, animação) fica em `~/.config/tpp/config.toml`; o modelo
+O resto (tecla principal, larguras, animação) fica em `~/.config/latty/config.toml`; o modelo
 é o `config.exemplo.toml`.
 
 ## Documentos

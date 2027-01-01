@@ -1,4 +1,4 @@
-//! A janela do tpp: junta a fita de tiles, a barra do topo e os atalhos.
+//! A janela do latty: junta a fita de tiles, a barra do topo e os atalhos.
 
 use std::{
     cell::RefCell,
@@ -20,6 +20,12 @@ use gpui::{
 
 use gpui_component::input;
 use lagit::{GitView, git::Status, view::Worked};
+use latty_base::{
+    Act, OpenFile, Tip,
+    config::{self, Config},
+    picker::{Item, Picker, PickerEvent},
+    theme,
+};
 use lide::{
     editor::{Changed, FileEditor, Found, Jump, Say, language},
     explorer::{Explorer, ExplorerEvent},
@@ -27,12 +33,6 @@ use lide::{
     notebook::{self, Notebook},
     run,
     search::{self, Hit},
-};
-use tpp_base::{
-    Act, OpenFile, Tip,
-    config::{self, Config},
-    picker::{Item, Picker, PickerEvent},
-    theme,
 };
 
 use crate::{
@@ -44,7 +44,7 @@ use crate::{
 };
 
 gpui::actions!(
-    tpp,
+    latty,
     [
         FocusLeft,
         FocusRight,
@@ -99,10 +99,10 @@ pub fn bind_keys(cx: &mut App) {
     macro_rules! bind {
         ($($key:literal => $action:expr),* $(,)?) => {$(
             let key = with_mod($key);
-            keys.push(KeyBinding::new(key, $action, Some("Tpp")));
+            keys.push(KeyBinding::new(key, $action, Some("Latty")));
             // O editor tem atalhos próprios (Cmd+setas, Cmd+F...) e o contexto
-            // mais de dentro ganha. Repetir aqui faz os do tpp valerem lá também.
-            keys.push(KeyBinding::new(key, $action, Some("Tpp > Input")));
+            // mais de dentro ganha. Repetir aqui faz os do latty valerem lá também.
+            keys.push(KeyBinding::new(key, $action, Some("Latty > Input")));
         )*};
     }
     bind! {
@@ -117,7 +117,7 @@ pub fn bind_keys(cx: &mut App) {
         "s" => Save, "k" => ToggleHelp, "q" => Quit,
     }
     // só no editor de código, para não valer num campo de busca
-    let code = Some("Tpp > Input && mode == editor");
+    let code = Some("Latty > Input && mode == editor");
     keys.extend([
         KeyBinding::new("f2", input::Rename, code),
         KeyBinding::new("f5", Run, code),
@@ -134,7 +134,7 @@ pub fn bind_keys(cx: &mut App) {
     keys.push(KeyBinding::new(
         with_mod("shift-f"),
         input::Search,
-        Some("Tpp > Input"),
+        Some("Latty > Input"),
     ));
 
     let (copy, paste) = if cfg!(target_os = "macos") {
@@ -342,7 +342,7 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Tela cheia", "F", Box::new(ToggleZoom)),
         ("Fechar tile", "W", Box::new(CloseTile)),
         ("Menu de atalhos", "K", Box::new(ToggleHelp)),
-        ("Sair do tpp", "Q", Box::new(Quit)),
+        ("Sair do latty", "Q", Box::new(Quit)),
     ]
 }
 
@@ -1707,7 +1707,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// Em que parte do tpp o teclado está, e a cor dela.
+    /// Em que parte do latty o teclado está, e a cor dela.
     fn mode(&self) -> (&'static str, u32) {
         match &self.overlay {
             Overlay::Menu(_) => return ("MENU", theme::PEACH),
@@ -2023,7 +2023,7 @@ impl Render for Workspace {
         }
         let root = div()
             .size_full()
-            .key_context("Tpp")
+            .key_context("Latty")
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, cx| {
                 let on = walk::on(&e.modifiers).is_some();
                 if this.shift != on {

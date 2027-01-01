@@ -1,4 +1,4 @@
-//! Preferências. Ficam em `~/.config/tpp/config.toml`; tudo é opcional.
+//! Preferências. Ficam em `~/.config/latty/config.toml`; tudo é opcional.
 //! O modelo comentado é o `config.exemplo.toml`, na raiz do projeto.
 
 use std::{
@@ -106,7 +106,7 @@ pub struct Config {
     /// Sugestões, erros e navegação no código, com o programa de cada linguagem.
     pub inteligencia: bool,
     pub formatar_ao_salvar: bool,
-    /// Mostra o menu iniciar quando o tpp abre sem arquivo nem pasta.
+    /// Mostra o menu iniciar quando o latty abre sem arquivo nem pasta.
     pub menu_ao_abrir: bool,
     /// O nome antigo, [caps], ainda vale.
     #[serde(alias = "caps")]
@@ -245,7 +245,7 @@ static STATE: LazyLock<RwLock<State>> = LazyLock::new(Default::default);
 /// Lê as preferências do usuário. Só o programa de verdade chama; os testes
 /// ficam com o padrão, para não depender de quem roda.
 pub fn load() {
-    let file = std::env::home_dir().map(|h| h.join(".config/tpp/config.toml"));
+    let file = std::env::home_dir().map(|h| h.join(".config/latty/config.toml"));
     let read = file.as_ref().map(std::fs::read_to_string);
     let (config, problem) = match read {
         Some(Ok(text)) => match parse(&text) {

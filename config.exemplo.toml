@@ -1,6 +1,6 @@
-# Preferências do tpp. A aparência também muda pelo menu iniciar (Cmd+,), que
-# grava aqui sozinho. Para mudar à mão, copie para ~/.config/tpp/config.toml, tire o "# " da
-# linha que quiser mudar e abra o tpp de novo.
+# Preferências do latty. A aparência também muda pelo menu iniciar (Cmd+,), que
+# grava aqui sozinho. Para mudar à mão, copie para ~/.config/latty/config.toml, tire o "# " da
+# linha que quiser mudar e abra o latty de novo.
 
 # tecla = "cmd"
 # fonte = "JetBrainsMono Nerd Font"

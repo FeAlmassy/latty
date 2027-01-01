@@ -1,8 +1,8 @@
-# tpp (terminal plus plus)
+# latty (lazy tty)
 
 Terminal + IDE + Git em tiles, para Mac e Linux, em Rust. São três repositórios, em
 pastas lado a lado, que compilam juntos (o `Cargo.toml` daqui é o principal):
-- `~/tpp` (FeAlmassy/tpp): janela, tiles, terminal, menu iniciar. `base/` é o que os três dividem.
+- `~/latty` (FeAlmassy/latty): janela, tiles, terminal, menu iniciar. `base/` é o que os três dividem.
 - `~/lide` (FeAlmassy/lide): editor, explorador, buscas, ajuda no código. A Lide antiga, em Neovim,
   está em `~/lide/neovim` e o comando `lide` ainda a usa: não apague.
 - `~/lagit` (FeAlmassy/lagit): o Git.
@@ -16,11 +16,11 @@ escreve todo o código. Fale em português simples, sem jargão.
 
 ## Comandos
 - `cargo test --workspace`: as três partes, em menos de 1 s depois de compilado
-- `cargo test -p tpp foto -- --ignored`: gera imagens em `target/fotos/`. Mexeu no visual, olhe as fotos.
-- `cargo test -p tpp ide_em_ -- --include-ignored`: a ajuda no código com os programas de verdade
+- `cargo test -p latty foto -- --ignored`: gera imagens em `target/fotos/`. Mexeu no visual, olhe as fotos.
+- `cargo test -p latty ide_em_ -- --include-ignored`: a ajuda no código com os programas de verdade
   (`rust-analyzer`, `ty`, `clangd`). Mexeu em `lsp.rs`, `assist.rs` ou `edits.rs`, rode.
 - `cargo clippy --workspace --all-targets`, e `cargo fmt` em cada uma das três pastas, antes de commitar
-- `bin/instalar`: compila e põe o `tpp.app` em `~/Applications`, que é o que o Dock e o comando `tpp`
+- `bin/instalar`: compila e põe o `latty.app` em `~/Applications`, que é o que o Dock e o comando `latty`
   abrem. **Só `cargo build --release` não atualiza o app do usuário.**
 
 ## Ao terminar uma mudança

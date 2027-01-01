@@ -2,11 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>tpp</string>
-  <key>CFBundleDisplayName</key><string>tpp</string>
-  <key>CFBundleIdentifier</key><string>br.tpp.app</string>
-  <key>CFBundleExecutable</key><string>tpp</string>
-  <key>CFBundleIconFile</key><string>tpp</string>
+  <key>CFBundleName</key><string>latty</string>
+  <key>CFBundleDisplayName</key><string>latty</string>
+  <key>CFBundleIdentifier</key><string>br.latty.app</string>
+  <key>CFBundleExecutable</key><string>latty</string>
+  <key>CFBundleIconFile</key><string>latty</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>VERSAO</string>
   <key>CFBundleVersion</key><string>VERSAO</string>
