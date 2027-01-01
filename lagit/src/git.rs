@@ -1,6 +1,7 @@
 //! Conversa com o programa `git`. Nada de tela aqui.
 
 use std::{
+    cell::RefCell,
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -74,7 +75,7 @@ pub struct Branch {
     pub date: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Commit {
     pub hash: String,
     pub short: String,
@@ -85,9 +86,69 @@ pub struct Commit {
     pub subject: String,
     /// Ainda não foi enviado.
     pub local: bool,
+    /// Os commits de onde ele saiu; mais de um numa junção.
+    pub parents: Vec<String>,
+    /// Quando, em segundos desde 1970.
+    pub when: i64,
+}
+
+/// Que commits mostrar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum History {
+    /// Os da branch atual.
+    Here,
+    /// Os de todas as branches.
+    All,
 }
 
 const MAX_COMMITS: &str = "-n500";
+pub(crate) const LOG: &str = "--format=%H%x00%h%x00%an%x00%ad%x00%D%x00%P%x00%ct%x00%s";
+
+thread_local! {
+    /// Os comandos que mudaram alguma coisa, enquanto alguém estiver anotando.
+    static NOTES: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+/// Roda `f` e devolve também os comandos do git que ela usou para mudar algo.
+pub fn noting<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
+    NOTES.with(|n| n.replace(Some(Vec::new())));
+    let result = f();
+    (result, NOTES.with(|n| n.take()).unwrap_or_default())
+}
+
+/// O comando como a pessoa digitaria, se ele muda alguma coisa.
+fn readable(args: &[&str]) -> Option<String> {
+    let mut args = args;
+    while let [first, rest @ ..] = args {
+        args = match *first {
+            "-c" => rest.get(1..)?,
+            a if a.starts_with("--") => rest,
+            _ => break,
+        };
+    }
+    let changes = match *args.first()? {
+        "add" | "reset" | "commit" | "push" | "pull" | "fetch" | "merge" | "switch"
+        | "checkout" | "apply" | "revert" | "cherry-pick" | "restore" | "update-index" => true,
+        "branch" => args.contains(&"-d"),
+        "tag" => args.len() > 1,
+        "stash" => !matches!(args.get(1), Some(&"list" | &"show")),
+        _ => false,
+    };
+    let word = |a: &&str| {
+        let line = a.lines().next().unwrap_or_default();
+        if line.contains(' ') || a.is_empty() {
+            format!("\"{line}\"")
+        } else {
+            line.to_string()
+        }
+    };
+    changes.then(|| {
+        format!(
+            "git {}",
+            args.iter().map(word).collect::<Vec<_>>().join(" ")
+        )
+    })
+}
 
 /// Saída do git: se deu certo, o que escreveu e os erros.
 pub(crate) type Output = Result<(bool, Vec<u8>, String), String>;
@@ -97,6 +158,11 @@ pub(crate) type Output = Result<(bool, Vec<u8>, String), String>;
 /// com um momento antigo sem mexer no que a pessoa marcou.
 pub(crate) fn exec_bytes(root: &Path, index: Option<&Path>, args: &[&str], input: &[u8]) -> Output {
     let fail = |e| format!("não consegui rodar o git: {e}");
+    NOTES.with(|n| {
+        if let Some(all) = n.borrow_mut().as_mut() {
+            all.extend(readable(args));
+        }
+    });
     let mut git = Command::new("git");
     if let Some(index) = index {
         git.env("GIT_INDEX_FILE", index);
@@ -573,10 +639,22 @@ pub fn switch(root: &Path, b: &Branch) -> Result<(), String> {
 
 /// Cria uma branch a partir de onde estamos e vai para ela.
 pub fn create_branch(root: &Path, name: &str) -> Result<(), String> {
+    create_branch_at(root, name, "HEAD")
+}
+
+/// Igual, mas a partir de outro commit.
+pub fn create_branch_at(root: &Path, name: &str, from: &str) -> Result<(), String> {
     run(root, &["check-ref-format", "--branch", name])
         .map_err(|_| format!("\"{name}\" não serve como nome de branch."))?;
-    run(root, &["switch", "-c", name]).map(drop).map_err(|e| {
-        if e.contains("already exists") {
+    let mut args = vec!["switch", "-c", name];
+    // num repositório sem commits, HEAD ainda não existe
+    if from != "HEAD" {
+        args.extend(["--no-track", from]);
+    }
+    run(root, &args).map(drop).map_err(|e| {
+        if e.contains("would be overwritten") {
+            "Não criei: há mudanças que se perderiam. Faça o commit delas antes.".into()
+        } else if e.contains("already exists") {
             format!("Já existe uma branch \"{name}\".")
         } else {
             e
@@ -598,42 +676,54 @@ pub fn delete_branch(root: &Path, b: &Branch) -> Result<(), String> {
 }
 
 /// Os últimos commits da branch atual.
-pub fn history(root: &Path) -> Result<Vec<Commit>, String> {
-    let out = run(
-        root,
-        &[
-            "log",
-            MAX_COMMITS,
-            "--no-show-signature",
-            "--date=format:%d/%m/%y %H:%M",
-            "--format=%H%x00%h%x00%an%x00%ad%x00%D%x00%s",
-        ],
-    );
+pub fn history(root: &Path, which: History) -> Result<Vec<Commit>, String> {
+    let mut args = vec![
+        "log",
+        MAX_COMMITS,
+        "--no-show-signature",
+        "--topo-order",
+        "--date=format:%d/%m/%y %H:%M",
+        LOG,
+    ];
+    if which == History::All {
+        args.extend(["HEAD", "--branches", "--remotes"]);
+    }
+    let out = run(root, &args);
     let out = match out {
-        Err(e) if e.contains("does not have any commits") => return Ok(Vec::new()),
+        Err(e) if e.contains("does not have any commits") || e.contains("revision 'HEAD'") => {
+            return Ok(Vec::new());
+        }
         out => out?,
     };
     // sem ligação com o servidor isto falha, e aí ninguém é marcado
     let local = run(root, &["rev-list", MAX_COMMITS, "@{upstream}..HEAD"]).unwrap_or_default();
     let local: std::collections::HashSet<&str> = local.lines().collect();
-    Ok(out
-        .lines()
-        .filter_map(|line| {
-            let f: Vec<&str> = line.splitn(6, '\0').collect();
-            let [hash, short, author, date, refs, subject] = f[..] else {
-                return None;
-            };
-            Some(Commit {
-                local: local.contains(hash),
-                hash: hash.into(),
-                short: short.into(),
-                author: author.into(),
-                date: date.into(),
-                refs: refs.replace("HEAD -> ", ""),
-                subject: subject.into(),
-            })
+    let mut all = parse_log(&out);
+    for c in &mut all {
+        c.local = local.contains(c.hash.as_str());
+    }
+    Ok(all)
+}
+
+pub(crate) fn parse_log(out: &str) -> Vec<Commit> {
+    let one = |line: &str| {
+        let f: Vec<&str> = line.splitn(8, '\0').collect();
+        let [hash, short, author, date, refs, parents, when, subject] = f[..] else {
+            return None;
+        };
+        Some(Commit {
+            local: false,
+            hash: hash.into(),
+            short: short.into(),
+            author: author.into(),
+            date: date.into(),
+            refs: refs.replace("HEAD -> ", ""),
+            subject: subject.into(),
+            parents: parents.split_whitespace().map(String::from).collect(),
+            when: when.parse().unwrap_or(0),
         })
-        .collect())
+    };
+    out.lines().filter_map(one).collect()
 }
 
 pub(crate) fn same(text: impl Into<String>) -> Line {
@@ -732,6 +822,41 @@ pub fn blocks(diff: &[Line]) -> Vec<usize> {
         .collect()
 }
 
+/// O número de cada linha no arquivo: o de agora ou, nas apagadas, o de antes.
+pub fn numbers(diff: &[Line]) -> Vec<Option<u32>> {
+    let mut at: Option<(u32, u32)> = None;
+    let start = |text: &str, sign| {
+        let number = text.split(' ').find_map(|w| w.strip_prefix(sign))?;
+        number.split(',').next()?.parse::<u32>().ok()
+    };
+    let one = |l: &Line| {
+        let (old, new) = match l.kind {
+            Kind::Title => {
+                at = None;
+                return None;
+            }
+            Kind::Hunk => {
+                at = start(&l.text, '-').zip(start(&l.text, '+'));
+                return None;
+            }
+            _ => at.as_mut()?,
+        };
+        let number = match l.kind {
+            Kind::Removed => old,
+            Kind::Added => new,
+            // "\\ No newline at end of file"
+            _ if l.text.starts_with('\\') => return None,
+            _ => {
+                *old += 1;
+                new
+            }
+        };
+        *number += 1;
+        Some(*number - 1)
+    };
+    diff.iter().map(one).collect()
+}
+
 /// Linha do arquivo em que muda o trecho que começa em `at`.
 pub fn line_of(diff: &[Line], at: usize) -> Option<u32> {
     let text = &diff[at].text;
@@ -810,6 +935,8 @@ pub(crate) mod tests {
         let d = diff(root, &c);
         assert_eq!(d.iter().filter(|l| l.kind == Kind::Title).count(), 2);
         assert_eq!(first_line(&d), Some(4));
+        let n: Vec<_> = numbers(&d).into_iter().flatten().collect();
+        assert_eq!(n, [1, 2, 3, 4, 1, 2, 2, 3]);
 
         // renomear aparece como uma coisa só, e desmarcar desfaz os dois lados
         run(root, &["commit", "-qam", "segundo"]).unwrap();
@@ -865,7 +992,9 @@ pub(crate) mod tests {
     fn branches_e_historico() {
         let (dir, remote) = (repo(), tempfile::tempdir().unwrap());
         let root = dir.path();
-        assert!(history(root).unwrap().is_empty() && branches(root).unwrap().is_empty());
+        assert!(
+            history(root, History::Here).unwrap().is_empty() && branches(root).unwrap().is_empty()
+        );
         run(remote.path(), &["init", "-q", "--bare"]).unwrap();
         run(
             root,
@@ -890,7 +1019,7 @@ pub(crate) mod tests {
         run(root, &["commit", "-q", "--allow-empty", "-m", "terceiro"]).unwrap();
 
         // só o último ainda não foi enviado
-        let log = history(root).unwrap();
+        let log = history(root, History::Here).unwrap();
         let seen: Vec<_> = log.iter().map(|c| (c.subject.as_str(), c.local)).collect();
         assert_eq!(
             seen,
@@ -969,14 +1098,14 @@ pub(crate) mod tests {
         commit(a.path(), "2");
         push(a.path(), &status(a.path()).unwrap()).unwrap();
         pull(b.path()).unwrap();
-        assert_eq!(history(b.path()).unwrap()[0].subject, "2");
+        assert_eq!(history(b.path(), History::Here).unwrap()[0].subject, "2");
 
         // commits dos dois lados: avisa e não mistura nada
         commit(b.path(), "meu");
         commit(a.path(), "3");
         push(a.path(), &status(a.path()).unwrap()).unwrap();
         assert!(pull(b.path()).unwrap_err().contains("m junta"));
-        assert_eq!(history(b.path()).unwrap()[0].subject, "meu");
+        assert_eq!(history(b.path(), History::Here).unwrap()[0].subject, "meu");
         // e aí dá para juntar os do servidor
         merge(b.path(), "@{upstream}", "origin/main").unwrap();
         let s = status(b.path()).unwrap();
@@ -1080,7 +1209,10 @@ pub(crate) mod tests {
                 .contains("faz parte de main")
         );
         assert!(root.join("b.txt").exists() && root.join("c.txt").exists());
-        assert_eq!(history(root).unwrap()[0].subject, "Merge branch 'ideia'");
+        assert_eq!(
+            history(root, History::Here).unwrap()[0].subject,
+            "Merge branch 'ideia'"
+        );
         assert!(
             merge(root, &get("ideia").full, "ideia")
                 .unwrap()
@@ -1114,5 +1246,20 @@ pub(crate) mod tests {
         );
         assert_eq!(git(&["status", "--porcelain"]).trim(), "?? solto.txt");
         assert_eq!(status(root).unwrap().merging, None);
+    }
+
+    #[test]
+    fn anota_so_o_que_muda() {
+        let dir = repo();
+        let root = dir.path();
+        std::fs::write(root.join("a"), "1").unwrap();
+        let (_, notes) = noting(|| {
+            toggle(root, &find(&status(root).unwrap(), "a")).unwrap();
+            run(root, &["commit", "-m", "uma frase\n\ncorpo"]).unwrap();
+            history(root, History::All).unwrap();
+        });
+        assert_eq!(notes, ["git add -A -- a", "git commit -m \"uma frase\""]);
+        // depois, ninguém mais está anotando
+        assert!(noting(|| ()).1.is_empty());
     }
 }

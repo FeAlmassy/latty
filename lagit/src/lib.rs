@@ -1,7 +1,9 @@
 //! lagit: o Git do latty. `git` conversa com o programa, `view` é a tela.
 
+pub mod commits;
 pub mod conflict;
 pub mod git;
+pub mod graph;
 pub mod hunks;
 pub mod review;
 pub mod stash;
@@ -44,6 +46,22 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("n", view::NewBranch, Some("Git")),
         KeyBinding::new("m", view::Merge, Some("Git")),
         KeyBinding::new("d", view::Delete, Some("Git")),
+        KeyBinding::new("tab", view::NextTab, Some("Git")),
+        KeyBinding::new("shift-tab", view::PrevTab, Some("Git")),
+        KeyBinding::new("]", view::NextPage, Some("Git")),
+        KeyBinding::new("[", view::PrevPage, Some("Git")),
+        KeyBinding::new("/", view::Filter, Some("Git")),
+        KeyBinding::new("f", view::Fetch, Some("Git")),
+        KeyBinding::new("shift-c", view::CommitLong, Some("Git")),
+        KeyBinding::new("shift-a", view::Amend, Some("Git")),
+        KeyBinding::new("u", view::Undo, Some("Git")),
+        KeyBinding::new("w", view::Reword, Some("Git")),
+        KeyBinding::new("i", view::Revert, Some("Git")),
+        KeyBinding::new("k", view::Pick, Some("Git")),
+        KeyBinding::new("shift-t", view::NewTag, Some("Git")),
+        KeyBinding::new("shift-p", view::PushTag, Some("Git")),
+        KeyBinding::new("y", view::Copy, Some("Git")),
+        KeyBinding::new("l", view::Web, Some("Git")),
         KeyBinding::new("enter", view::Open, Some("Git")),
     ]);
 }
