@@ -68,11 +68,11 @@ pub fn find_python(folder: &Path) -> Option<(Python, String)> {
 /// Põe os programas em Python numa pasta do usuário e diz onde.
 fn scripts() -> std::io::Result<PathBuf> {
     let home = std::env::home_dir().ok_or(std::io::ErrorKind::NotFound)?;
-    let dir = home.join(".cache/tpp/notebook");
+    let dir = home.join(".cache/latty/notebook");
     std::fs::create_dir_all(&dir)?;
     for (name, text) in [
         ("kernel.py", include_str!("kernel.py")),
-        ("tpp_graficos.py", include_str!("tpp_graficos.py")),
+        ("latty_graficos.py", include_str!("latty_graficos.py")),
     ] {
         let path = dir.join(name);
         if std::fs::read_to_string(&path).ok().as_deref() != Some(text) {
@@ -104,7 +104,7 @@ impl Kernel {
             .arg("-u")
             .arg(scripts()?.join("kernel.py"))
             .current_dir(folder)
-            .env("MPLBACKEND", "module://tpp_graficos")
+            .env("MPLBACKEND", "module://latty_graficos")
             .env("PYTHONIOENCODING", "utf-8")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

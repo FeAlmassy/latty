@@ -5,8 +5,8 @@ use std::sync::Arc;
 use base64::Engine;
 use gpui::{AnyElement, Image, ImageFormat, SharedString, div, img, prelude::*, px};
 use gpui_component::text::TextView;
+use latty_base::theme;
 use serde_json::Value;
-use tpp_base::theme;
 
 use super::ipynb;
 

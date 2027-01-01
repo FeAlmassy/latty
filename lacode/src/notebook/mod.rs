@@ -23,8 +23,8 @@ use gpui_component::{
     input::{Editor, EditorState, InputEvent, Position, TabSize},
     text::TextView,
 };
+use latty_base::{Tip, config, theme};
 use serde_json::Value;
-use tpp_base::{Tip, config, theme};
 
 use crate::editor::{Changed, Say, mtime};
 use ipynb::{Book, Kind};
@@ -1043,7 +1043,7 @@ impl Render for Notebook {
     }
 }
 
-/// Para os testes do tpp.
+/// Para os testes do latty.
 impl Notebook {
     #[doc(hidden)]
     pub fn summary(&self, cx: &App) -> Vec<(String, String)> {

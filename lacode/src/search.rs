@@ -10,7 +10,7 @@ use std::{
 };
 
 use ignore::WalkState;
-use tpp_base::fuzzy::fold;
+use latty_base::fuzzy::fold;
 
 use crate::files;
 

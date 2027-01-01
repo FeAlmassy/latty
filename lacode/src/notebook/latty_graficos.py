@@ -1,4 +1,4 @@
-"""Faz os gráficos do matplotlib aparecerem no notebook do tpp."""
+"""Faz os gráficos do matplotlib aparecerem no notebook do latty."""
 
 import sys
 
@@ -10,4 +10,4 @@ FigureManager = FigureManagerBase
 
 
 def show(*args, **kwargs):
-    sys.modules["__tpp__"].show_figures()
+    sys.modules["__latty__"].show_figures()

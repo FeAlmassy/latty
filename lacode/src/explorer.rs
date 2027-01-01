@@ -11,7 +11,7 @@ use gpui::{
     ScrollStrategy, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
 };
 
-use tpp_base::{
+use latty_base::{
     OpenFile,
     ask::{Answer, Ask},
     theme,
@@ -37,7 +37,7 @@ gpui::actions!(
     ]
 );
 
-/// Mudanças que interessam ao resto do tpp.
+/// Mudanças que interessam ao resto do latty.
 pub enum ExplorerEvent {
     Root(PathBuf),
     Renamed(PathBuf, PathBuf),

@@ -1,4 +1,4 @@
-//! Lide: a parte de IDE do tpp. Editor, explorador e busca de arquivos.
+//! Lide: a parte de IDE do latty. Editor, explorador e busca de arquivos.
 
 mod assist;
 pub mod editor;
@@ -13,7 +13,7 @@ pub mod search;
 mod servers;
 
 use gpui::{App, KeyBinding};
-use tpp_base::Tip;
+use latty_base::Tip;
 
 /// Os principais atalhos do explorador.
 pub fn explorer_tips() -> Vec<Tip> {

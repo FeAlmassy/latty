@@ -1,14 +1,14 @@
 [package]
 name = "lide"
-version = "0.8.0"
+version = "0.8.1"
 edition = "2024"
-description = "Lide: a IDE do tpp (editor, explorador e busca de arquivos)"
+description = "Lide: a IDE do latty (editor, explorador e busca de arquivos)"
 publish = false
-# compila junto com o tpp, que precisa estar na pasta ao lado
-workspace = "../tpp"
+# compila junto com o latty, que precisa estar na pasta ao lado
+workspace = "../latty"
 
 [dependencies]
-tpp-base.workspace = true
+latty-base.workspace = true
 gpui.workspace = true
 ignore = "0.4"
 anyhow = "1"

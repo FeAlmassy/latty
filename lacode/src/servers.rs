@@ -97,7 +97,7 @@ impl Kind {
 }
 
 /// O pacote pode dizer que faz parte de um conjunto em outra pasta, como a Lide
-/// faz com o tpp: um programa só cuida de todos.
+/// faz com o latty: um programa só cuida de todos.
 fn cargo_root(folder: &Path) -> Option<PathBuf> {
     let manifest = |d: &Path| std::fs::read_to_string(d.join("Cargo.toml")).ok();
     let nearest = folder.ancestors().find(|d| d.join("Cargo.toml").exists())?;

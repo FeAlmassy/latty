@@ -12,9 +12,9 @@ use gpui_component::{
         EditorState, HoverProvider, RenameProvider, Rope, SignatureHelpProvider,
     },
 };
+use latty_base::fuzzy;
 use lsp_types::*;
 use serde_json::json;
-use tpp_base::fuzzy;
 
 use crate::{
     editor::{FileEditor, Jump},

@@ -36,7 +36,7 @@ impl Book {
             return Err(invalid("não é um notebook"));
         };
         if rest.get("nbformat").and_then(Value::as_u64) != Some(4) {
-            return Err(invalid("notebook de um formato que o tpp não conhece"));
+            return Err(invalid("notebook de um formato que o latty não conhece"));
         }
         // fica o lugar dela, para salvar na mesma ordem
         let cells = match rest.get_mut("cells").map(Value::take) {

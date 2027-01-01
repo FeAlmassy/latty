@@ -679,7 +679,7 @@ async fn start(
         "initialize",
         json!({
             "processId": std::process::id(),
-            "clientInfo": { "name": "tpp" },
+            "clientInfo": { "name": "latty" },
             "rootUri": uri,
             "workspaceFolders": [{ "uri": uri, "name": "projeto" }],
             "capabilities": capabilities(),
@@ -761,7 +761,7 @@ pub fn enable(cx: &mut App) {
 /// O programa que cuida deste arquivo, ligando se for preciso.
 pub fn client_for(path: &Path, language: &str, cx: &mut App) -> Option<Starting> {
     let kind = Kind::of(language)?;
-    if !cx.default_global::<Running>().enabled || !tpp_base::config::get().inteligencia {
+    if !cx.default_global::<Running>().enabled || !latty_base::config::get().inteligencia {
         return None;
     }
     let running = cx.global_mut::<Running>();

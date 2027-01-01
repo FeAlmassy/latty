@@ -22,7 +22,7 @@ pub fn command(file: &Path, language: &str) -> Option<Run> {
     let q = quote_path(file);
     // o programa compilado de um arquivo solto não suja a pasta dele
     let out = quote_path(&std::env::temp_dir().join(format!(
-        "tpp-rodar-{}",
+        "latty-rodar-{}",
         file.file_stem()?.to_string_lossy().replace(' ', "_")
     )));
     let nearest = |mark: &str| folder.ancestors().find(|d| d.join(mark).exists());

@@ -1,4 +1,4 @@
-"""Roda as células de um notebook para o tpp, guardando as variáveis.
+"""Roda as células de um notebook para o latty, guardando as variáveis.
 
 Só usa o que vem com o Python (3.8 ou mais novo). Recebe pedidos e devolve
 resultados, um JSON por linha; o que os programas escrevem chega pelos mesmos
@@ -23,7 +23,7 @@ import traceback
 import types
 
 MAX_TEXT = 2_000_000
-MARK = b"\0fim do tpp\1"
+MARK = b"\0fim do latty\1"
 
 wire = os.fdopen(os.dup(1), "wb", buffering=0)
 asks = os.fdopen(os.dup(0), "rb")
@@ -305,20 +305,20 @@ def magic(line):
         if re.match(r"(pip3?|python3?)\b", text):
             tool, _, rest = text.partition(" ")
             text = (python + "pip " if tool.startswith("pip") else f'"{sys.executable}" ') + rest
-        return f"{space}__tpp__.system({text!r})"
+        return f"{space}__latty__.system({text!r})"
     if not text.startswith("%"):
         return None
     name, _, rest = text.lstrip("%").partition(" ")
     rest = rest.strip()
     if name == "pip":
-        return f"{space}__tpp__.system({python + 'pip ' + rest!r})"
+        return f"{space}__latty__.system({python + 'pip ' + rest!r})"
     if name == "cd":
         return f"{space}__import__('os').chdir(__import__('os').path.expanduser({rest or '~'!r}))"
     if name == "time" and rest:
-        return f"{space}__tpp__.timed(lambda: ({rest}))"
+        return f"{space}__latty__.timed(lambda: ({rest}))"
     if name in ("matplotlib", "config", "load_ext", "autoreload", "reload_ext"):
         return f"{space}pass"
-    raise SyntaxError(f"o tpp ainda não conhece o comando %{name}")
+    raise SyntaxError(f"o latty ainda não conhece o comando %{name}")
 
 
 def parse(code, name):
@@ -330,11 +330,11 @@ def parse(code, name):
     elif first.startswith("%%"):
         kind = first[2:].split(" ")[0].strip()
         if kind in ("bash", "sh"):
-            code = f"__tpp__.system({rest!r})"
+            code = f"__latty__.system({rest!r})"
         elif kind == "writefile":
             code = f"open({first[11:].strip()!r}, 'w').write({rest!r}) and None"
         else:
-            raise SyntaxError(f"o tpp ainda não conhece o comando %%{kind}")
+            raise SyntaxError(f"o latty ainda não conhece o comando %%{kind}")
     try:
         return ast.parse(code, name), clock
     except SyntaxError:
@@ -388,7 +388,7 @@ def execute(code, name, count):
 
 
 def failure(error):
-    """O erro, sem as linhas que são do tpp."""
+    """O erro, sem as linhas que são do latty."""
     whole = traceback.TracebackException(type(error), error, error.__traceback__)
     seen = whole
     while seen is not None:
@@ -399,13 +399,13 @@ def failure(error):
 
 
 def no_input(prompt=""):
-    raise RuntimeError("o notebook do tpp ainda não aceita input(): ponha o valor direto no código")
+    raise RuntimeError("o notebook do latty ainda não aceita input(): ponha o valor direto no código")
 
 
 def listen(todo):
     for line in asks:
         todo.put(json.loads(line))
-    # o tpp fechou
+    # o latty fechou
     os._exit(0)
 
 
@@ -465,12 +465,12 @@ def main():
 
 space = {"__name__": "__main__", "__builtins__": builtins, "__doc__": None}
 if __name__ == "__main__":
-    me = types.ModuleType("__tpp__")
+    me = types.ModuleType("__latty__")
     me.system, me.timed = system, timed
     # o backend de gráficos e os comandos acham estas funções por aqui
     me.show_figures = show_figures
-    sys.modules["__tpp__"] = me
-    space["__tpp__"] = me
+    sys.modules["__latty__"] = me
+    space["__latty__"] = me
     user = types.ModuleType("__main__")
     user.__dict__.update(space)
     space = user.__dict__

@@ -15,8 +15,8 @@ use gpui_component::{
     RopeExt,
     input::{Editor, EditorState, InputEvent, Position, Rope, TabSize},
 };
+use latty_base::{config, theme};
 use lsp_types::DiagnosticSeverity as Severity;
-use tpp_base::{config, theme};
 
 use crate::{
     assist::{self, Assist},
