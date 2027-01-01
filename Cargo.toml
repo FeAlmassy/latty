@@ -16,7 +16,7 @@ tempfile = "3"
 
 [package]
 name = "latty"
-version = "0.45.1"
+version = "0.46.0"
 edition = "2024"
 description = "latty (lazy tty): terminal, IDE (lacode), Git (lagit) e notas (lanotes) em tiles, no teclado"
 publish = false

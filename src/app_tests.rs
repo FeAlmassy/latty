@@ -3213,6 +3213,17 @@ fn foto_repos() {
     ] {
         std::fs::create_dir_all(dir.path().join(d)).unwrap();
     }
+    for f in [
+        "docs/DIARIO.md",
+        "docs/ROTEIRO.md",
+        "docs/imagens/a.png",
+        "src/main.rs",
+        "src/menu.rs",
+        "Cargo.toml",
+        "README.md",
+    ] {
+        std::fs::write(dir.path().join("latty").join(f), "").unwrap();
+    }
     // pastas antes dela, para ver que a lista rola até o projeto
     for i in 0..20 {
         std::fs::create_dir(dir.path().join(format!("antes-{i:02}"))).unwrap();
@@ -3228,14 +3239,16 @@ fn foto_repos() {
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
     std::fs::create_dir_all(&out).unwrap();
     let window = cx
-        .open_window(size(px(700.0), px(300.0)), |window, cx| {
+        .open_window(size(px(460.0), px(520.0)), |window, cx| {
             let root = dir.path().join("latty");
             let w = cx.new(|cx| new_workspace(root, Start::Folder, window, cx));
             cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
     // abre a docs, para ver também uma subpasta aberta
-    for key in ["down", "enter"] {
+    for key in [
+        "down", "enter", "down", "enter", "down", "down", "down", "down", "enter",
+    ] {
         cx.update_window(window.into(), |_, window, cx| {
             window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)
         })

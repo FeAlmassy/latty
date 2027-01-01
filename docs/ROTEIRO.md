@@ -151,7 +151,7 @@
 - [ ] Usar no dia a dia e corrigir o que incomodar
 - [x] Tela de início com quadradinhos, só no latty, e terminal novo com o explorador ao lado
 - [x] Terminal na pasta escolhida no explorador
-- [x] Explorador: símbolo do git nas pastas que são repositórios, e o de branch nas subpastas
+- [x] Explorador: símbolo do git nos repositórios, e linhas como as do lagit ligando o que há dentro
 
 ## Depois
 - [ ] No Mac, um terminal aberto no mesmo instante em que o Git responde pode segurar a saída dele, e a resposta nunca chega. Visto só
