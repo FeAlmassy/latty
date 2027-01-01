@@ -82,6 +82,9 @@
 ## Feito na v0.23.0
 - [x] `lacode .` e `lacode arquivo` no terminal, abrindo na mesma janela
 
+## Feito na v0.25.0
+- [x] Explorador: pasta que é um repositório git tem o ícone roxo
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Buscar no que já passou no terminal
@@ -89,6 +92,7 @@
 - [ ] Usar no dia a dia e corrigir o que incomodar
 
 ## Depois
+- [ ] Explorador: um pontinho no repositório com mudança sem commit ou commit sem enviar, se fizer falta
 - [ ] Auxílios do terminal embutidos, para funcionar em computador sem os plugins
       (hoje vêm do `~/.zshrc`)
 - [ ] Testar no Linux, com atalho no menu de programas

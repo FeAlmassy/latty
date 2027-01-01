@@ -157,7 +157,7 @@ No Mac, as teclas `F1` a `F12` podem precisar do `fn` junto.
 
 **Explorador:** setas, `Enter` abre, `←` fecha a pasta, `a` cria (termine com `/` para
 pasta), `r` renomeia, `d` manda para a Lixeira, `-` sobe uma pasta, `Shift+C` entra na
-pasta, `.` mostra ocultos.
+pasta, `.` mostra ocultos. Pasta com ícone roxo é um repositório git; azul é uma pasta comum.
 
 **Git:** `1` mudanças, `2` branches, `3` histórico, `4` guardadas, `5` Claude (ou `← →`). Nas branches, `Enter` troca, `n` cria,
 `m` junta a escolhida na atual e `d` apaga. No histórico, laranja = ainda não enviado. Nas mudanças, `espaço` marca o arquivo para o commit, `a` marca tudo, `d` descarta (a versão atual vai para a Lixeira), `c` faz o commit, `p` envia,

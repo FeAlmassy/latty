@@ -38,7 +38,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `base/src/trash.rs` | manda para a Lixeira |
 | `base/src/ask.rs` | pergunta de uma linha dentro de um tile |
 | `~/lacode/src/editor.rs` | tile de arquivo: ler, salvar, vigiar o disco |
-| `~/lacode/src/explorer.rs` | árvore de arquivos: navegar, criar, renomear, Lixeira |
+| `~/lacode/src/explorer.rs` | árvore de arquivos: navegar, criar, renomear, Lixeira, e quais pastas são repositórios (têm `.git`) |
 | `~/lacode/src/files.rs` | lista os arquivos do projeto para a busca |
 | `~/lacode/src/search.rs` | busca de texto no projeto |
 | `~/lacode/src/servers.rs` | qual programa entende cada linguagem, a pasta do projeto, o PATH da pessoa |

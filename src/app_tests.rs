@@ -2497,6 +2497,60 @@ fn foto_temas() {
     cx.update(latty_base::theme::init);
 }
 
+/// As pastas versionadas no explorador, em cada tema:
+/// `cargo test -p latty foto_repos -- --ignored`
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; rode quando mexer no visual"]
+fn foto_repos() {
+    let dir = tempfile::tempdir().unwrap();
+    for d in ["fotos", "latty/.git", "latty/src", "rascunhos", "site/.git"] {
+        std::fs::create_dir_all(dir.path().join(d)).unwrap();
+    }
+    std::fs::write(dir.path().join("notas.txt"), "").unwrap();
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    let window = cx
+        .open_window(size(px(700.0), px(300.0)), |window, cx| {
+            let root = dir.path().to_path_buf();
+            let w = cx.new(|cx| Workspace::new(root, Start::Folder, window, cx));
+            cx.new(|cx| crate::frame(w, window, cx))
+        })
+        .unwrap();
+    // abre a latty, para ver também a pasta aberta e a subpasta
+    for key in ["down", "enter"] {
+        cx.update_window(window.into(), |_, window, cx| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    let before = (*latty_base::config::get()).clone();
+    for theme in latty_base::theme::THEMES {
+        let mut c = before.clone();
+        c.tema = theme.id.into();
+        latty_base::config::set(c);
+        cx.update(latty_base::theme::init);
+        cx.update_window(window.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(out.join(format!("repos-{}.png", theme.id)))
+            .unwrap();
+    }
+    latty_base::config::set(before);
+    cx.update(latty_base::theme::init);
+}
+
 /// Fotos do editor com o ty ligado.
 #[test]
 #[ignore]
