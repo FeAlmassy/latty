@@ -17,7 +17,22 @@
 # claude = "claude"
 # prompt_minimo = true
 # copiar_ao_selecionar = "tudo"
-# dicas = true
 # inteligencia = true
 # formatar_ao_salvar = true
 # menu_ao_abrir = true
+
+# Teclas que valem no editor com o Caps Lock segurado: uma letra, ou "espaco".
+# Ao mudar alguma, tire o "# " do [caps] também, e deixe esta parte no fim do arquivo.
+# [caps]
+# cima = "w"
+# baixo = "s"
+# esquerda = "a"
+# direita = "d"
+# palavra_anterior = "q"
+# proxima_palavra = "e"
+# linha_cima = "r"
+# linha_baixo = "f"
+# duplicar = "c"
+# apagar = "x"
+# proximo_igual = "v"
+# pular = "espaco"

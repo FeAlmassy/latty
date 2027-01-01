@@ -8,6 +8,74 @@ use std::{
 
 use serde::Deserialize;
 
+/// Teclas que valem com o Caps Lock segurado: uma letra, ou "espaco".
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Caps {
+    pub cima: String,
+    pub baixo: String,
+    pub esquerda: String,
+    pub direita: String,
+    pub palavra_anterior: String,
+    pub proxima_palavra: String,
+    pub linha_cima: String,
+    pub linha_baixo: String,
+    pub duplicar: String,
+    pub apagar: String,
+    pub proximo_igual: String,
+    pub pular: String,
+}
+
+impl Default for Caps {
+    fn default() -> Self {
+        Self {
+            cima: "w".into(),
+            baixo: "s".into(),
+            esquerda: "a".into(),
+            direita: "d".into(),
+            palavra_anterior: "q".into(),
+            proxima_palavra: "e".into(),
+            linha_cima: "r".into(),
+            linha_baixo: "f".into(),
+            duplicar: "c".into(),
+            apagar: "x".into(),
+            proximo_igual: "v".into(),
+            pular: "espaco".into(),
+        }
+    }
+}
+
+impl Caps {
+    fn check(&self) -> Result<(), String> {
+        let all = [
+            &self.cima,
+            &self.baixo,
+            &self.esquerda,
+            &self.direita,
+            &self.palavra_anterior,
+            &self.proxima_palavra,
+            &self.linha_cima,
+            &self.linha_baixo,
+            &self.duplicar,
+            &self.apagar,
+            &self.proximo_igual,
+            &self.pular,
+        ];
+        for (i, key) in all.iter().enumerate() {
+            let one = key.chars().count() == 1 && key.to_lowercase() == **key && *key != " ";
+            if !one && *key != "espaco" {
+                return Err(format!(
+                    "em [caps], use uma letra minúscula ou espaco, não \"{key}\""
+                ));
+            }
+            if all[..i].contains(key) {
+                return Err(format!("em [caps], a tecla \"{key}\" aparece duas vezes"));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -35,13 +103,12 @@ pub struct Config {
     pub prompt_minimo: bool,
     /// Copiar o que foi selecionado com o mouse: "tudo", "terminal" ou "nao".
     pub copiar_ao_selecionar: String,
-    /// Barra com os principais atalhos do tile em uso.
-    pub dicas: bool,
     /// Sugestões, erros e navegação no código, com o programa de cada linguagem.
     pub inteligencia: bool,
     pub formatar_ao_salvar: bool,
     /// Mostra o menu iniciar quando o tpp abre sem arquivo nem pasta.
     pub menu_ao_abrir: bool,
+    pub caps: Caps,
 }
 
 impl Default for Config {
@@ -68,10 +135,10 @@ impl Default for Config {
             claude: "claude".into(),
             prompt_minimo: true,
             copiar_ao_selecionar: "tudo".into(),
-            dicas: true,
             inteligencia: true,
             formatar_ao_salvar: true,
             menu_ao_abrir: true,
+            caps: Caps::default(),
         }
     }
 }
@@ -103,6 +170,7 @@ fn parse(text: &str) -> Result<Config, String> {
     if fractions.iter().any(|f| !(0.01..=1.0).contains(f)) {
         return Err("passo e larguras devem ficar entre 0.01 e 1".into());
     }
+    c.caps.check()?;
     Ok(c)
 }
 
@@ -159,7 +227,6 @@ fn store(text: &str, new: &Config) -> Result<String, String> {
         "formatar_ao_salvar",
         new.formatar_ao_salvar.into(),
     );
-    put(old.dicas != new.dicas, "dicas", new.dicas.into());
     Ok(doc.to_string())
 }
 
@@ -250,6 +317,11 @@ mod tests {
         assert!(parse("tecla = \"x\"").is_err());
         assert!(parse("opacidade = 3.0").is_err());
         assert!(parse("palavra_errada = 1").is_err());
+        assert_eq!(parse("[caps]\ncima = \"i\"").unwrap().caps.cima, "i");
+        // repetida, comprida ou maiúscula
+        assert!(parse("[caps]\ncima = \"s\"").is_err());
+        assert!(parse("[caps]\ncima = \"up\"").is_err());
+        assert!(parse("[caps]\ncima = \"I\"").is_err());
     }
 
     #[test]
@@ -259,7 +331,7 @@ mod tests {
             .lines()
             .map(|l| {
                 l.strip_prefix("# ")
-                    .filter(|l| l.contains(" = "))
+                    .filter(|l| l.contains(" = ") || l.starts_with('['))
                     .unwrap_or("")
             })
             .collect::<Vec<_>>()

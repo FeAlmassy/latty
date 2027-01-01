@@ -12,7 +12,7 @@ pub enum MenuEvent {
     /// Fecha o menu e faz isto.
     Run(Box<dyn Action>),
     /// Uma preferência mudou: aplicar e guardar.
-    Changed(Config),
+    Changed(Box<Config>),
     PickFont,
     Close,
 }
@@ -33,7 +33,6 @@ enum Row {
     FontSize,
     Prompt,
     CopySelection,
-    Tips,
     Smart,
     Format,
     Startup,
@@ -42,7 +41,7 @@ enum Row {
 use Row::*;
 
 const ACTIONS: [Row; 7] = [Terminal, Files, Text, Explorer, Git, Claude, Commands];
-const LOOK: [Row; 11] = [
+const LOOK: [Row; 10] = [
     Opacity,
     Blur,
     Corners,
@@ -50,7 +49,6 @@ const LOOK: [Row; 11] = [
     FontSize,
     Prompt,
     CopySelection,
-    Tips,
     Smart,
     Format,
     Startup,
@@ -75,7 +73,6 @@ impl Row {
             FontSize => "Tamanho da fonte",
             Prompt => "Prompt minimalista",
             CopySelection => "Copiar ao selecionar com o mouse",
-            Tips => "Barra de atalhos",
             Smart => "Sugestões e erros no código",
             Format => "Formatar ao salvar",
             Startup => "Abrir este menu ao iniciar",
@@ -111,7 +108,6 @@ impl Row {
                 "terminal" => "só terminal".into(),
                 other => other.into(),
             },
-            Tips => on(c.dicas),
             Smart => on(c.inteligencia),
             Format => on(c.formatar_ao_salvar),
             Startup => on(c.menu_ao_abrir),
@@ -140,7 +136,6 @@ impl Row {
                 let next = now.unwrap_or(0) + if more { 1 } else { 2 };
                 c.copiar_ao_selecionar = all[next % 3].into();
             }
-            Tips => c.dicas = !c.dicas,
             Smart => c.inteligencia = !c.inteligencia,
             Format => c.formatar_ao_salvar = !c.formatar_ao_salvar,
             Startup => c.menu_ao_abrir = !c.menu_ao_abrir,
@@ -175,7 +170,7 @@ impl Menu {
             cx.emit(MenuEvent::PickFont);
         } else if matches!(
             row,
-            Blur | Prompt | CopySelection | Tips | Smart | Format | Startup
+            Blur | Prompt | CopySelection | Smart | Format | Startup
         ) {
             self.change(row, true, cx);
         }
@@ -188,7 +183,7 @@ impl Menu {
         let mut c = (*config::get()).clone();
         row.change(&mut c, more);
         if c != *config::get() {
-            cx.emit(MenuEvent::Changed(c));
+            cx.emit(MenuEvent::Changed(Box::new(c)));
         }
         cx.notify();
     }

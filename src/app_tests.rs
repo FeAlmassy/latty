@@ -512,7 +512,7 @@ fn busca_de_texto_no_projeto(cx: &mut TestAppContext) {
     // Enter antes do resultado não faz nada; depois abre na linha certa
     cx.simulate_input("acao aq");
     cx.simulate_keystrokes("enter");
-    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "BUSCA");
+    assert_eq!(w.read_with(cx, |w, cx| w.mode_name(cx)), "BUSCA");
     pause(cx);
     cx.simulate_keystrokes("enter");
     assert!(summary(&w, cx).ends_with("[c.md]"));
@@ -525,7 +525,7 @@ fn busca_de_texto_no_projeto(cx: &mut TestAppContext) {
     cx.simulate_input("inexistente");
     pause(cx);
     cx.simulate_keystrokes("enter escape");
-    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "IDE");
+    assert_eq!(w.read_with(cx, |w, cx| w.mode_name(cx)), "IDE");
 }
 
 /// Espera de verdade, fazendo o relógio dos testes andar junto.
@@ -771,7 +771,7 @@ fn ide_em_rust(cx: &mut TestAppContext) {
     go(cx, 0, 5);
     cx.simulate_keystrokes("shift-f12");
     until(cx, "usos", |cx| {
-        w.read_with(cx, |w, _| w.mode_name()) == "LISTA"
+        w.read_with(cx, |w, cx| w.mode_name(cx)) == "LISTA"
     });
     cx.simulate_keystrokes("escape");
 
@@ -818,7 +818,8 @@ fn ide_em_python(cx: &mut TestAppContext) {
         "{}",
         editor_text(&w, cx)
     );
-    cx.simulate_keystrokes("escape end enter");
+    caps(cx, "");
+    cx.simulate_keystrokes("end enter");
     cx.simulate_input("x   =  1");
     cx.simulate_keystrokes("cmd-s");
     until(cx, "formatar e salvar", |_| {
@@ -844,7 +845,7 @@ fn ide_em_python_renomeia_o_que_mudou_por_fora(cx: &mut TestAppContext) {
     // primeiro ele aprende onde cada coisa está
     cx.simulate_keystrokes("shift-f12");
     until(cx, "usos", |cx| {
-        w.read_with(cx, |w, _| w.mode_name()) == "LISTA"
+        w.read_with(cx, |w, cx| w.mode_name(cx)) == "LISTA"
     });
     cx.simulate_keystrokes("escape");
     std::fs::write(
@@ -885,6 +886,89 @@ fn roda_o_codigo(cx: &mut TestAppContext) {
     assert!(!summary(&w, cx).contains("rodar"));
 }
 
+/// Aperta as teclas com o Caps (que chega como Esc) segurado.
+fn caps(cx: &mut VisualTestContext, keys: &str) {
+    cx.simulate_keystrokes("escape escape");
+    if !keys.is_empty() {
+        cx.simulate_keystrokes(keys);
+    }
+    let keystroke = Keystroke::parse("escape").unwrap();
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+}
+
+#[gpui::test]
+fn caps_segurado(cx: &mut TestAppContext) {
+    let dir = project();
+    let root = dir.path();
+    std::fs::write(root.join("c.txt"), "um dois\ntres\num fim\n").unwrap();
+    let (w, cx) = open(root, Start::File(root.join("c.txt")), cx);
+    let text = |cx: &mut VisualTestContext| editor_text(&w, cx);
+
+    // andar e escrever logo depois de soltar
+    caps(cx, "s d d");
+    assert_eq!(place(&w, cx), "c.txt:2:3");
+    caps(cx, "w a a e d");
+    assert_eq!(place(&w, cx), "c.txt:1:4");
+    cx.simulate_input("x");
+    assert_eq!(text(cx), "um xdois\ntres\num fim\n");
+    // selecionar com Shift e trocar
+    caps(cx, "a shift-e");
+    cx.simulate_input("y");
+    assert_eq!(text(cx), "um y\ntres\num fim\n");
+
+    // linhas: descer, duplicar, apagar
+    caps(cx, "f");
+    assert_eq!(text(cx), "tres\num y\num fim\n");
+    caps(cx, "r c");
+    assert_eq!(text(cx), "um y\num y\ntres\num fim\n");
+    caps(cx, "x");
+    assert_eq!(text(cx), "um y\ntres\num fim\n");
+    // letra sem função não escreve
+    caps(cx, "h");
+    assert_eq!(text(cx), "um y\ntres\num fim\n");
+
+    // mudar os iguais de uma vez; o toque desfaz os cursores extras
+    cx.simulate_keystrokes("cmd-a left");
+    caps(cx, "v v");
+    cx.simulate_input("ola");
+    assert_eq!(text(cx), "ola y\ntres\nola fim\n");
+    caps(cx, "");
+    cx.simulate_input("!");
+    assert_eq!(text(cx).matches('!').count(), 1);
+
+    // pular: as letras, depois a marca do lugar
+    let mode = |cx: &mut VisualTestContext| w.read_with(cx, |w, cx| w.mode_name(cx));
+    caps(cx, "space");
+    assert_eq!(mode(cx), "PULAR");
+    cx.simulate_input("fi");
+    cx.simulate_input("a");
+    assert_eq!(mode(cx), "IDE");
+    assert!(
+        place(&w, cx).starts_with("c.txt:3:"),
+        "{} {}",
+        place(&w, cx),
+        text(cx)
+    );
+    cx.simulate_input("-");
+    assert!(text(cx).ends_with(" -fim\n"), "{}", text(cx));
+    // desistir não escreve nem mexe
+    let before = text(cx);
+    caps(cx, "space");
+    cx.simulate_input("tr");
+    caps(cx, "");
+    assert_eq!((mode(cx), text(cx)), ("IDE", before));
+
+    // com Cmd no meio, o Caps não fica preso
+    cx.simulate_keystrokes("escape cmd-k");
+    assert_eq!(w.read_with(cx, |w, cx| w.help_page(cx)), Some("Código"));
+    cx.simulate_keystrokes("right");
+    assert_eq!(w.read_with(cx, |w, cx| w.help_page(cx)), Some("Caps Lock"));
+    cx.simulate_keystrokes("left left escape");
+    assert_eq!(mode(cx), "IDE");
+    cx.simulate_input("w");
+    assert!(text(cx).ends_with(" -wfim\n"), "{}", text(cx));
+}
+
 #[gpui::test]
 fn menu_iniciar(cx: &mut TestAppContext) {
     let dir = project();
@@ -905,7 +989,7 @@ fn menu_iniciar(cx: &mut TestAppContext) {
     // a barra de baixo diz onde o teclado está
     let mut mode = |keys: &str| {
         cx.simulate_keystrokes(keys);
-        w.read_with(cx, |w, _| w.mode_name())
+        w.read_with(cx, |w, cx| w.mode_name(cx))
     };
     assert_eq!(mode("cmd-right"), "IDE");
     assert_eq!(mode("cmd-g"), "GIT");
@@ -1092,5 +1176,11 @@ fn foto_codigo() {
     shot("23-renomear", "escape f2");
     shot("24-sugestoes", "escape cmd-a right c o n t a .");
     shot("25-assinatura", "d e p enter");
+    shot("27-andar", "escape");
+    shot("28-pular", "space");
+    shot("29-letras", "s a");
+    shot("30-atalhos", "cmd-k");
+    shot("31-caps", "right");
+    shot("32-geral", "right");
     shot("26-rodar", "escape cmd-z cmd-z cmd-z cmd-z f5");
 }

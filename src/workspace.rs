@@ -14,7 +14,8 @@ use std::{
 
 use gpui::{
     Action, AnyElement, App, Context, Div, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
-    MouseButton, NoAction, PromptLevel, SharedString, Window, div, prelude::*, px,
+    KeyUpEvent, Keystroke, MouseButton, NoAction, PromptLevel, SharedString, Window, div,
+    prelude::*, px,
 };
 
 use gpui_component::input;
@@ -33,7 +34,9 @@ use tpp_base::{
 };
 
 use crate::{
+    caps,
     menu::{self, Menu, MenuEvent},
+    shortcuts::{self, Keys, Page},
     strip::{Dir, Rect, Strip, TileId},
     terminal::{self, Terminal, TerminalEvent},
     tips,
@@ -83,8 +86,6 @@ const BAR: f32 = 40.0;
 const PAD: f32 = 8.0;
 const TITLE: f32 = 28.0;
 const FOOT: f32 = 36.0;
-/// Barra de atalhos: duas linhas, sempre, para os tiles não pularem.
-const TIPS: f32 = 46.0;
 
 /// Junta a tecla principal das preferências. O GPUI só aceita texto que dure o
 /// programa todo; são poucos, e montados uma vez só.
@@ -146,6 +147,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-pageup", terminal::PageUp, Some("Terminal")),
         KeyBinding::new("shift-pagedown", terminal::PageDown, Some("Terminal")),
         KeyBinding::new("escape", ToggleHelp, Some("Help")),
+        KeyBinding::new("right", shortcuts::Next, Some("Help")),
+        KeyBinding::new("left", shortcuts::Previous, Some("Help")),
+        KeyBinding::new("tab", shortcuts::Next, Some("Help")),
+        KeyBinding::new("shift-tab", shortcuts::Previous, Some("Help")),
     ]);
     // O gpui-component registra estes para a janela toda (trocar de campo,
     // copiar...). No terminal eles são do shell: o Tab é o autocompletar.
@@ -219,7 +224,7 @@ impl Slide {
 /// O que está aberto por cima dos tiles.
 enum Overlay {
     None,
-    Help(FocusHandle),
+    Help(Entity<Keys>),
     Menu(Entity<Menu>),
     Picker(Entity<Picker>),
     /// Busca de arquivos; o segundo campo para a leitura ao fechar.
@@ -236,7 +241,7 @@ impl Drop for Stop {
     }
 }
 
-/// Tudo que dá para fazer, com o atalho. É a paleta de comandos e a ajuda.
+/// Tudo que dá para fazer, com o atalho. É a paleta de comandos e o menu de atalhos.
 fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
     vec![
         ("Menu iniciar e aparência", ",", Box::new(ToggleMenu)),
@@ -295,7 +300,7 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Larguras padrão", "0", Box::new(ResetSizes)),
         ("Tela cheia", "F", Box::new(ToggleZoom)),
         ("Fechar tile", "W", Box::new(CloseTile)),
-        ("Atalhos", "K", Box::new(ToggleHelp)),
+        ("Menu de atalhos", "K", Box::new(ToggleHelp)),
         ("Sair do tpp", "Q", Box::new(Quit)),
     ]
 }
@@ -331,6 +336,10 @@ pub struct Workspace {
     runner: Option<(TileId, TileId)>,
     /// Lugares de onde se pulou para uma definição.
     trail: Vec<Jump>,
+    /// O Caps Lock (ou Esc) está segurado no editor; `true` se já serviu para algo.
+    caps: Option<bool>,
+    /// O Esc que estamos apertando no lugar da pessoa não conta.
+    replaying: bool,
     overlay: Overlay,
     notice: Option<SharedString>,
     notice_n: usize,
@@ -355,12 +364,28 @@ impl Workspace {
             git: None,
             runner: None,
             trail: Vec::new(),
+            caps: None,
+            replaying: false,
             overlay: Overlay::None,
             notice: None,
             notice_n: 0,
             git_info: None,
             git_reading: false,
         };
+        let weak = cx.weak_entity();
+        cx.intercept_keystrokes(move |e, window, cx| {
+            let ours = weak.update(cx, |this, cx| this.intercept(&e.keystroke, window, cx));
+            if ours.unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        })
+        .detach();
+        // quem solta a tecla em outro programa não avisa aqui
+        cx.observe_window_activation(window, |this, _, cx| {
+            this.caps = None;
+            cx.notify();
+        })
+        .detach();
         // acompanha o `cd` do terminal e o que o Claude muda nos arquivos
         cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -943,13 +968,120 @@ impl Workspace {
         false
     }
 
+    /// Vê cada tecla antes de todos. Devolve se ela para por aqui.
+    fn intercept(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // vazia: um acento que ainda espera a letra
+        if self.replaying || key.key.is_empty() {
+            return false;
+        }
+        let editor = self.editor().map(|(_, e)| e.clone());
+        let Some(editor) = editor.filter(|e| e.focus_handle(cx).is_focused(window)) else {
+            self.caps = None;
+            return false;
+        };
+        let m = key.modifiers;
+        if m.platform || m.control || m.alt {
+            self.caps = None;
+            editor.update(cx, |e, cx| e.stop_hop(cx));
+            return false;
+        }
+        if key.key == "escape" && !m.shift {
+            // segurado, o sistema repete a tecla: só a primeira conta
+            let hopping = editor.update(cx, |e, cx| e.stop_hop(cx));
+            self.caps.get_or_insert(hopping);
+            cx.notify();
+            return true;
+        }
+        if editor.read(cx).hopping().is_some() {
+            let text = match key.key.as_str() {
+                "space" => Some(" "),
+                k if k.chars().count() == 1 => Some(key.key_char.as_deref().unwrap_or(k)),
+                _ => None,
+            };
+            cx.notify();
+            return editor.update(cx, |e, cx| e.hop_key(&key.key, text, cx));
+        }
+        let Some(used) = &mut self.caps else {
+            return false;
+        };
+        *used = true;
+        match caps::find(&key.key, m.shift) {
+            Some(caps::Do::Act(action)) => window.dispatch_action(action, cx),
+            Some(caps::Do::Hop) => editor.update(cx, |e, cx| e.start_hop(cx)),
+            // letra sem função não escreve nada; setas, Enter etc. seguem normais
+            None => return key.key.chars().count() == 1 || key.key == "space",
+        }
+        true
+    }
+
+    /// Soltou uma tecla. Um toque no Caps, sem mais nada, é um Esc.
+    fn key_up(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        if key.key != "escape" {
+            return;
+        }
+        let used = self.caps.take();
+        cx.notify();
+        let editor = self.editor().map(|(_, e)| e.focus_handle(cx));
+        if used != Some(false) || !editor.is_some_and(|f| f.is_focused(window)) {
+            return;
+        }
+        let (weak, key) = (cx.weak_entity(), key.clone());
+        window.defer(cx, move |window, cx| {
+            weak.update(cx, |this, _| this.replaying = true).ok();
+            window.dispatch_keystroke(key, cx);
+            weak.update(cx, |this, _| this.replaying = false).ok();
+        });
+    }
+
+    /// O menu de atalhos, na aba do tile em uso.
     fn toggle_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.overlay, Overlay::Help(_)) {
             return self.sync(window, cx);
         }
-        let focus = cx.focus_handle();
-        focus.focus(window, cx);
-        self.overlay = Overlay::Help(focus);
+        let id = self.strip.focused();
+        let at = match id.and_then(|id| self.tiles.get(&id)) {
+            Some(Tile::Editor(_)) => 0,
+            Some(Tile::Explorer(_)) => 3,
+            Some(Tile::Git(_)) => 4,
+            Some(Tile::Terminal(_)) if self.claude == id => 6,
+            Some(Tile::Terminal(_)) => 5,
+            None => 2,
+        };
+        let page = |name, tips: Vec<Tip>| Page {
+            name,
+            keys: tips
+                .into_iter()
+                .map(|t| (t.key.into(), t.what.into()))
+                .collect(),
+        };
+        let code = tips::editor();
+        let in_code = |action: &dyn Action| {
+            code.iter()
+                .any(|t| matches!(&t.act, Act::Run(a) if a.name() == action.name()))
+        };
+        let general = commands()
+            .into_iter()
+            .filter(|(_, _, action)| !in_code(action.as_ref()))
+            .map(|(what, key, _)| (full_key(key), what.to_string()))
+            .collect();
+        let pages = vec![
+            page("Código", tips::editor()),
+            Page {
+                name: "Caps Lock",
+                keys: caps::list(),
+            },
+            Page {
+                name: "Geral",
+                keys: general,
+            },
+            page("Explorador", lide::explorer_tips()),
+            page("Git", lagit::view::all_tips()),
+            page("Terminal", tips::terminal()),
+            page("Claude", tips::claude()),
+        ];
+        let keys = cx.new(|cx| Keys::new(pages, at, cx));
+        keys.focus_handle(cx).focus(window, cx);
+        self.overlay = Overlay::Help(keys);
         cx.notify();
     }
 
@@ -970,7 +1102,7 @@ impl Workspace {
                 MenuEvent::Close => this.sync(window, cx),
                 MenuEvent::PickFont => this.pick_font(window, cx),
                 MenuEvent::Changed(c) => {
-                    this.apply(c.clone(), window, cx);
+                    this.apply((**c).clone(), window, cx);
                     this.save_config(cx);
                 }
                 MenuEvent::Run(action) => {
@@ -1101,7 +1233,7 @@ impl Workspace {
         }
     }
 
-    /// Menu do tile em uso: as mesmas dicas da barra, para escolher.
+    /// Menu do tile em uso: para escolher e já usar.
     fn tile_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.overlay, Overlay::Picker(_)) {
             return self.sync(window, cx);
@@ -1111,7 +1243,7 @@ impl Workspace {
             .iter()
             .map(|t| Item::new(t.key, t.what))
             .collect();
-        let (mode, _) = self.mode();
+        let (mode, _) = self.mode(cx);
         let title = format!("Atalhos: {}", mode.to_lowercase());
         let picker = Picker::open(title, items, "Nenhum atalho assim.", window, cx);
         cx.subscribe_in(
@@ -1131,74 +1263,6 @@ impl Workspace {
         .detach();
         self.overlay = Overlay::Picker(picker);
         cx.notify();
-    }
-
-    /// O erro da linha do cursor, no lugar dos atalhos: dá para ler sem o mouse.
-    fn render_problem(&self, cx: &App) -> Option<AnyElement> {
-        let (_, editor) = self.editor()?;
-        let editor = editor.read(cx);
-        let p = editor.problem_here(cx)?;
-        let color = if p.error { theme::RED } else { theme::YELLOW };
-        let mut lines = p.message.lines().filter(|l| !l.trim().is_empty());
-        Some(
-            div()
-                .h(px(TIPS))
-                .flex_none()
-                .overflow_hidden()
-                .px_4()
-                .pt(px(5.0))
-                .text_size(px(13.0))
-                .text_color(theme::c(color))
-                .children(lines.next().map(|l| div().truncate().child(l.to_string())))
-                .children(lines.next().map(|l| {
-                    div()
-                        .truncate()
-                        .text_color(theme::c(theme::SUBTEXT))
-                        .child(l.trim().to_string())
-                }))
-                .into_any_element(),
-        )
-    }
-
-    fn render_tips(&self, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(problem) = self.render_problem(cx) {
-            return problem;
-        }
-        let tips = self.tips(cx).into_iter().enumerate().map(|(i, tip)| {
-            let click = !matches!(tip.act, Act::Show);
-            div()
-                .id(("dica", i))
-                .h(px(20.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .child(div().text_color(theme::c(theme::BLUE)).child(tip.key))
-                .child(tip.what)
-                .when(click, |d| {
-                    d.cursor_pointer()
-                        .hover(|d| d.text_color(theme::c(theme::TEXT)))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if let Some(tip) = this.tips(cx).into_iter().nth(i) {
-                                this.use_tip(tip, window, cx);
-                            }
-                        }))
-                })
-        });
-        div()
-            .h(px(TIPS))
-            .flex_none()
-            .overflow_hidden()
-            .px_4()
-            .pt(px(5.0))
-            .flex()
-            .flex_wrap()
-            .content_start()
-            .gap_x(px(18.0))
-            .text_size(px(12.0))
-            .text_color(theme::c(theme::OVERLAY0))
-            .children(tips)
-            .into_any_element()
     }
 
     /// Onde buscar: o repositório da pasta em uso (que muda com o `cd` do
@@ -1519,7 +1583,7 @@ impl Workspace {
     }
 
     /// Em que parte do tpp o teclado está, e a cor dela.
-    fn mode(&self) -> (&'static str, u32) {
+    fn mode(&self, cx: &App) -> (&'static str, u32) {
         match &self.overlay {
             Overlay::Menu(_) => return ("MENU", theme::PEACH),
             Overlay::Help(_) => return ("ATALHOS", theme::MAUVE),
@@ -1528,6 +1592,14 @@ impl Workspace {
             Overlay::None => {}
         }
         let id = self.strip.focused();
+        if let Some(Tile::Editor(e)) = id.and_then(|id| self.tiles.get(&id)) {
+            if e.read(cx).hopping().is_some() {
+                return ("PULAR", theme::PEACH);
+            }
+            if self.caps.is_some() {
+                return ("ANDAR", theme::MAUVE);
+            }
+        }
         match id.and_then(|id| self.tiles.get(&id)) {
             Some(Tile::Explorer(_)) => ("EXPLORADOR", theme::YELLOW),
             Some(Tile::Editor(_)) => ("IDE", theme::BLUE),
@@ -1585,15 +1657,27 @@ impl Workspace {
             Ok(rest) => format!("~/{}", rest.display()),
             _ => p.display().to_string(),
         };
-        let (mode, color) = self.mode();
+        let (mode, color) = self.mode(cx);
         let health = self.editor().and_then(|(_, e)| e.read(cx).health());
+        let mut note = theme::SUBTEXT;
         let (left, right) = match self.strip.focused().and_then(|id| self.tiles.get(&id)) {
             Some(Tile::Editor(e)) => {
                 let e = e.read(cx);
                 let path = e.path();
-                let left = path
-                    .strip_prefix(&self.root)
-                    .map_or_else(|_| short(path), |p| p.display().to_string());
+                let left = if let Some(typed) = e.hopping() {
+                    note = theme::PEACH;
+                    match typed {
+                        "" => "digite as primeiras letras de onde quer ir".into(),
+                        t => format!("{t}\u{2026}  aperte a letra laranja"),
+                    }
+                } else if let Some(p) = e.problem_here(cx) {
+                    // o erro da linha do cursor: dá para ler sem o mouse
+                    note = if p.error { theme::RED } else { theme::YELLOW };
+                    p.message.split_whitespace().collect::<Vec<_>>().join(" ")
+                } else {
+                    path.strip_prefix(&self.root)
+                        .map_or_else(|_| short(path), |p| p.display().to_string())
+                };
                 (left, e.place(cx))
             }
             _ => (short(&self.folder(cx)), String::new()),
@@ -1625,7 +1709,13 @@ impl Workspace {
                     .font_weight(FontWeight::BOLD),
             )
             .child(self.render_git_info(pill(theme::SURFACE0, theme::TEXT)))
-            .child(div().flex_1().truncate().child(left))
+            .child(
+                div()
+                    .flex_1()
+                    .truncate()
+                    .text_color(theme::c(note))
+                    .child(left),
+            )
             .children(health.map(|(text, bad)| {
                 div()
                     .flex_none()
@@ -1707,7 +1797,7 @@ impl Workspace {
     fn render_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (content, top) = match &self.overlay {
             Overlay::None => return None,
-            Overlay::Help(focus) => (self.render_help(focus), false),
+            Overlay::Help(keys) => (keys.clone().into_any_element(), false),
             Overlay::Menu(menu) => (menu.clone().into_any_element(), false),
             // no alto, para a lista não pular de lugar quando encolhe
             Overlay::Picker(p) | Overlay::Files(p, _) | Overlay::Text(p, _) => {
@@ -1747,64 +1837,13 @@ impl Workspace {
             _ => self.sync(window, cx),
         }
     }
-
-    fn render_help(&self, focus: &FocusHandle) -> AnyElement {
-        let commands = commands();
-        let half = commands.len().div_ceil(2);
-        let columns = commands.chunks(half).map(|part| {
-            div().flex_1().children(part.iter().map(|(what, key, _)| {
-                div()
-                    .flex()
-                    .h(px(26.0))
-                    .child(
-                        div()
-                            .w(px(150.0))
-                            .flex_none()
-                            .text_color(theme::c(theme::BLUE))
-                            .child(full_key(key)),
-                    )
-                    .child(*what)
-            }))
-        });
-        div()
-            .key_context("Help")
-            .track_focus(focus)
-            .occlude()
-            .w(px(880.0))
-            .max_w_full()
-            .p_5()
-            .rounded(theme::radius())
-            .border_1()
-            .border_color(theme::c(theme::MAUVE))
-            .bg(theme::c(theme::MANTLE))
-            .child(
-                div()
-                    .pb_3()
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(theme::c(theme::MAUVE))
-                    .child("Atalhos"),
-            )
-            .child(div().flex().gap_4().children(columns))
-            .child(
-                div()
-                    .pt_3()
-                    .text_size(px(12.0))
-                    .text_color(theme::c(theme::SUBTEXT))
-                    .child(
-                        "Explorador: Enter abre, a cria, r renomeia, d apaga, - sobe uma \
-                         pasta, Shift C entra nela, . mostra ocultos. Esc fecha esta janela.",
-                    ),
-            )
-            .into_any_element()
-    }
 }
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = window.viewport_size();
         let w = (f32::from(view.width) - 2.0 * PAD).max(1.0);
-        let tips_h = if config::get().dicas { TIPS } else { 0.0 };
-        let h = (f32::from(view.height) - BAR - FOOT - tips_h).max(1.0);
+        let h = (f32::from(view.height) - BAR - FOOT).max(1.0);
         let (layout, moving) = self.animate(w, h);
         if moving {
             window.request_animation_frame();
@@ -1818,7 +1857,6 @@ impl Render for Workspace {
             .map(|(id, r)| self.render_tile(*id, *r, cx))
             .collect();
         let bar = self.render_bar(&layout, w, cx);
-        let tips = (tips_h > 0.0).then(|| self.render_tips(cx));
         let foot = self.render_foot(cx);
         let overlay = self.render_overlay(cx);
 
@@ -1827,15 +1865,19 @@ impl Render for Workspace {
                 $d$(.on_action(cx.listener(|$this, _: &$action, $window, $cx| { $body; })))*
             };
         }
-        let root = div()
-            .size_full()
-            .key_context("Tpp")
-            .flex()
-            .flex_col()
-            .bg(theme::c(theme::BASE).opacity(config::get().opacidade))
-            .font(theme::mono())
-            .text_size(px(14.0))
-            .text_color(theme::c(theme::TEXT));
+        let root =
+            div()
+                .size_full()
+                .key_context("Tpp")
+                .capture_key_up(cx.listener(|this, e: &KeyUpEvent, window, cx| {
+                    this.key_up(&e.keystroke, window, cx)
+                }))
+                .flex()
+                .flex_col()
+                .bg(theme::c(theme::BASE).opacity(config::get().opacidade))
+                .font(theme::mono())
+                .text_size(px(14.0))
+                .text_color(theme::c(theme::TEXT));
         on!(root,
             FocusLeft => |this, window, cx| { this.strip.move_focus(Dir::Left); this.sync(window, cx) },
             FocusRight => |this, window, cx| { this.strip.move_focus(Dir::Right); this.sync(window, cx) },
@@ -1879,7 +1921,6 @@ impl Render for Workspace {
         .child(
             div().relative().flex_1().mx(px(PAD)).overflow_hidden().children(tiles),
         )
-        .children(tips)
         .child(foot)
         .children(overlay)
     }
@@ -1915,8 +1956,15 @@ impl Workspace {
         Some(self.git_info.as_ref()?.1.as_ref()?.branch.clone())
     }
 
-    pub fn mode_name(&self) -> &'static str {
-        self.mode().0
+    pub fn mode_name(&self, cx: &App) -> &'static str {
+        self.mode(cx).0
+    }
+
+    pub fn help_page(&self, cx: &App) -> Option<&'static str> {
+        match &self.overlay {
+            Overlay::Help(keys) => Some(keys.read(cx).page()),
+            _ => None,
+        }
     }
 
     /// Títulos dos tiles, com o focado entre colchetes.

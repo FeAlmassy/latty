@@ -21,7 +21,7 @@ pub enum Act {
     Run(Box<dyn gpui::Action>),
 }
 
-/// Um atalho ou comando do tile em uso, para a barra e o menu de dicas.
+/// Um atalho ou comando do tile em uso, para os menus de atalhos.
 pub struct Tip {
     pub key: &'static str,
     pub what: &'static str,

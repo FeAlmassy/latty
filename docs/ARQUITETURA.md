@@ -19,6 +19,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 | `src/menu.rs` | menu iniciar e aparência |
 | `src/strip.rs` | a fita de tiles, só matemática, sem tela |
 | `src/terminal.rs` | tile de terminal: processo, texto/acentos, mouse, desenho |
+| `src/caps.rs` | o que cada tecla faz com o Caps segurado |
+| `src/shortcuts.rs` | menu de atalhos, em abas |
 | `src/tips.rs` | dicas do terminal, do Claude e do editor (as do Git e do explorador vêm de lá) |
 | `src/prompt.toml` | o prompt minimalista (Starship) |
 | `src/ansi.rs` | cores pedidas pelos programas → cores do tema |
@@ -70,8 +72,12 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do t
 - **Linguagem nova:** `Kind` em `servers.rs`; para só rodar, `run.rs`.
 - **Comando novo:** ação em `actions!`, tecla em `bind_keys`, linha em `commands()` (aparece
   sozinha na paleta e na ajuda) e o que fazer no `render`.
-- **Dicas:** cada tile tem uma lista de `tpp_base::Tip`. A mesma lista vira a barra (`render_tips`) e
-  o menu do `Cmd+J`. A barra tem altura fixa para os terminais não mudarem de tamanho.
+- **Dicas:** cada tile tem uma lista de `tpp_base::Tip`, que alimenta o menu de atalhos (`Cmd+K`,
+  `src/shortcuts.rs`) e o menu do tile (`Cmd+J`). Não há atalhos fixos na tela.
+- **Caps segurado:** o macOS entrega o Caps como Esc. `Workspace::intercept` vê cada tecla antes de
+  todos: no editor, guarda o Esc e só o aperta de verdade ao soltar, se nada foi usado (`key_up`).
+  Trocar de janela ou apertar Cmd/Ctrl/Alt solta o Caps, para ele nunca ficar preso.
+- **Pular:** `lide/src/hop.rs` acha os lugares e escolhe as letras; o editor desenha e recebe as teclas.
 - **Pasta em uso:** `Workspace::folder`. No terminal, pergunta ao sistema a pasta do processo do
   shell (`folder_of`). `read_git` lê o git dela a cada 2 s e ao mudar de tile; o lagit avisa com
   `Worked` quando termina um comando.

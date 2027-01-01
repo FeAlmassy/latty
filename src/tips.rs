@@ -1,4 +1,4 @@
-//! Os principais comandos e atalhos de cada tile, para a barra e o menu de dicas.
+//! Os principais comandos e atalhos de cada tile, para os menus de atalhos.
 
 use gpui_component::input;
 use tpp_base::{Act, Tip, config};
@@ -81,6 +81,12 @@ pub fn editor() -> Vec<Tip> {
         Tip::run("Shift F12", "onde é usado", crate::workspace::References),
         Tip::run("F2", "renomear", input::Rename),
         Tip::run("F8", "próximo erro", crate::workspace::NextProblem),
+        Tip::run(
+            "Shift F8",
+            "erro anterior",
+            crate::workspace::PreviousProblem,
+        ),
+        Tip::run("Ctrl espaço", "sugestões", input::ShowCompletions),
         Tip::run("F1", "explicar", input::ShowHover),
         Tip::run(
             main("Cmd .", "Alt .", "Ctrl ."),
@@ -96,10 +102,5 @@ pub fn editor() -> Vec<Tip> {
         Tip::show(sys("Cmd C", "Ctrl C"), "copiar"),
         Tip::show(sys("Cmd V", "Ctrl V"), "colar"),
         Tip::show("Shift setas", "selecionar"),
-        Tip::run(
-            main("Cmd W", "Alt W", "Ctrl W"),
-            "fechar",
-            crate::workspace::CloseTile,
-        ),
     ]
 }

@@ -59,15 +59,31 @@ No Linux, troque `Cmd` por `Alt`.
 | `F8` / `Shift + F8` | próximo erro / erro anterior |
 | `Cmd + .` | consertos sugeridos |
 | `Cmd + /` | comentar a linha |
-| `Cmd + K` | todos os atalhos |
+| `Cmd + K` | menu de atalhos |
 | `Cmd + Q` | sair |
 
 **Barra de baixo:** mostra onde o teclado está (TERMINAL, IDE, EXPLORADOR, GIT, CLAUDE...), a
 branch, quantos arquivos mudaram e o que falta enviar ou baixar. Acompanha o `cd` do terminal e
 avisa quando a pasta não é um repositório.
 
-**Barra de atalhos:** logo acima, os principais comandos do tile em uso (`ls`, `cd`, `mkdir`... no
-terminal). Clicar, ou escolher pelo `Cmd + J`, **escreve** o comando; o `Enter` é sempre seu.
+**Menu de atalhos (`Cmd + K`):** uma aba para cada parte do tpp, e abre na do tile em uso. `←` `→`
+trocam de aba. O `Cmd + J` lista só os do tile em uso, para escolher: no terminal ele **escreve** o
+comando (`ls`, `cd`, `mkdir`...), e o `Enter` é sempre seu.
+
+**Caps Lock segurado, no editor** (um toque só continua sendo `Esc`):
+
+| Tecla | Ação |
+|---|---|
+| `W` `A` `S` `D` | andar |
+| `Q` / `E` | palavra anterior / próxima |
+| `Shift` + essas | selecionar |
+| `R` / `F` | mover a linha para cima / para baixo |
+| `C` / `X` | duplicar / apagar a linha |
+| `V` | selecionar o próximo igual, para mudar todos juntos |
+| `espaço` | pular: digite as primeiras letras do lugar e depois a letra laranja |
+
+As teclas mudam na parte `[caps]` do `config.toml`. No Mac, o Caps Lock precisa estar como Esc em
+Ajustes → Teclado → Atalhos de Teclado → Teclas Modificadoras.
 
 **Copiar com o mouse:** o que você seleciona já fica copiado, no terminal e no editor. Para
 limitar ao terminal ou desligar, use o menu iniciar.
@@ -81,7 +97,7 @@ nos arquivos salvos; `Enter` abre na linha. As duas olham o projeto da pasta em 
 seleciona, `Alt+setas` anda por palavra, `Ctrl+A` / `Ctrl+E` vão ao começo / fim da linha.
 
 **Ajuda no código:** sugestões enquanto digita (`↑ ↓` escolhe, `Enter` aceita), erros sublinhados,
-explicações, renomear e consertos. O erro da linha do cursor aparece embaixo, no lugar dos atalhos, e
+explicações, renomear e consertos. O erro da linha do cursor aparece na barra de baixo, no lugar do nome do arquivo, e
 a barra de baixo conta erros e avisos. Precisa do programa de cada linguagem:
 
 | Linguagem | O que instalar |

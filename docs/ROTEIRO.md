@@ -38,6 +38,10 @@
 - [x] Sugestões, erros, definição, usos, renomear e consertos em Rust, Python e C/C++
 - [x] Rodar o arquivo aberto, comentar linha, formatar ao salvar
 
+## Feito na v0.9.0
+- [x] Caps Lock segurado: andar, selecionar, mexer em linhas e pular
+- [x] Menu de atalhos em abas, no lugar da barra
+
 ## Próximo
 - [ ] Usar no dia a dia e corrigir o que incomodar
 - [ ] Git, parte 4: tela para resolver conflitos, stash

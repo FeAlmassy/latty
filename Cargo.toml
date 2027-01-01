@@ -8,13 +8,14 @@ members = ["base", "../lide", "../lagit"]
 tpp-base = { path = "base" }
 gpui = "0.3.0"
 gpui-component = "1.2.0"
+gpui-base = "1.2.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 
 [package]
 name = "tpp"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 description = "tpp (terminal plus plus): terminal, IDE (Lide) e Git (lagit) em tiles, no teclado"
 publish = false
@@ -28,6 +29,8 @@ futures = "0.3"
 libc = "0.2"
 gpui.workspace = true
 gpui-component.workspace = true
+# só para os comandos de selecionar, que o gpui-component não mostra
+gpui-base.workspace = true
 # runtime_shaders: compila os shaders ao abrir, então não precisa do Xcode
 gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
 
