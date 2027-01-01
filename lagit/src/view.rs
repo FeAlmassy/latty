@@ -10,9 +10,9 @@ use gpui::{
 };
 
 use tpp_base::{
-    Act, OpenFile, Tip,
+    OpenFile, Tip,
     ask::{Answer, Ask},
-    config, theme,
+    theme,
     trash::trash,
 };
 
@@ -33,6 +33,46 @@ enum Tab {
     Changes,
     Branches,
     History,
+}
+
+fn tips(tab: Tab) -> Vec<Tip> {
+    let mut tips = match tab {
+        Tab::Changes => vec![
+            Tip::run("espaço", "marcar arquivo", Toggle),
+            Tip::run("a", "marcar tudo", ToggleAll),
+            Tip::run("c", "commit", Commit),
+            Tip::run("d", "descartar mudanças", Delete),
+            Tip::run("Enter", "abrir arquivo", Open),
+        ],
+        Tab::Branches => vec![
+            Tip::run("Enter", "trocar para a branch", Open),
+            Tip::run("n", "nova branch", NewBranch),
+            Tip::run("m", "juntar na atual", Merge),
+            Tip::run("d", "apagar branch", Delete),
+        ],
+        Tab::History => vec![Tip::show("↑ ↓", "escolher commit")],
+    };
+    tips.extend([
+        Tip::run("p", "enviar ao GitHub", Push),
+        Tip::run("b", "baixar", Pull),
+        Tip::run("1", "mudanças", Changes),
+        Tip::run("2", "branches", Branches),
+        Tip::run("3", "histórico", History),
+        Tip::show("← →", "mudar de aba"),
+        Tip::show("Shift ↑ ↓", "rolar o detalhe"),
+    ]);
+    tips
+}
+
+/// Os atalhos de todas as abas, sem repetir.
+pub fn all_tips() -> Vec<Tip> {
+    let mut all: Vec<Tip> = Vec::new();
+    for tip in TABS.iter().flat_map(|(tab, _)| tips(*tab)) {
+        if !all.iter().any(|t| (t.key, t.what) == (tip.key, tip.what)) {
+            all.push(tip);
+        }
+    }
+    all
 }
 
 const TABS: [(Tab, &str); 3] = [
@@ -300,32 +340,7 @@ impl GitView {
 
     /// O que dá para fazer na aba atual.
     pub fn tips(&self) -> Vec<Tip> {
-        let mut tips = match self.tab {
-            Tab::Changes => vec![
-                Tip::run("espaço", "marcar arquivo", Toggle),
-                Tip::run("a", "marcar tudo", ToggleAll),
-                Tip::run("c", "commit", Commit),
-                Tip::run("d", "descartar mudanças", Delete),
-                Tip::run("Enter", "abrir arquivo", Open),
-            ],
-            Tab::Branches => vec![
-                Tip::run("Enter", "trocar para a branch", Open),
-                Tip::run("n", "nova branch", NewBranch),
-                Tip::run("m", "juntar na atual", Merge),
-                Tip::run("d", "apagar branch", Delete),
-            ],
-            Tab::History => vec![Tip::show("↑ ↓", "escolher commit")],
-        };
-        tips.extend([
-            Tip::run("p", "enviar ao GitHub", Push),
-            Tip::run("b", "baixar", Pull),
-            Tip::run("1", "mudanças", Changes),
-            Tip::run("2", "branches", Branches),
-            Tip::run("3", "histórico", History),
-            Tip::show("← →", "mudar de aba"),
-            Tip::show("Shift ↑ ↓", "rolar o detalhe"),
-        ]);
-        tips
+        tips(self.tab)
     }
 
     fn fail(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -770,14 +785,7 @@ impl Render for GitView {
             (Some(b), _) => (b.clone(), theme::YELLOW),
             (_, Some((m, true))) => (m.clone(), theme::RED),
             (_, Some((m, false))) => (m.clone(), theme::GREEN),
-            // com a barra de atalhos ligada, isto seria repetido
-            _ if config::get().dicas => ("".into(), theme::OVERLAY0),
-            _ => {
-                let tips = self.tips().into_iter();
-                let tips = tips.filter(|t| matches!(t.act, Act::Run(_)));
-                let all: Vec<_> = tips.map(|t| format!("{} {}", t.key, t.what)).collect();
-                (all.join(" · ").into(), theme::OVERLAY0)
-            }
+            _ => ("".into(), theme::OVERLAY0),
         };
         let empty = |text: SharedString| {
             div()
