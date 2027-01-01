@@ -47,6 +47,7 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + W` | fechar tile (pergunta se houver algo não salvo) |
 | `Cmd + Enter` / `Cmd + Shift + Enter` | terminal ao lado / embaixo |
 | `Cmd + Shift + C` | Claude Code (abre ou foca) |
+| `Cmd + Shift + G` | Gemini (abre ou foca) |
 | `Cmd + E` | explorador (mostra, foca, esconde) |
 | `Cmd + G` | Git (mostra, foca, esconde) |
 | `Cmd + S` | salvar |
@@ -63,10 +64,14 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + K` | menu de atalhos |
 | `Cmd + Q` | sair |
 
-**Terminal novo e Claude Code:** abrem na pasta em que você está: a do terminal em uso (acompanha o `cd`) ou a do
+**Terminal novo, Claude Code e Gemini:** abrem na pasta em que você está: a do terminal em uso (acompanha o `cd`) ou a do
 arquivo aberto.
 
-**Barra de baixo:** mostra onde o teclado está (TERMINAL, IDE, EXPLORADOR, GIT, CLAUDE...), a
+**Gemini:** usa o Antigravity CLI (comando `agy`), o programa do Google que substituiu o Gemini CLI.
+Instalar: `brew install --cask antigravity-cli`. Na primeira vez ele pede para entrar com a conta Google.
+Para usar outro programa, mude `gemini` nas preferências.
+
+**Barra de baixo:** mostra onde o teclado está (TERMINAL, IDE, EXPLORADOR, GIT, CLAUDE, GEMINI...), a
 branch, quantos arquivos mudaram e o que falta enviar ou baixar. Acompanha o `cd` do terminal e
 avisa quando a pasta não é um repositório.
 

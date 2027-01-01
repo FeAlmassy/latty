@@ -46,6 +46,24 @@ pub fn claude() -> Vec<Tip> {
     ]
 }
 
+/// O programa do Gemini é o Antigravity CLI (`agy`).
+pub fn gemini() -> Vec<Tip> {
+    let cmd = |key: &'static str, what| Tip {
+        key,
+        what,
+        act: Act::Type(key),
+    };
+    vec![
+        Tip::show("Shift Enter", "pular linha"),
+        Tip::show("Esc", "interromper"),
+        cmd("/clear", "conversa nova"),
+        cmd("/resume", "voltar a uma conversa"),
+        cmd("/usage", "quanto já usei"),
+        cmd("/model", "trocar o modelo"),
+        cmd("/help", "ajuda"),
+    ]
+}
+
 pub fn editor() -> Vec<Tip> {
     // desfazer, copiar e colar são do sistema, não da tecla principal
     let sys = |mac_key, other| {

@@ -51,6 +51,9 @@
 ## Feito na v0.12.0
 - [x] Notebooks Python: células, tabelas, gráficos, parar e reiniciar
 
+## Feito na v0.14.0
+- [x] Gemini no `Cmd+Shift+G`
+
 ## Próximo
 - [ ] Notebooks: sugestões e erros dentro das células, busca, fórmulas
 - [ ] Usar no dia a dia e corrigir o que incomodar

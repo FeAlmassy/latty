@@ -62,6 +62,7 @@ gpui::actions!(
         NewTerminal,
         StackTerminal,
         OpenClaude,
+        OpenGemini,
         ToggleExplorer,
         ToggleGit,
         ShowExplorer,
@@ -112,7 +113,7 @@ pub fn bind_keys(cx: &mut App) {
         "=" => Grow, "+" => Grow, "-" => Shrink, "0" => ResetSizes,
         "f" => ToggleZoom, "w" => CloseTile,
         "enter" => NewTerminal, "shift-enter" => StackTerminal,
-        "shift-c" => OpenClaude, "e" => ToggleExplorer, "g" => ToggleGit,
+        "shift-c" => OpenClaude, "shift-g" => OpenGemini, "e" => ToggleExplorer, "g" => ToggleGit,
         "b" => GoBack, "p" => FindFile, "t" => FindText, "shift-p" => Palette, "," => ToggleMenu, "j" => TileMenu,
         "s" => Save, "k" => ToggleHelp, "q" => Quit,
     }
@@ -293,6 +294,7 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Terminal ao lado", "Enter", Box::new(NewTerminal)),
         ("Terminal embaixo", "Shift Enter", Box::new(StackTerminal)),
         ("Claude Code", "Shift C", Box::new(OpenClaude)),
+        ("Gemini", "Shift G", Box::new(OpenGemini)),
         ("Explorador de arquivos", "E", Box::new(ToggleExplorer)),
         ("Git", "G", Box::new(ToggleGit)),
         ("Salvar", "S", Box::new(Save)),
@@ -372,6 +374,7 @@ pub struct Workspace {
     terminals: usize,
     explorer: Option<TileId>,
     claude: Option<TileId>,
+    gemini: Option<TileId>,
     git: Option<TileId>,
     /// O tile que mostra o programa rodando, e de onde ele foi chamado.
     runner: Option<(TileId, TileId)>,
@@ -400,6 +403,7 @@ impl Workspace {
             terminals: 0,
             explorer: None,
             claude: None,
+            gemini: None,
             git: None,
             runner: None,
             trail: Vec::new(),
@@ -875,7 +879,7 @@ impl Workspace {
         stack: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<TileId> {
         let title = command.map_or_else(
             || {
                 self.terminals += 1;
@@ -889,12 +893,30 @@ impl Workspace {
         // liga o shell antes de mexer na fita: se ele falhar, nada muda na tela
         let session = match terminal::spawn(command, folder) {
             Ok(session) => session,
-            Err(e) => return self.say(format!("Não consegui abrir o terminal: {e}"), cx),
+            Err(e) => {
+                self.say(format!("Não consegui abrir o terminal: {e}"), cx);
+                return None;
+            }
         };
-        let id = self.add_terminal(title, session, stack, window, cx);
-        if command.is_some() {
-            self.claude = Some(id);
+        Some(self.add_terminal(title, session, stack, window, cx))
+    }
+
+    /// Vai para o Claude Code, ou abre se ainda não estiver aberto.
+    fn open_claude(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.claude {
+            self.strip.focus_id(id);
+            return self.sync(window, cx);
         }
+        self.claude = self.new_terminal(Some(&config::get().claude), false, window, cx);
+    }
+
+    /// O mesmo, para o Gemini.
+    fn open_gemini(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.gemini {
+            self.strip.focus_id(id);
+            return self.sync(window, cx);
+        }
+        self.gemini = self.new_terminal(Some(&config::get().gemini), false, window, cx);
     }
 
     fn remove(&mut self, id: TileId, window: &mut Window, cx: &mut Context<Self>) {
@@ -911,7 +933,12 @@ impl Workspace {
             self.strip.focus_id(from);
         }
         self.slides.remove(&id);
-        for slot in [&mut self.explorer, &mut self.claude, &mut self.git] {
+        for slot in [
+            &mut self.explorer,
+            &mut self.claude,
+            &mut self.gemini,
+            &mut self.git,
+        ] {
             if *slot == Some(id) {
                 *slot = None;
             }
@@ -1160,8 +1187,9 @@ impl Workspace {
             Some(Tile::Explorer(_)) => 3,
             Some(Tile::Git(_)) => 4,
             Some(Tile::Terminal(_)) if self.claude == id => 6,
+            Some(Tile::Terminal(_)) if self.gemini == id => 7,
             Some(Tile::Terminal(_)) => 5,
-            Some(Tile::Notebook(_)) => 7,
+            Some(Tile::Notebook(_)) => 8,
             None => 2,
         };
         let page = |name, tips: Vec<Tip>| Page {
@@ -1195,6 +1223,7 @@ impl Workspace {
             page("Git", lagit::view::all_tips()),
             page("Terminal", tips::terminal()),
             page("Claude", tips::claude()),
+            page("Gemini", tips::gemini()),
             page("Notebook", notebook::tips()),
         ];
         let keys = cx.new(|cx| Keys::new(pages, at, cx));
@@ -1332,6 +1361,7 @@ impl Workspace {
             Some(Tile::Notebook(_)) => notebook::tips(),
             Some(Tile::Git(g)) => g.read(cx).tips(),
             Some(Tile::Terminal(_)) if self.claude == id => tips::claude(),
+            Some(Tile::Terminal(_)) if self.gemini == id => tips::gemini(),
             Some(Tile::Terminal(_)) => tips::terminal(),
             None => Vec::new(),
         }
@@ -1532,7 +1562,9 @@ impl Workspace {
     /// Vai para um terminal comum, ou abre um se não houver.
     fn focus_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let is = |id: &TileId| {
-            matches!(self.tiles.get(id), Some(Tile::Terminal(_))) && self.claude != Some(*id)
+            matches!(self.tiles.get(id), Some(Tile::Terminal(_)))
+                && self.claude != Some(*id)
+                && self.gemini != Some(*id)
         };
         let found = self
             .strip
@@ -1544,7 +1576,9 @@ impl Workspace {
                 self.strip.focus_id(id);
                 self.sync(window, cx);
             }
-            None => self.new_terminal(None, false, window, cx),
+            None => {
+                self.new_terminal(None, false, window, cx);
+            }
         }
     }
 
@@ -1578,6 +1612,7 @@ impl Workspace {
                 ("\u{e702}", format!("git{sep}{branch}").into())
             }
             Tile::Terminal(t) if self.claude == Some(id) => ("\u{f06a9}", t.read(cx).title()),
+            Tile::Terminal(t) if self.gemini == Some(id) => ("\u{f0674}", t.read(cx).title()),
             Tile::Terminal(t) => ("\u{f120}", t.read(cx).title()),
         }
     }
@@ -1723,6 +1758,7 @@ impl Workspace {
             Some(Tile::Notebook(_)) => ("NOTEBOOK", theme::BLUE),
             Some(Tile::Git(_)) => ("GIT", theme::PEACH),
             Some(Tile::Terminal(_)) if self.claude == id => ("CLAUDE", theme::MAUVE),
+            Some(Tile::Terminal(_)) if self.gemini == id => ("GEMINI", theme::BLUE),
             Some(Tile::Terminal(_)) => ("TERMINAL", theme::GREEN),
             None => ("", theme::OVERLAY0),
         }
@@ -2051,12 +2087,10 @@ impl Render for Workspace {
             ResetSizes => |this, _w, cx| { this.strip.reset_sizes(); this.snap = true; cx.notify() },
             ToggleZoom => |this, _w, cx| { this.strip.toggle_zoom(); this.snap = true; cx.notify() },
             CloseTile => |this, window, cx| this.close_focused(window, cx),
-            NewTerminal => |this, window, cx| this.new_terminal(None, false, window, cx),
-            StackTerminal => |this, window, cx| this.new_terminal(None, true, window, cx),
-            OpenClaude => |this, window, cx| match this.claude {
-                Some(id) => { this.strip.focus_id(id); this.sync(window, cx) }
-                None => this.new_terminal(Some(&config::get().claude), false, window, cx),
-            },
+            NewTerminal => |this, window, cx| { this.new_terminal(None, false, window, cx); },
+            StackTerminal => |this, window, cx| { this.new_terminal(None, true, window, cx); },
+            OpenClaude => |this, window, cx| this.open_claude(window, cx),
+            OpenGemini => |this, window, cx| this.open_gemini(window, cx),
             ToggleExplorer => |this, window, cx| this.toggle_explorer(window, cx),
             ToggleGit => |this, window, cx| this.toggle_git(window, cx),
             ShowExplorer => |this, window, cx| if this.explorer.is_none() || this.strip.focused() != this.explorer { this.toggle_explorer(window, cx) },

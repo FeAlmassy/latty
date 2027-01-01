@@ -15,6 +15,7 @@
 # largura_terminal = 0.32
 # largura_git = 0.6
 # claude = "claude"
+# gemini = "agy"
 # prompt_minimo = true
 # copiar_ao_selecionar = "tudo"
 # inteligencia = true

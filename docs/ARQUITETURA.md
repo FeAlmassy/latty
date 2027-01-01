@@ -21,7 +21,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/terminal.rs` | tile de terminal: processo, texto/acentos, mouse, desenho |
 | `src/walk.rs` | o que cada letra faz com o Shift segurado |
 | `src/shortcuts.rs` | menu de atalhos, em abas |
-| `src/tips.rs` | dicas do terminal, do Claude e do editor (as do Git e do explorador vêm de lá) |
+| `src/tips.rs` | dicas do terminal, do Claude, do Gemini e do editor (as do Git e do explorador vêm de lá) |
 | `src/prompt.toml` | o prompt minimalista (Starship) |
 | `src/ansi.rs` | cores pedidas pelos programas → cores do tema |
 | `src/keys.rs` | tecla → bytes que o terminal espera (clássico e protocolo kitty) |

@@ -1200,11 +1200,33 @@ fn menu_iniciar(cx: &mut TestAppContext) {
     let dir = project();
     let (w, cx) = open(dir.path(), Start::File(dir.path().join("a.txt")), cx);
     let before = latty_base::config::get().cantos;
-    // 7 ações, depois transparência, desfoque e cantos
-    cx.simulate_keystrokes("cmd-, down down down down down down down down down right");
+    // 8 ações, depois transparência, desfoque e cantos
+    cx.simulate_keystrokes("cmd-, down down down down down down down down down down right");
     assert_eq!(latty_base::config::get().cantos, before + 2.0);
     cx.simulate_keystrokes("left");
     assert_eq!(latty_base::config::get().cantos, before);
+
+    // Gemini (aqui, o `cat` no lugar dele): abre, volta para ele e não abre outro.
+    // Fica neste teste porque as preferências valem para todos ao mesmo tempo.
+    let original = (*latty_base::config::get()).clone();
+    let mut fake = original.clone();
+    fake.gemini = "cat".into();
+    latty_base::config::set(fake);
+    cx.simulate_keystrokes("escape cmd-shift-g");
+    cx.run_until_parked();
+    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "GEMINI");
+    cx.simulate_keystrokes("cmd-k");
+    assert_eq!(w.read_with(cx, |w, cx| w.help_page(cx)), Some("Gemini"));
+    cx.simulate_keystrokes("escape cmd-left");
+    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "IDE");
+    cx.simulate_keystrokes("cmd-, m");
+    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "GEMINI");
+    assert_eq!(summary(&w, cx).matches("cat").count(), 1);
+    // fechado, o atalho abre outro
+    cx.simulate_keystrokes("cmd-w cmd-shift-g");
+    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "GEMINI");
+    cx.simulate_keystrokes("cmd-w cmd-,");
+    latty_base::config::set(original);
 
     // "e" leva ao explorador mesmo se ele já estiver em uso, sem fechá-lo
     cx.simulate_keystrokes("e");
@@ -1361,7 +1383,8 @@ fn foto() {
         }
         // dá tempo para o shell responder e os tiles pararem de deslizar
         // (só as primeiras fotos esperam o shell; as outras, só a animação)
-        let shell = name.starts_with(['1', '2', '3', '4']) && name.as_bytes()[1] == b'-';
+        let shell = name.starts_with(['1', '2', '3', '4']) && name.as_bytes()[1] == b'-'
+            || name == "15-gemini";
         for _ in 0..if shell { 60 } else { 16 } {
             // o relógio dos testes só anda quando mandam
             cx.advance_clock(Duration::from_millis(25));
@@ -1401,6 +1424,8 @@ fn foto() {
     );
     shot("13-fontes", "down enter");
     shot("14-fonte-outra", "down down");
+    // o Gemini de verdade; sem conta ligada, mostra a tela de entrada
+    shot("15-gemini", "escape escape cmd-shift-g");
 }
 
 /// Fotos do editor com o ty ligado.
