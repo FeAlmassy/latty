@@ -19,7 +19,65 @@ pub fn program(shell: u32) -> Option<String> {
     if front == own || front as i32 <= 0 {
         return None;
     }
-    Some(name_of(front).unwrap_or_else(|| "comando".into()))
+    let name = called(&args_of(front)).or_else(|| name_of(front));
+    Some(name.unwrap_or_else(|| "comando".into()))
+}
+
+/// O nome que a pessoa digitou. O do sistema não serve: o do Claude é o número da
+/// versão, e o de um script é o de quem o roda (`node`, `python`).
+fn called(args: &[String]) -> Option<String> {
+    let base = |text: &str| text.rsplit('/').next().unwrap_or_default().to_string();
+    let name = base(args.first()?.trim_start_matches('-'));
+    let low = name.to_lowercase();
+    let runs_scripts = ["sh", "bash", "zsh", "node", "bun", "ruby", "perl"].contains(&&*low)
+        || low.starts_with("python");
+    // um comando instalado não tem extensão; `python treino.py` continua `python`
+    let script = args[1..].iter().find(|a| !a.starts_with('-'));
+    let script = script.map(|s| base(s)).filter(|s| {
+        let plain = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+        runs_scripts && !s.is_empty() && s.chars().all(plain)
+    });
+    script.or(Some(name)).filter(|n| !n.is_empty())
+}
+
+/// O comando e os argumentos de um processo. Vazio se não der para saber.
+#[cfg(target_os = "macos")]
+fn args_of(pid: u32) -> Vec<String> {
+    let mut ask = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as libc::c_int];
+    let mut read = |buffer: *mut libc::c_void, size: &mut usize| {
+        // SAFETY: o sistema escreve no máximo `size` bytes; com ponteiro nulo, só diz
+        // o tamanho.
+        unsafe { libc::sysctl(ask.as_mut_ptr(), 3, buffer, size, std::ptr::null_mut(), 0) == 0 }
+    };
+    let mut size = 0;
+    if !read(std::ptr::null_mut(), &mut size) {
+        return Vec::new();
+    }
+    let mut data = vec![0u8; size];
+    if !read(data.as_mut_ptr().cast(), &mut size) {
+        return Vec::new();
+    }
+    data.truncate(size);
+    split_args(&data).unwrap_or_default()
+}
+
+/// Quantos argumentos, o caminho do programa, zeros, e os argumentos. Depois deles vêm
+/// as variáveis da pessoa, que não interessam.
+#[cfg(target_os = "macos")]
+fn split_args(data: &[u8]) -> Option<Vec<String>> {
+    let (count, rest) = data.split_first_chunk::<4>()?;
+    let count = usize::try_from(i32::from_ne_bytes(*count)).ok()?;
+    let rest = &rest[rest.iter().position(|b| *b == 0)?..];
+    let rest = &rest[rest.iter().position(|b| *b != 0)?..];
+    let args = rest.split(|b| *b == 0).take(count);
+    Some(args.map(|a| String::from_utf8_lossy(a).into()).collect())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn args_of(pid: u32) -> Vec<String> {
+    let data = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    let args = data.split(|b| *b == 0).filter(|a| !a.is_empty());
+    args.map(|a| String::from_utf8_lossy(a).into()).collect()
 }
 
 /// Grupo do processo e grupo que está com o terminal dele.
@@ -126,6 +184,30 @@ pub fn took(time: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nome_digitado() {
+        let name = |line: &str| {
+            let args: Vec<_> = line.split(' ').map(String::from).collect();
+            called(&args).unwrap()
+        };
+        assert_eq!(name("claude --continue"), "claude");
+        assert_eq!(name("/usr/bin/git log"), "git");
+        // um comando feito em outra linguagem
+        assert_eq!(name("node /opt/homebrew/bin/gemini -m x"), "gemini");
+        assert_eq!(name("node --no-warnings /opt/bin/codex"), "codex");
+        assert_eq!(name("python3 treino.py"), "python3");
+        assert_eq!(name("-zsh"), "zsh");
+        assert_eq!(name("nvim claude"), "nvim");
+        assert_eq!(called(&[]), None);
+    }
+
+    /// O sistema conta os argumentos do jeito que esperamos.
+    #[test]
+    fn argumentos_de_um_processo() {
+        let args: Vec<_> = std::env::args().collect();
+        assert_eq!(args_of(std::process::id()), args);
+    }
 
     #[test]
     fn tempo_em_palavras() {

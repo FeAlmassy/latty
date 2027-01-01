@@ -96,7 +96,8 @@ Para usar outro programa, mude `gemini` nas preferências.
 **GPT:** usa o Codex CLI (comando `codex`), da OpenAI. Instalar: `brew install --cask codex`. Na primeira vez
 ele pede para entrar com a conta do ChatGPT. Para usar outro programa, mude `gpt` nas preferências.
 
-**Barra de baixo:** mostra onde o teclado está (TERMINAL, IDE, EXPLORADOR, GIT, CLAUDE, GEMINI, GPT...), a
+**Barra de baixo:** mostra onde o teclado está (TERMINAL, IDE, EXPLORADOR, GIT, CLAUDE, GEMINI, GPT...). Num
+terminal, acompanha o programa que está rodando, mesmo chamado à mão, e volta a TERMINAL quando ele fecha. Mostra também a
 branch, quantos arquivos mudaram e o que falta enviar ou baixar. Acompanha o `cd` do terminal e
 avisa quando a pasta não é um repositório.
 

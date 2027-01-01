@@ -1544,6 +1544,7 @@ fn comando_lacode(cx: &mut TestAppContext) {
     until(cx, "o explorador", |cx| summary(&w, cx) != alone);
     let with = summary(&w, cx);
     assert!(with.starts_with('['), "{with}");
+    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "EXPLORADOR");
     cx.simulate_keystrokes("enter");
     assert!(summary(&w, cx).contains("[c.txt]"));
 
@@ -1596,6 +1597,7 @@ fn comando_lagit(cx: &mut TestAppContext) {
         cx.run_until_parked();
         assert_eq!(tiles(cx), 1, "{}", summary(&w, cx));
         assert!(w.read_with(cx, |w, _| w.git_focused()));
+        assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "GIT");
     }
 
     // janela que já fechou, e latty antigo, que fecha a conversa sem responder
@@ -1615,6 +1617,58 @@ fn comeca_no_git(cx: &mut TestAppContext) {
     repository(dir.path());
     let (w, cx) = open(dir.path(), Start::Git, cx);
     assert!(w.read_with(cx, |w, _| w.git_focused()));
+}
+
+/// A barra de baixo diz o que está rodando no terminal, e volta quando termina.
+#[gpui::test]
+fn barra_mostra_o_programa(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = project();
+    for name in ["claude", "agy", "codex", "git"] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, "#!/bin/sh\ncat\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let (w, cx) = open(dir.path(), Start::File(dir.path().join("a.txt")), cx);
+    let shell = format!("env HISTFILE='{}/h' /bin/sh -i", dir.path().display());
+    w.update_in(cx, |w, window, cx| {
+        w.new_terminal(Some(&shell), false, window, cx).unwrap()
+    });
+    let t = w.read_with(cx, |w, _| w.focused_terminal().unwrap());
+    wait(&t, cx, "o shell", |s| s.contains('$'));
+    let mode = |cx: &mut VisualTestContext| w.read_with(cx, |w, _| w.mode_name());
+    let tick = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    };
+    assert_eq!(mode(cx), "TERMINAL");
+
+    for (command, name, page) in [
+        ("./claude", "CLAUDE", "Claude"),
+        ("./agy", "GEMINI", "Gemini"),
+        ("./codex", "GPT", "GPT"),
+        ("./git", "GIT", "Terminal"),
+        ("cat", "CAT", "Terminal"),
+    ] {
+        cx.simulate_input(command);
+        cx.simulate_keystrokes("enter");
+        until(cx, name, |cx| {
+            tick(cx);
+            mode(cx) == name
+        });
+        cx.simulate_keystrokes("cmd-k");
+        assert_eq!(w.read_with(cx, |w, cx| w.help_page(cx)), Some(page));
+        // em outro tile, a barra é a dele
+        cx.simulate_keystrokes("escape cmd-left");
+        assert_eq!(mode(cx), "IDE");
+        cx.simulate_keystrokes("cmd-right");
+        assert_eq!(mode(cx), name);
+        cx.simulate_keystrokes("ctrl-d");
+        until(cx, "voltar ao shell", |cx| {
+            tick(cx);
+            mode(cx) == "TERMINAL"
+        });
+    }
 }
 
 /// Comando demorado e sino: marca na barra com o latty na frente, aviso do sistema

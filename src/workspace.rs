@@ -254,6 +254,22 @@ fn slide_time() -> Duration {
     Duration::from_millis(config::get().animacao_ms)
 }
 
+/// As IAs que o latty conhece.
+#[derive(Clone, Copy, PartialEq)]
+enum Ai {
+    Claude,
+    Gemini,
+    Gpt,
+}
+
+/// O programa que está rodando num terminal.
+struct Running {
+    name: String,
+    since: Instant,
+    /// Já estava lá na olhada anterior: um `ls` não pisca na barra de baixo.
+    steady: bool,
+}
+
 struct Slide {
     from: (f32, f32),
     to: (f32, f32),
@@ -401,7 +417,7 @@ pub struct Workspace {
     links: bool,
     overlay: Overlay,
     /// O que roda em cada terminal, e desde quando.
-    running: HashMap<TileId, (String, Instant)>,
+    running: HashMap<TileId, Running>,
     /// Tiles que chamaram a pessoa, e ela ainda não foi ver.
     calls: HashSet<TileId>,
     notice: Option<SharedString>,
@@ -568,17 +584,27 @@ impl Workspace {
                 _ => None,
             })
             .collect();
+        let mut changed = false;
         for (id, program) in terminals {
             match program {
                 // o nome pode mudar no meio (`make` chama outros): o tempo continua
                 Some(name) => {
-                    let since = self.running.get(&id).map_or(now, |r| r.1);
-                    self.running.insert(id, (name, since));
+                    let old = self.running.get(&id);
+                    let since = old.map_or(now, |r| r.since);
+                    let steady = old.is_some_and(|r| r.name == name);
+                    let new = Running {
+                        name,
+                        since,
+                        steady,
+                    };
+                    changed |= old.is_none_or(|r| r.name != new.name || r.steady != steady);
+                    self.running.insert(id, new);
                 }
                 None => {
-                    let Some((name, since)) = self.running.remove(&id) else {
+                    let Some(Running { name, since, .. }) = self.running.remove(&id) else {
                         continue;
                     };
+                    changed = true;
                     let time = now - since;
                     if time >= alerts::LONG {
                         let text = format!("{name} terminou em {}", alerts::took(time));
@@ -587,18 +613,40 @@ impl Workspace {
                 }
             }
         }
+        // a barra de baixo diz o que está rodando
+        if changed {
+            cx.notify();
+        }
+    }
+
+    /// A IA de um terminal: a que o latty abriu nele, ou a que a pessoa chamou à mão.
+    fn ai(&self, id: TileId) -> Option<Ai> {
+        for (slot, ai) in [
+            (self.claude, Ai::Claude),
+            (self.gemini, Ai::Gemini),
+            (self.gpt, Ai::Gpt),
+        ] {
+            if slot == Some(id) {
+                return Some(ai);
+            }
+        }
+        match self.running.get(&id)?.name.as_str() {
+            "claude" => Some(Ai::Claude),
+            "agy" | "gemini" => Some(Ai::Gemini),
+            "codex" => Some(Ai::Gpt),
+            _ => None,
+        }
     }
 
     /// Um programa tocou o sino.
     fn bell(&mut self, id: TileId, window: &mut Window, cx: &mut Context<Self>) {
-        let who = |slot: Option<TileId>| slot == Some(id);
-        let text = if who(self.claude) {
-            "O Claude espera você".into()
-        } else if who(self.gemini) {
-            "O Gemini espera você".into()
-        } else if who(self.gpt) {
-            "O GPT espera você".into()
-        } else if who(self.runner.map(|(run, _)| run)) {
+        let text = if let Some(ai) = self.ai(id) {
+            match ai {
+                Ai::Claude => "O Claude espera você".into(),
+                Ai::Gemini => "O Gemini espera você".into(),
+                Ai::Gpt => "O GPT espera você".into(),
+            }
+        } else if self.runner.is_some_and(|(run, _)| run == id) {
             "O programa terminou".into()
         } else {
             format!("{} chamou você", self.title(id, cx).1)
@@ -1604,10 +1652,12 @@ impl Workspace {
             Some(Tile::Editor(_)) => 0,
             Some(Tile::Explorer(_)) => 3,
             Some(Tile::Git(_)) => 4,
-            Some(Tile::Terminal(_)) if self.claude == id => 6,
-            Some(Tile::Terminal(_)) if self.gemini == id => 7,
-            Some(Tile::Terminal(_)) if self.gpt == id => 8,
-            Some(Tile::Terminal(_)) => 5,
+            Some(Tile::Terminal(_)) => match id.and_then(|id| self.ai(id)) {
+                Some(Ai::Claude) => 6,
+                Some(Ai::Gemini) => 7,
+                Some(Ai::Gpt) => 8,
+                None => 5,
+            },
             Some(Tile::Notebook(_)) => 9,
             None => 2,
         };
@@ -1782,10 +1832,12 @@ impl Workspace {
             Some(Tile::Editor(_)) => tips::editor(),
             Some(Tile::Notebook(_)) => notebook::tips(),
             Some(Tile::Git(g)) => g.read(cx).tips(),
-            Some(Tile::Terminal(_)) if self.claude == id => tips::claude(),
-            Some(Tile::Terminal(_)) if self.gemini == id => tips::gemini(),
-            Some(Tile::Terminal(_)) if self.gpt == id => tips::gpt(),
-            Some(Tile::Terminal(_)) => tips::terminal(),
+            Some(Tile::Terminal(_)) => match id.and_then(|id| self.ai(id)) {
+                Some(Ai::Claude) => tips::claude(),
+                Some(Ai::Gemini) => tips::gemini(),
+                Some(Ai::Gpt) => tips::gpt(),
+                None => tips::terminal(),
+            },
             None => Vec::new(),
         }
     }
@@ -2035,10 +2087,15 @@ impl Workspace {
                 let sep = if branch.is_empty() { "" } else { ": " };
                 ("\u{e702}", format!("git{sep}{branch}").into())
             }
-            Tile::Terminal(t) if self.claude == Some(id) => ("\u{f06a9}", t.read(cx).title()),
-            Tile::Terminal(t) if self.gemini == Some(id) => ("\u{f0674}", t.read(cx).title()),
-            Tile::Terminal(t) if self.gpt == Some(id) => ("\u{f0b79}", t.read(cx).title()),
-            Tile::Terminal(t) => ("\u{f120}", t.read(cx).title()),
+            Tile::Terminal(t) => {
+                let icon = match self.ai(id) {
+                    Some(Ai::Claude) => "\u{f06a9}",
+                    Some(Ai::Gemini) => "\u{f0674}",
+                    Some(Ai::Gpt) => "\u{f0b79}",
+                    None => "\u{f120}",
+                };
+                (icon, t.read(cx).title())
+            }
         }
     }
 
@@ -2166,26 +2223,42 @@ impl Workspace {
     }
 
     /// Em que parte do latty o teclado está, e a cor dela.
-    fn mode(&self) -> (&'static str, u32) {
+    fn mode(&self) -> (SharedString, u32) {
         let p = theme::palette();
         match &self.overlay {
-            Overlay::Menu(_) => return ("MENU", p.peach),
-            Overlay::Help(_) => return ("ATALHOS", p.mauve),
-            Overlay::Files(..) | Overlay::Text(..) => return ("BUSCA", p.yellow),
-            Overlay::Picker(_) => return ("LISTA", p.yellow),
+            Overlay::Menu(_) => return ("MENU".into(), p.peach),
+            Overlay::Help(_) => return ("ATALHOS".into(), p.mauve),
+            Overlay::Files(..) | Overlay::Text(..) => return ("BUSCA".into(), p.yellow),
+            Overlay::Picker(_) => return ("LISTA".into(), p.yellow),
             Overlay::None => {}
         }
         let id = self.strip.focused();
         match id.and_then(|id| self.tiles.get(&id)) {
-            Some(Tile::Explorer(_)) => ("EXPLORADOR", p.yellow),
-            Some(Tile::Editor(_)) => ("IDE", p.blue),
-            Some(Tile::Notebook(_)) => ("NOTEBOOK", p.blue),
-            Some(Tile::Git(_)) => ("GIT", p.peach),
-            Some(Tile::Terminal(_)) if self.claude == id => ("CLAUDE", p.mauve),
-            Some(Tile::Terminal(_)) if self.gemini == id => ("GEMINI", p.blue),
-            Some(Tile::Terminal(_)) if self.gpt == id => ("GPT", p.green),
-            Some(Tile::Terminal(_)) => ("TERMINAL", p.green),
-            None => ("", p.overlay0),
+            Some(Tile::Explorer(_)) => ("EXPLORADOR".into(), p.yellow),
+            Some(Tile::Editor(_)) => ("IDE".into(), p.blue),
+            Some(Tile::Notebook(_)) => ("NOTEBOOK".into(), p.blue),
+            Some(Tile::Git(_)) => ("GIT".into(), p.peach),
+            Some(Tile::Terminal(_)) => self.program_mode(id.unwrap_or_default()),
+            None => ("".into(), p.overlay0),
+        }
+    }
+
+    /// Num terminal, o que está rodando nele: a IA, o programa, ou só TERMINAL.
+    fn program_mode(&self, id: TileId) -> (SharedString, u32) {
+        let p = theme::palette();
+        match self.ai(id) {
+            Some(Ai::Claude) => return ("CLAUDE".into(), p.mauve),
+            Some(Ai::Gemini) => return ("GEMINI".into(), p.blue),
+            Some(Ai::Gpt) => return ("GPT".into(), p.green),
+            None => {}
+        }
+        match self.running.get(&id).filter(|r| r.steady) {
+            Some(r) if r.name == "git" => ("GIT".into(), p.peach),
+            Some(r) => {
+                let name: String = r.name.chars().take(16).collect();
+                (name.to_uppercase().into(), p.green)
+            }
+            None => ("TERMINAL".into(), p.green),
         }
     }
 
@@ -2303,7 +2376,7 @@ impl Workspace {
                 .bg(theme::c(bg))
                 .text_color(theme::c(fg))
         };
-        let label = |text, color| {
+        let label = |text: SharedString, color| {
             pill(color, p.on_accent)
                 .child(text)
                 .text_size(px(14.0))
@@ -2321,7 +2394,7 @@ impl Workspace {
             .child(label(mode, color))
             .children(self.edit_mode(cx).map(|(mode, color)| {
                 // largura fixa: o resto da barra não pula quando o modo muda
-                label(mode, color).min_w(px(100.0)).justify_center()
+                label(mode.into(), color).min_w(px(100.0)).justify_center()
             }))
             .child(self.render_git_info(pill(p.surface0, p.text)))
             .child(
@@ -2612,7 +2685,7 @@ impl Workspace {
         Some(self.git_info.as_ref()?.1.as_ref()?.branch.clone())
     }
 
-    pub fn mode_name(&self) -> &'static str {
+    pub fn mode_name(&self) -> SharedString {
         self.mode().0
     }
 

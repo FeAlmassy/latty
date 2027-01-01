@@ -69,6 +69,10 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   (`alerts::program`), sem mexer no zsh. Se voltou ao shell depois de 10 s, chama a pessoa. O sino (`\a`) também
   chama. `call` decide: nada no tile que ela está vendo, sino na barra com o latty na frente, aviso do sistema
   fora dele. `seen` apaga o chamado.
+- **Nome na barra de baixo:** vem da mesma olhada de 1 em 1 s (`Workspace::running`). `alerts::called` usa o que foi
+  digitado, e não o nome que o sistema dá: o do Claude é o número da versão, e o de um script é `node` ou `python`.
+  `Workspace::ai` junta a IA aberta pelo latty e a chamada à mão (ícone, dicas e avisos também usam). Outros programas só
+  aparecem na segunda olhada, para um `ls` não piscar.
 - **Sino do Claude:** `alerts::with_hooks` abre o `claude` com `--settings` e dois ganchos (`Stop` e `Notification`).
   Gancho não pode escrever no terminal; ele devolve `terminalSequence`, e o Claude escreve.
 - **O que o Claude mudou:** outros dois ganchos (`UserPromptSubmit` e `PreToolUse`) chamam `latty --pedido`, que não abre
