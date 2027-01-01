@@ -391,6 +391,37 @@ fn marcas_do_que_mudou(cx: &mut TestAppContext) {
     assert!(marks(cx).is_empty());
 }
 
+#[gpui::test]
+fn pular_entre_mudancas(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    repository(&root);
+    let file = root.join("pular.txt");
+    let old: String = (0..20).map(|n| format!("l{n}\n")).collect();
+    std::fs::write(&file, &old).unwrap();
+    lagit::git::run(&root, &["add", "."]).unwrap();
+    lagit::git::run(&root, &["commit", "-qm", "pular"]).unwrap();
+    let (w, cx) = open(&root, Start::File(file.clone()), cx);
+    let press = |cx: &mut VisualTestContext, key: &str| {
+        cx.executor().advance_clock(Duration::from_millis(800));
+        cx.run_until_parked();
+        cx.simulate_keystrokes(key);
+        w.read_with(cx, |w, cx| {
+            w.focused_editor().unwrap().read(cx).here(cx).line
+        })
+    };
+    // nada mudou: fica onde está
+    assert_eq!(press(cx, "f7"), 0);
+    // a linha 3 virou duas (uma mudança só), a 10 sumiu e a 15 mudou
+    let new = old
+        .replace("l3\n", "L3\nnova\n")
+        .replace("l10\n", "")
+        .replace("l15\n", "L15\n");
+    std::fs::write(&file, new).unwrap();
+    assert_eq!(["f7"; 4].map(|k| press(cx, k)), [3, 11, 15, 3]);
+    assert_eq!(["shift-f7"; 3].map(|k| press(cx, k)), [15, 11, 3]);
+}
+
 #[test]
 #[cfg(target_os = "macos")]
 #[ignore = "gera imagens; rode quando mexer no visual"]

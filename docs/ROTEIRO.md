@@ -108,6 +108,7 @@
 
 ## Feito na v0.32.0
 - [x] Marcas ao lado da linha: o que mudou desde o último commit
+- [x] `F7` e `Shift+F7` pulam entre as mudanças (v0.32.1)
 
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
@@ -117,7 +118,7 @@
 - [ ] Usar no dia a dia e corrigir o que incomodar
 
 ## Depois
-- [ ] Marcas ao lado da linha: atalho para a próxima, ver como era, desfazer só aquele trecho
+- [ ] Marcas ao lado da linha: ver como era, desfazer só aquele trecho
 - [ ] Trocar em todo o projeto, lista de erros e índice do arquivo (o usuário ainda não escolheu)
 - [ ] Explorador: um pontinho no repositório com mudança sem commit ou commit sem enviar, se fizer falta
 - [ ] Auxílios do terminal embutidos, para funcionar em computador sem os plugins

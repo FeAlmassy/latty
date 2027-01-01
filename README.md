@@ -98,6 +98,7 @@ No Linux, troque `Cmd` por `Alt`.
 | `F12` / `Shift + F12` | ir para a definição / onde é usado |
 | `Cmd + B` | voltar para onde estava |
 | `F2` | renomear em todo o projeto |
+| `F7` / `Shift + F7` | próxima mudança desde o último commit / mudança anterior |
 | `F8` / `Shift + F8` | próximo erro / erro anterior |
 | `Cmd + .` | consertos sugeridos |
 | `Cmd + /` | comentar a linha |
