@@ -114,7 +114,7 @@ pub struct Config {
     pub formatar_ao_salvar: bool,
     /// Avisar quando um comando demorado termina ou o Claude espera resposta.
     pub avisos: bool,
-    /// Mostra o menu iniciar quando o latty abre sem arquivo nem pasta.
+    /// Mostra as telas de início do latty, da lacode e do lagit.
     pub menu_ao_abrir: bool,
     /// O nome antigo, [caps], ainda vale.
     #[serde(alias = "caps")]

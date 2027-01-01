@@ -21,7 +21,7 @@ As três pastas precisam ficar lado a lado: o latty usa as outras duas para comp
 No Mac, pelo Spotlight (`Cmd + espaço`, escreva `latty`), pelo Launchpad ou pelo Dock. Ou num terminal:
 
 ```sh
-latty                 # terminal na pasta atual, com o menu iniciar por cima
+latty                 # terminal na pasta atual, com a tela de início por cima
 latty ~/meu-projeto   # abre a pasta no explorador
 latty arquivo.txt     # abre o arquivo no editor
 ```
@@ -85,7 +85,12 @@ No Linux, troque `Cmd` por `Alt`.
 **Terminal novo, Claude Code, Gemini e GPT:** abrem na pasta em que você está: a do terminal em uso (acompanha o `cd`) ou a do
 arquivo aberto.
 
-**Continuar de onde parei:** primeiro item do menu iniciar (letra `r`). Traz de volta os tiles da última
+**Telas de início:** o latty abre com o nome em letras grandes e o que dá para fazer: a letra da linha escolhe, as setas e
+o `Enter` também, `,` leva às preferências e `Esc` vai direto ao terminal. Ao abrir uma pasta, a lacode se apresenta
+ao lado do explorador até você abrir um arquivo ou outro tile. O lagit se apresenta na primeira vez que abre em cada janela, e sai
+na primeira tecla, que já faz o que sempre faz. Para desligar as três: "Telas de início ao abrir", no menu iniciar.
+
+**Continuar de onde parei:** primeiro item da tela de início e do menu iniciar (letra `r`). Traz de volta os tiles da última
 vez, com as larguras, a pasta de cada terminal, os arquivos, o Git e o Claude na última conversa. Não
 voltam os programas que estavam rodando, o texto dos terminais nem as variáveis dos notebooks.
 

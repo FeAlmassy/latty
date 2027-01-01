@@ -23,7 +23,7 @@
 # inteligencia = true
 # formatar_ao_salvar = true
 # avisos = true
-# menu_ao_abrir = true
+# menu_ao_abrir = true  # as telas de início do latty, da lacode e do lagit
 
 # Teclas que valem no editor com o Shift segurado: uma letra, ou "espaco".
 # Ao mudar alguma, tire o "# " do [andar] também, e deixe esta parte no fim do arquivo.

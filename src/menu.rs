@@ -88,7 +88,7 @@ impl Row {
             Smart => "Sugestões e erros no código",
             Format => "Formatar ao salvar",
             Alerts => "Avisar quando algo terminar",
-            Startup => "Abrir este menu ao iniciar",
+            Startup => "Telas de início ao abrir",
         }
     }
 

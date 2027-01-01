@@ -2617,3 +2617,134 @@ fn foto_codigo() {
     shot("32-geral", "right");
     shot("26-rodar", "escape cmd-z cmd-z cmd-z cmd-z f5");
 }
+
+/// Cada parte se apresenta ao abrir, sem atrapalhar quem já sabe o que quer.
+#[gpui::test]
+fn telas_de_inicio(cx: &mut TestAppContext) {
+    let dir = project();
+    let mode = |w: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        w.read_with(cx, |w, _| w.mode_name())
+    };
+    {
+        // latty: Esc vai ao terminal; a vírgula abre as preferências
+        let (w, cx) = open(dir.path(), Start::Terminal, cx);
+        assert_eq!(mode(&w, cx), "INÍCIO");
+        cx.simulate_keystrokes(",");
+        assert_eq!(mode(&w, cx), "MENU");
+        cx.simulate_keystrokes("escape");
+        assert_eq!(mode(&w, cx), "TERMINAL");
+    }
+    {
+        // as setas e o Enter: a segunda linha é o explorador
+        let (w, cx) = open(dir.path(), Start::Terminal, cx);
+        cx.simulate_keystrokes("down enter");
+        assert_eq!(mode(&w, cx), "EXPLORADOR");
+        assert!(!summary(&w, cx).contains("lacode"));
+    }
+    // lacode: o teclado fica no explorador, e o primeiro arquivo toma o lugar dela
+    let (w, cx) = open(dir.path(), Start::Folder, cx);
+    assert!(summary(&w, cx).ends_with("] lacode"));
+    let saved = w.read_with(cx, |w, cx| w.session_now(cx));
+    assert_eq!(saved.columns.len(), 1, "as boas-vindas não são guardadas");
+    cx.simulate_keystrokes("enter");
+    assert!(summary(&w, cx).ends_with(" [a.txt]"));
+
+    // lagit: some na primeira tecla, que também faz o que sempre faz
+    lagit::git::run(dir.path(), &["init", "-q"]).unwrap();
+    cx.simulate_keystrokes("cmd-g");
+    cx.run_until_parked();
+    assert!(w.read_with(cx, |w, cx| w.git_welcoming(cx)));
+    cx.simulate_keystrokes("down");
+    assert!(!w.read_with(cx, |w, cx| w.git_welcoming(cx)));
+    // e só uma vez por janela
+    cx.simulate_keystrokes("cmd-g cmd-g");
+    assert_eq!(mode(&w, cx), "GIT");
+    assert!(!w.read_with(cx, |w, cx| w.git_welcoming(cx)));
+}
+
+/// A tela de início cabe na menor janela, com a linha escolhida à vista.
+#[gpui::test]
+fn tela_de_inicio_cabe(cx: &mut TestAppContext) {
+    let dir = project();
+    let (_w, cx) = open(dir.path(), Start::Terminal, cx);
+    for (width, height) in [(1440.0, 900.0), (480.0, 320.0)] {
+        cx.simulate_resize(size(px(width), px(height)));
+        for _ in 0..9 {
+            cx.simulate_keystrokes("down");
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            let line = cx.debug_bounds("inicio-linha").unwrap();
+            assert!(line.top() >= px(0.0) && line.bottom() <= px(height));
+            assert!(line.left() >= px(0.0) && line.right() <= px(width));
+        }
+    }
+}
+
+/// As telas de início em fotos: `cargo test -p latty foto_inicio -- --ignored`
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; rode quando mexer no visual"]
+fn foto_inicio() {
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = project();
+    repository(dir.path());
+    std::fs::write(dir.path().join("a.txt"), "dois\n").unwrap();
+    let before = (*latty_base::config::get()).clone();
+    let wide = (1440.0, 900.0);
+    for (name, start, (width, height), keys, theme) in [
+        ("44-inicio-latty", Start::Terminal, wide, "", "mocha"),
+        ("44-inicio-claro", Start::Terminal, wide, "", "papel"),
+        (
+            "44-inicio-menor",
+            Start::Terminal,
+            (480.0, 320.0),
+            "",
+            "mocha",
+        ),
+        ("45-inicio-lacode", Start::Folder, wide, "", "mocha"),
+        ("46-inicio-lagit", Start::Folder, wide, "cmd-g", "mocha"),
+    ] {
+        let mut c = before.clone();
+        c.tema = theme.into();
+        latty_base::config::set(c);
+        cx.update(latty_base::theme::init);
+        let window = cx
+            .open_window(size(px(width), px(height)), |window, cx| {
+                let w = cx.new(|cx| Workspace::new(dir.path().into(), start, window, cx));
+                cx.new(|cx| crate::frame(w, window, cx))
+            })
+            .unwrap();
+        cx.run_until_parked();
+        for key in keys.split_whitespace() {
+            let key = Keystroke::parse(key).unwrap();
+            cx.update_window(window.into(), |_, window, cx| {
+                window.draw(cx).clear(cx);
+                window.dispatch_keystroke(key, cx)
+            })
+            .unwrap();
+        }
+        for _ in 0..16 {
+            cx.advance_clock(Duration::from_millis(25));
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        cx.update_window(window.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(out.join(format!("{name}.png")))
+            .unwrap();
+    }
+    latty_base::config::set(before);
+}

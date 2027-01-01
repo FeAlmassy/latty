@@ -85,6 +85,9 @@
 ## Feito na v0.25.0
 - [x] Explorador: pasta que é um repositório git tem o ícone roxo
 
+## Feito na v0.26.0
+- [x] Telas de início do latty, da lacode e do lagit, com o nome em letras grandes
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Buscar no que já passou no terminal

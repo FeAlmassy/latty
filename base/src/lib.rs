@@ -7,6 +7,7 @@ pub mod links;
 pub mod picker;
 pub mod theme;
 pub mod trash;
+pub mod welcome;
 
 use std::path::PathBuf;
 
