@@ -1,0 +1,20 @@
+[package]
+name = "lanotes"
+version = "0.1.0"
+edition = "2024"
+description = "lanotes: as notas do latty, no teclado"
+publish = false
+# compila junto com o latty, que precisa estar na pasta ao lado
+workspace = "../latty"
+
+[dependencies]
+latty-base.workspace = true
+gpui.workspace = true
+gpui-component.workspace = true
+
+[features]
+# o latty confere o texto da nota nos testes
+test-support = []
+
+[dev-dependencies]
+tempfile.workspace = true
