@@ -1,23 +1,43 @@
 # latty (lazy tty)
 
-Terminal, IDE, Git, notas, PDFs, imagens e tabelas na mesma janela, em tiles, tudo no teclado.
-Feito em Rust, para Mac e Linux. O nome é lazy + tty, o nome clássico
-do terminal no Unix, como em kitty e ghostty.
+**Um terminal com tudo o que um dev precisa para não se distrair.**
 
-São seis partes, cada uma no seu repositório:
+Normalmente há uma janela para o terminal, outra para o editor de código, outra para o Git, outra para as notas, outra para o
+PDF, e o dia passa pulando entre elas. No latty, tudo isso fica lado a lado na mesma janela, e você anda de um para o outro
+pelo teclado.
 
-| Parte | O que é | Pasta |
+- **Eficiência:** tudo se faz sem o mouse, e sem decorar modos e comandos como os do Vim. `Cmd + K` mostra os atalhos do que
+  está em uso.
+- **Performance:** feito em Rust, desenhado pela placa de vídeo. Um PDF de 1.059 páginas abre em 11 milésimos de segundo, e uma
+  tabela de 1,5 milhão de linhas mostra o começo em 0,1 s.
+- **Escalabilidade:** cada parte é um programa próprio, no seu repositório. Dá para crescer uma, ou criar outra, sem mexer no
+  resto. E arquivos enormes não travam: o ladata lê do disco só o que aparece na tela.
+- **Feito para trabalhar com o Claude:** a conversa fica num lado, e no outro aparece o que ele está mudando no código. Não
+  gostou de um trecho? `F6` desfaz só aquele.
+
+## O que tem dentro
+
+| Parte | Para que serve | Pasta |
 |---|---|---|
 | **latty** | o terminal e a janela que junta tudo | `~/latty` |
-| **lacode** | a IDE: editor, explorador e busca de arquivos | `~/lacode` |
-| **lagit** | o Git | `~/lagit` |
-| **lanotes** | as notas | `~/lanotes` |
-| **lapdf** | os PDFs de estudo e as imagens | `~/lapdf` |
-| **ladata** | as tabelas: CSV, Excel, Parquet e DuckDB | `~/ladata` |
+| **lacode** | escrever e rodar código, e ler Markdown formatado | `~/lacode` |
+| **lagit** | ver e guardar as versões do projeto, com o Git | `~/lagit` |
+| **lanotes** | anotar ao lado do código | `~/lanotes` |
+| **lapdf** | ler PDFs, voltando na página em que parou, e ver imagens | `~/lapdf` |
+| **ladata** | abrir tabelas: CSV, Excel, Parquet e DuckDB | `~/ladata` |
 
 As seis pastas precisam ficar lado a lado: o latty usa as outras para compilar.
 
-> Status: **v0.8.0, protótipo** (31/12/2026). Usado só no Mac até agora.
+## Por que não o VS Code?
+
+O VS Code faz muito mais coisas e tem extensão para tudo. O latty é para quem quer algo mais simples e direto, com tudo no teclado.
+
+## A história
+
+O latty é um projeto pessoal, começado em 31/12/2026. Quem o criou não programa: decide cada detalhe, e o Claude escreve o código.
+O nome é lazy + tty, o nome clássico do terminal no Unix, como em kitty e ghostty.
+
+> Ainda é novo. Roda no Mac; o código também é feito para Linux, mas ainda não foi aberto num Linux de verdade.
 
 ## Como abrir
 
