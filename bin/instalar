@@ -13,18 +13,25 @@ if command -v pacman >/dev/null 2>&1; then
   fi
 fi
 cargo build --release -j5
-# os comandos `lacode`, `lagit`, `lanotes` e `lapdf`, ao lado do `latty`; nunca troca um que já exista
+# a biblioteca do DuckDB, que o ladata usa e a compilação baixou
+DUCKDB=$(find target/duckdb-download -name 'libduckdb.dylib' -o -name 'libduckdb.so' 2>/dev/null | xargs ls -t 2>/dev/null | head -1)
+if [ ! -f "$DUCKDB" ]; then
+  echo "Não achei a biblioteca do DuckDB em target/duckdb-download; não instalei." >&2
+  exit 1
+fi
+# os comandos `lacode`, `lagit`, `lanotes`, `lapdf` e `ladata`, ao lado do `latty`; nunca troca um que já exista
 BIN="$HOME/.local/bin"
 if [ "$(uname)" = Linux ] && [ ! -e "$BIN/latty" ] && [ ! -L "$BIN/latty" ]; then
   mkdir -p "$BIN"
   ln -s "$PWD/bin/latty" "$BIN/latty"
 fi
-for name in lacode lagit lanotes lapdf; do
+for name in lacode lagit lanotes lapdf ladata; do
   if [ -L "$BIN/latty" ] && [ ! -e "$BIN/$name" ] && [ ! -L "$BIN/$name" ]; then
     ln -s "$PWD/bin/$name" "$BIN/$name"
   fi
 done
 if [ "$(uname)" != Darwin ]; then
+  cp "$DUCKDB" target/release/
   DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
   mkdir -p "$DATA/applications" "$DATA/icons/hicolor/512x512/apps"
   cp assets/latty.png "$DATA/icons/hicolor/512x512/apps/latty.png"
@@ -56,6 +63,11 @@ mkdir -p "$NEW/Contents/MacOS" "$NEW/Contents/Resources" "$HOME/Applications"
 sed "s/VERSAO/$VERSION/" assets/Info.plist >"$NEW/Contents/Info.plist"
 cp assets/latty.icns "$NEW/Contents/Resources/"
 cp target/release/latty "$NEW/Contents/MacOS/"
+mkdir "$NEW/Contents/Frameworks"
+# o arquivo serve para dois tipos de Mac; fica só a parte deste
+LIB="$NEW/Contents/Frameworks/libduckdb.dylib"
+lipo "$DUCKDB" -thin "$(uname -m)" -output "$LIB" 2>/dev/null || cp "$DUCKDB" "$LIB"
+codesign --force --sign - "$LIB"
 codesign --force --sign - "$NEW"
 
 # nunca apaga um app de mesmo nome que não seja este

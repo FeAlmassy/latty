@@ -1,10 +1,10 @@
 # latty (lazy tty)
 
-Terminal, IDE, Git, notas, PDFs e imagens na mesma janela, em tiles, tudo no teclado.
+Terminal, IDE, Git, notas, PDFs, imagens e tabelas na mesma janela, em tiles, tudo no teclado.
 Feito em Rust, para Mac e Linux. O nome é lazy + tty, o nome clássico
 do terminal no Unix, como em kitty e ghostty.
 
-São cinco partes, cada uma no seu repositório:
+São seis partes, cada uma no seu repositório:
 
 | Parte | O que é | Pasta |
 |---|---|---|
@@ -13,8 +13,9 @@ São cinco partes, cada uma no seu repositório:
 | **lagit** | o Git | `~/lagit` |
 | **lanotes** | as notas | `~/lanotes` |
 | **lapdf** | os PDFs de estudo e as imagens | `~/lapdf` |
+| **ladata** | as tabelas: CSV, Excel, Parquet e DuckDB | `~/ladata` |
 
-As cinco pastas precisam ficar lado a lado: o latty usa as outras para compilar.
+As seis pastas precisam ficar lado a lado: o latty usa as outras para compilar.
 
 > Status: **v0.8.0, protótipo** (31/12/2026). Usado só no Mac até agora.
 
@@ -42,10 +43,10 @@ lagit                 # Git da pasta atual (o mesmo que Cmd + G)
 lagit ~/outro-projeto # Git de outra pasta, sem sair da atual
 ```
 
-E `lanotes` abre as suas notas (o mesmo que `Cmd + N`). `lapdf livro.pdf` abre um PDF, e
-`lapdf foto.png` uma imagem.
+E `lanotes` abre as suas notas (o mesmo que `Cmd + N`). `lapdf livro.pdf` abre um PDF,
+`lapdf foto.png` uma imagem e `ladata vendas.csv` uma tabela.
 
-Fora do latty, o `lacode`, o `lagit`, o `lanotes` e o `lapdf` abrem um latty novo.
+Fora do latty, o `lacode`, o `lagit`, o `lanotes`, o `lapdf` e o `ladata` abrem um latty novo.
 
 Para instalar, ou depois de mudar o código: `~/latty/bin/instalar`. Ele compila e põe o `latty.app` em
 `~/Applications`; o comando `latty` abre esse mesmo app.
@@ -64,10 +65,11 @@ gh repo clone FeAlmassy/lacode
 gh repo clone FeAlmassy/lagit
 gh repo clone FeAlmassy/lanotes
 gh repo clone FeAlmassy/lapdf
+gh repo clone FeAlmassy/ladata
 ~/latty/bin/instalar  # se faltar algum pacote, diz qual comando rodar
 ```
 
-Depois, abra pelo menu de programas ou com `latty`. Para atualizar: `git pull` nas cinco pastas e `bin/instalar` de novo.
+Depois, abra pelo menu de programas ou com `latty`. Para atualizar: `git pull` nas seis pastas e `bin/instalar` de novo.
 
 - A tecla principal é `Alt`. O Omarchy usa a `Super`, então os dois não brigam.
 - A força do desfoque é a do Hyprland, na configuração dele.
@@ -225,6 +227,10 @@ e `Esc` volta à lista. São arquivos de texto em `~/Notas`, então o Claude tam
 **PDFs:** abrem num tile, pelo explorador, pelo `Cmd + P` ou com `lapdf livro.pdf`, sempre na página em que você parou. `m`
 marca a página, `v` mostra só as marcadas, e `g` vai para uma página. Mais no
 [README do lapdf](https://github.com/FeAlmassy/lapdf).
+
+**Tabelas:** CSV, TSV, Excel, `ods`, Parquet e DuckDB abrem num tile, pelo explorador, pelo `Cmd + P`, com `Cmd + clique` no
+terminal ou com `ladata vendas.csv`. `/` filtra (`idade > 30`, `cidade = Recife`), `o` ordena, `g` mostra o gráfico da coluna,
+`Enter` a linha inteira, e `t` abre o CSV como texto. Só mostra, nunca muda o arquivo. O resto está no README do ladata.
 
 **Imagens:** abrem num tile, pelo explorador, pelo `Cmd + P`, com `Cmd + clique` no terminal ou com `lapdf foto.png`. `← →` passam
 as outras da pasta, `=` e `-` mudam o tamanho, `0` volta a caber no tile, `1` mostra o tamanho real e `Cmd + C` copia. Abre PNG,

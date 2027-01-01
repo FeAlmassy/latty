@@ -3950,3 +3950,118 @@ fn tile_photos(prefix: &str, root: &Path, file: PathBuf, shots: &[(&str, &'stati
             .unwrap();
     }
 }
+
+/// A tabela do começo ao fim, pelo teclado: abrir, ordenar, filtrar, ver o texto.
+#[gpui::test]
+fn tabela_pelo_teclado(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.csv");
+    std::fs::write(&path, "nome,idade\nAna,30\nBia,9\nCaio,100\n").unwrap();
+    let (w, cx) = open(dir.path(), Start::File(path.clone()), cx);
+    assert!(summary(&w, cx).ends_with("[p.csv]"));
+    let table = w.read_with(cx, |w, _| w.focused_table()).unwrap();
+    let see = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        table.read_with(cx, |t, _| {
+            (t.cell().unwrap_or_default().to_string(), t.place())
+        })
+    };
+    let at = |cell: &str, place: &str| (cell.to_string(), place.to_string());
+    assert_eq!(see(cx), at("Ana", "linha 1 de 3"));
+    cx.simulate_keystrokes("right o");
+    assert_eq!(see(cx), at("9", "linha 1 de 3"));
+    cx.simulate_keystrokes("o");
+    assert_eq!(see(cx), at("100", "linha 1 de 3"));
+    // errar o nome da coluna não fecha a pergunta
+    cx.simulate_keystrokes("/");
+    cx.simulate_input("altura > 9");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(see(cx).1, "linha 1 de 3");
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("idade > 9");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(see(cx), at("100", "linha 1 de 2"));
+    cx.simulate_keystrokes("down space");
+    assert_eq!(see(cx), at("30", "linha 1 de 1"));
+    cx.simulate_keystrokes("escape g enter");
+    assert_eq!(see(cx).1, "linha 1 de 3");
+    cx.simulate_keystrokes("cmd-c");
+    let copied = cx.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(copied.as_deref(), Some("100"));
+
+    // mudou no disco: a ordem continua
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(&path, "nome,idade\nAna,30\nDavi,200\n").unwrap();
+    cx.executor().advance_clock(Duration::from_secs(2));
+    assert_eq!(see(cx), at("200", "linha 1 de 2"));
+
+    // o mesmo arquivo no editor, e de volta
+    cx.simulate_keystrokes("t");
+    assert!(summary(&w, cx).ends_with("p.csv [p.csv]"));
+    assert!(w.read_with(cx, |w, _| w.focused_editor()).is_some());
+    let saved = w.read_with(cx, |w, cx| w.session_now(cx));
+    assert_eq!(saved.columns.len(), 3);
+}
+
+/// `TABELAS=pasta cargo test -p latty foto_tabelas -- --ignored`, com os `vendas.*` nela.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; precisa de uma pasta com tabelas"]
+fn foto_tabelas() {
+    let folder = PathBuf::from(std::env::var("TABELAS").unwrap());
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    for (file, shots) in [
+        (
+            "vendas.csv",
+            vec![
+                ("csv", ""),
+                ("grafico-data", "right g"),
+                ("grafico-texto", "right right"),
+                ("grafico-numero", "right right right"),
+                ("filtro", "left left left space right right right o"),
+                ("linha", "enter"),
+                ("pergunta", "/"),
+            ],
+        ),
+        ("vendas-br.csv", vec![("br", "")]),
+        ("vendas.xlsx", vec![("excel", ""), ("excel-aba", "a")]),
+        ("vendas.parquet", vec![("parquet", "")]),
+    ] {
+        let window = cx
+            .open_window(size(px(1300.0), px(800.0)), |window, cx| {
+                let start = Start::File(folder.join(file));
+                let w = cx.new(|cx| new_workspace(folder.clone(), start, window, cx));
+                cx.new(|cx| crate::frame(w, window, cx))
+            })
+            .unwrap();
+        for (name, keys) in shots {
+            for key in keys.split_whitespace() {
+                let key = Keystroke::parse(key.to_string().leak()).unwrap();
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.dispatch_keystroke(key, cx)
+                })
+                .unwrap();
+                cx.run_until_parked();
+            }
+            for _ in 0..12 {
+                cx.advance_clock(Duration::from_millis(25));
+                cx.run_until_parked();
+                std::thread::sleep(Duration::from_millis(20));
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .unwrap();
+            }
+            let image = cx.capture_screenshot(window.into()).unwrap();
+            image.save(out.join(format!("tabela-{name}.png"))).unwrap();
+        }
+    }
+}

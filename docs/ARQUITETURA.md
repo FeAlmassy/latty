@@ -8,7 +8,7 @@
 | `alacritty_terminal` 0.26 | motor do terminal: roda o shell e interpreta a saída |
 
 ## Partes
-`latty` usa `lacode`, `lagit`, `lanotes` e `lapdf`; todos usam `latty-base`, e não se conhecem entre si.
+`latty` usa `lacode`, `lagit`, `lanotes`, `lapdf` e `ladata`; todos usam `latty-base`, e não se conhecem entre si.
 Quando um deles quer abrir um arquivo, emite `latty_base::OpenFile` e o latty decide onde.
 As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do latty.
 
@@ -54,6 +54,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `~/lacode/src/notebook/output.rs` | resultados na tela |
 | `~/lacode/src/notebook/kernel.rs`, `kernel.py`, `latty_graficos.py` | o Python que roda as células |
 | `~/lacode/src/run.rs` | o comando para rodar cada tipo de arquivo |
+| `~/ladata/src/table.rs`, `value.rs` | lê CSV, Excel e Parquet; entende números e datas, sem tela |
+| `~/ladata/src/query.rs` | filtro, ordem, resumo e faixas do gráfico, sem tela |
+| `~/ladata/src/view.rs` | tile de tabela |
 | `~/lagit/src/git.rs` | conversa com o programa `git`, sem tela |
 | `~/lagit/src/conflict.rs`, `hunks.rs`, `stash.rs` | conflitos, trechos e mudanças guardadas, sem tela |
 | `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches, histórico, guardadas e Claude |
@@ -95,6 +98,11 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Comando `lacode`:** cada janela escuta num endereço só dela (`~/.local/state/latty/janelas/<processo>.sock`) e o passa aos
   seus terminais em `LATTY_SOCKET`. O `bin/lacode` chama `latty --lacode <caminho>`, que não abre janela: manda o caminho
   e sai. `Workspace::listen` recebe e abre. Sem janela para atender (código 3), o `bin/lacode` abre um latty novo.
+- **Tabelas:** `Workspace::open_file` manda para `open_table` o que `ladata::is` reconhece; `open_text` abre no editor (tecla
+  `t`, ou quando se pede uma linha do CSV). O mesmo arquivo pode estar nos dois. `DataView` desenha só as células à vista,
+  com a própria rolagem: a lista do gpui conta em pixels e treme com milhões de linhas. Trocar a tabela corta na hora as
+  linhas que não existem mais, porque a busca nova só chega depois.
+- **Comando `ladata`:** confere o arquivo e chama o `bin/lacode`, que já abre qualquer arquivo na janela certa.
 - **Comando `lagit`:** usa o mesmo endereço, com `git:` antes da pasta (`latty --lagit <pasta>`). Confere antes se a pasta
   tem Git. A janela responde `ok`; um latty aberto antes da v0.24.0 não responde, e o comando pede para reabri-lo.
   Sem janela, o `bin/lagit` abre uma nova com `latty --git <pasta>` (`Start::Git`).
@@ -229,6 +237,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   com `window.on_mouse_event` no `paint` (veja o terminal).
 - **Depois de digitar, o GPUI ignora arquivos soltos na janela** até o mouse se mexer, e arrastar não conta como mexer.
   `Workspace::wake_mouse` contorna isso; o teste `arrastar_arquivos` cobre.
+- **DuckDB (`ladata/src/db.rs`):** é uma biblioteca à parte, baixada na compilação para `target/duckdb-download`. O `build.rs` diz
+  ao programa onde procurar, e o `bin/instalar` a leva junto; só `cargo build` não basta para o app abrir.
 - **Imagem na placa de vídeo:** um lado acima de 8.000 pontos é reduzido (`lapdf/src/picture.rs`), e `drop_image` precisa ser
   chamado ao trocar, senão a memória só cresce. O gpui desenha SVG com o dobro do tamanho pedido.
 - **Modo leitura (`lacode/src/reading.rs`):** é o mesmo tile e o mesmo `FileEditor`, só que o teclado fica com o texto formatado

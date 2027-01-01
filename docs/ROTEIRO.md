@@ -125,6 +125,9 @@
 ## Feito na v0.37.0
 - [x] Imagens num tile, com o lapdf
 
+## Feito na v0.38.0
+- [x] Tabelas com o ladata: CSV, Excel, Parquet e DuckDB, com filtro, ordem e gráfico
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)

@@ -1,0 +1,20 @@
+#!/bin/sh
+# ladata <arquivo>   abre a tabela na janela do latty em que você está; fora dele, abre um latty
+case "$1" in
+"" | -h | --help)
+  echo "ladata <arquivo>     abre uma tabela: csv, tsv, xlsx, xls, ods, parquet ou duckdb"
+  exit
+  ;;
+esac
+if [ ! -f "$1" ]; then
+  echo "Não existe: $1" >&2
+  exit 1
+fi
+case "$(printf %s "$1" | tr '[:upper:]' '[:lower:]')" in
+*.csv | *.tsv | *.xlsx | *.xlsm | *.xlsb | *.xls | *.ods | *.parquet | *.duckdb) ;;
+*)
+  echo "Não sei abrir como tabela: $1" >&2
+  exit 1
+  ;;
+esac
+exec "$(cd "$(dirname "$(readlink -f "$0")")" && pwd)/lacode" "$1"

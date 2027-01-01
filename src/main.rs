@@ -37,7 +37,8 @@ latty <pasta>        abre a pasta no explorador
 latty <arquivo>      abre o arquivo no editor
 
 Num terminal do latty, `lacode .` abre a pasta, `lagit` abre o Git dela,
-`lanotes` abre as notas e `lapdf livro.pdf` abre um PDF, na mesma janela.";
+`lanotes` abre as notas, `lapdf livro.pdf` abre um PDF e `ladata vendas.csv`
+abre uma tabela, na mesma janela.";
 
 /// Pasta do projeto e o que mostrar, a partir do que foi digitado.
 fn parse(arg: Option<PathBuf>, cwd: PathBuf, home: PathBuf) -> (PathBuf, Start) {
@@ -66,6 +67,7 @@ pub fn init(cx: &mut App) {
     lacode::bind_keys(cx);
     lagit::bind_keys(cx);
     lapdf::bind_keys(cx);
+    ladata::bind_keys(cx);
     workspace::bind_keys(cx);
     // por último: numa nota, Shift+Enter não é o "rodar" do editor
     lanotes::bind_keys(cx);

@@ -1,13 +1,14 @@
 # latty (lazy tty)
 
-Terminal + IDE + Git + notas + PDFs em tiles, para Mac e Linux, em Rust. São cinco repositórios, em
+Terminal + IDE + Git + notas + PDFs + tabelas em tiles, para Mac e Linux, em Rust. São seis repositórios, em
 pastas lado a lado, que compilam juntos (o `Cargo.toml` daqui é o principal):
-- `~/latty` (FeAlmassy/latty): janela, tiles, terminal, menu iniciar. `base/` é o que os cinco dividem.
+- `~/latty` (FeAlmassy/latty): janela, tiles, terminal, menu iniciar. `base/` é o que os seis dividem.
 - `~/lacode` (FeAlmassy/lacode): editor, explorador, buscas, ajuda no código. A Lide antiga, em Neovim,
   está em `~/lacode/neovim` e o comando `lide` ainda a usa: não apague.
 - `~/lagit` (FeAlmassy/lagit): o Git.
 - `~/lanotes` (FeAlmassy/lanotes): as notas.
 - `~/lapdf` (FeAlmassy/lapdf): os PDFs.
+- `~/ladata` (FeAlmassy/ladata): as tabelas (CSV, Excel, Parquet, DuckDB).
 
 Quem usa não programa: o Claude
 escreve todo o código. Fale em português simples, sem jargão.
@@ -17,18 +18,18 @@ escreve todo o código. Fale em português simples, sem jargão.
 2. `docs/DECISOES.md` tem o que já foi decidido. Não reabra sem motivo.
 
 ## Comandos
-- `cargo test --workspace`: as cinco partes, em menos de 1 s depois de compilado
+- `cargo test --workspace`: as seis partes, em menos de 1 s depois de compilado
 - `cargo test -p latty foto -- --ignored`: gera imagens em `target/fotos/`. Mexeu no visual, olhe as fotos.
 - `cargo test -p latty ide_em_ -- --include-ignored`: a ajuda no código com os programas de verdade
   (`rust-analyzer`, `ty`, `clangd`). Mexeu em `lsp.rs`, `assist.rs` ou `edits.rs`, rode.
-- `cargo clippy --workspace --all-targets`, e `cargo fmt` em cada uma das cinco pastas, antes de commitar
+- `cargo clippy --workspace --all-targets`, e `cargo fmt` em cada uma das seis pastas, antes de commitar
 - `bin/instalar`: compila e põe o `latty.app` em `~/Applications`, que é o que o Dock e o comando `latty`
   abrem. **Só `cargo build --release` não atualiza o app do usuário.**
 
 ## Ao terminar uma mudança
 1. Testes passando.
 2. **Sempre** atualize os documentos afetados (pedido do usuário) e ponha uma entrada em
-   `docs/DIARIO.md`. Mexeu na lacode, no lagit, na lanotes ou no lapdf, veja também o README de lá.
+   `docs/DIARIO.md`. Mexeu na lacode, no lagit, na lanotes, no lapdf ou no ladata, veja também o README de lá.
 3. Commit em português e push na `main` **de cada repositório que mudou**. Tag (`v0.2.0`...) quando a mudança for notável.
 
 ## Regras
