@@ -150,8 +150,9 @@ Verde = marcado, vermelho = ainda não.
 cores). O prompt é só um `❯`: verde se deu certo, vermelho se deu erro. O do seu
 Starship volta desligando "Prompt minimalista" no menu iniciar. `Shift+PageUp/PageDown` rola, `Cmd+C/V` copia e cola.
 
-**Links no terminal:** segure o `Cmd` e clique para abrir no navegador. Com o `Cmd` segurado, o link embaixo
-do mouse fica sublinhado. Vale também no Claude, no Gemini e no GPT.
+**Links:** segure o `Cmd` e clique para abrir no navegador. Com o `Cmd` segurado, o link embaixo
+do mouse fica sublinhado. Vale nos terminais (também no Claude, no Gemini e no GPT), no editor e nos
+notebooks. No texto formatado de um notebook, basta clicar.
 
 **Avisos:** quando um comando de mais de 10 segundos termina, um arquivo rodado com `F5` acaba, ou o Claude
 termina ou pede permissão, o latty avisa. Com ele na frente, aparece um sino laranja no nome do tile, na barra de

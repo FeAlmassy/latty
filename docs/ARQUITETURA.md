@@ -31,6 +31,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/app_tests.rs` | testes do latty inteiro, apertando teclas, e as fotos |
 | `base/src/config.rs` | preferências (`~/.config/latty/config.toml`): ler, mudar na hora, gravar |
 | `base/src/theme.rs`, `theme.json` | cores, fonte, cantos; o JSON é do editor |
+| `base/src/links.rs` | o que é um link, e a camada que os abre por cima de um texto |
 | `base/src/picker.rs` | lista com campo de busca (arquivos, comandos, fontes) |
 | `base/src/fuzzy.rs` | dá nota a cada resultado da busca |
 | `base/src/trash.rs` | manda para a Lixeira |
@@ -70,6 +71,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Links:** com a tecla principal segurada, `links::link_at` procura na hora o link embaixo do mouse: o que o
   programa marcou (OSC 8) ou um endereço escrito, mesmo quebrado em linhas pelo terminal. Abre ao soltar o
   botão no mesmo link (`cx.open_url`). O `Workspace` redesenha quando a tecla muda, porque só o tile em uso recebe teclas.
+- **Links fora do terminal:** `latty_base::links::layer` é uma camada invisível por cima do texto. Ela pega o
+  clique antes dele (`Capture`), e só com a tecla segurada e um link embaixo. O editor e as células usam
+  `editor::link_layer`; os resultados, `links::text`; o texto formatado, `output::markdown`.
 - **Arquivos:** a cada 700 ms o editor olha se o arquivo mudou no disco. Sem edição
   pendente, recarrega. Com edição, avisa no título e pergunta antes de salvar por cima.
 - **Por cima dos tiles:** só uma coisa por vez, em `Overlay`. `sync` fecha o que estiver aberto e
@@ -167,4 +171,6 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **`screencapture` não funciona** pelo Claude Code (falta permissão). Use o teste `foto`.
 - **Na `foto`, uma tecla que depende da tela anterior** precisa de outro `shot`: ali a tela só
   é redesenhada entre um e outro.
+- **Duas pastas de trabalho não podem dividir o `target`:** uma usa o que a outra compilou, e surgem erros sem
+  sentido. Dê a cada uma o seu `CARGO_TARGET_DIR` (mas não ao rodar `bin/instalar`, que lê `target/`).
 - **Terminal nos testes:** vive em outra thread, então use `wait`, que espera de verdade.

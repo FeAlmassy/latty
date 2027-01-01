@@ -448,7 +448,7 @@ impl Terminal {
 
     fn mouse_down(&mut self, e: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.pressed = None;
-        if links::key_held(&e.modifiers) {
+        if latty_base::links::key_held(&e.modifiers) {
             self.pressed = self.link_at(e.position);
             if self.pressed.is_some() {
                 return;
@@ -487,7 +487,7 @@ impl Terminal {
         let was = self.mouse;
         self.mouse = over.then_some(e.position);
         // o sublinhado do link acompanha o mouse
-        if was != self.mouse && links::key_held(&e.modifiers) {
+        if was != self.mouse && latty_base::links::key_held(&e.modifiers) {
             cx.notify();
         }
         if !self.selecting || e.pressed_button != Some(MouseButton::Left) {
@@ -793,7 +793,7 @@ impl Element for Screen {
             let line = text_system.shape_line(run.text.into(), theme::font_size(), &[style], force);
             frame.lines.push((run.row, run.col, line));
         }
-        if links::key_held(&window.modifiers())
+        if latty_base::links::key_held(&window.modifiers())
             && let Some(link) = terminal.mouse.and_then(|p| terminal.link_at(p))
         {
             let offset = terminal.term.lock().grid().display_offset() as i32;

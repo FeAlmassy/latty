@@ -338,6 +338,143 @@ fn clicar_no_link_abre_o_navegador(cx: &mut TestAppContext) {
     assert_eq!(clipboard(cx).as_deref(), Some("antes"));
 }
 
+/// Clica na tela toda, de pouco em pouco, e diz os links que abriram.
+fn click_everywhere(cx: &mut VisualTestContext, held: bool) -> Vec<String> {
+    let key = Modifiers {
+        platform: held && cfg!(target_os = "macos"),
+        alt: held && cfg!(not(target_os = "macos")),
+        ..Default::default()
+    };
+    let size = cx.update(|window, _| window.viewport_size());
+    let mut found = Vec::new();
+    for y in (40..f32::from(size.height) as usize - 40).step_by(15) {
+        for x in (10..f32::from(size.width) as usize).step_by(90) {
+            let at = point(px(x as f32), px(y as f32));
+            cx.simulate_mouse_move(at, None, key);
+            cx.simulate_click(at, key);
+            found.extend(cx.opened_url().filter(|u| !found.contains(u)));
+        }
+    }
+    found
+}
+
+#[gpui::test]
+fn link_no_editor_abre(cx: &mut TestAppContext) {
+    // só um arquivo: os cliques também passam pelo explorador
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("b.rs");
+    let text = "// é ação: https://a.com/um.\nfn main() {}\n// (http://b.com/dois)\n";
+    std::fs::write(&file, text).unwrap();
+    let (w, cx) = open(dir.path(), Start::File(file), cx);
+    cx.run_until_parked();
+    cx.write_to_clipboard(ClipboardItem::new_string("antes".into()));
+    assert!(click_everywhere(cx, false).is_empty());
+    let found = click_everywhere(cx, true);
+    assert_eq!(found, ["https://a.com/um", "http://b.com/dois"]);
+    assert_eq!(clipboard(cx).as_deref(), Some("antes"));
+    let e = w.read_with(cx, |w, _| w.focused_editor().unwrap());
+    assert_eq!(e.read_with(cx, |e, cx| e.text(cx)), text);
+}
+
+fn notebook_com_links(file: &Path) {
+    let text = serde_json::json!({
+        "cells": [
+            { "cell_type": "markdown", "metadata": {},
+              "source": "[uma pagina para abrir](https://a.com/texto)\n\n[um arquivo para nao abrir](file:///etc)" },
+            { "cell_type": "code", "metadata": {}, "execution_count": 1,
+              "source": "# veja https://a.com/codigo",
+              "outputs": [
+                { "output_type": "stream", "name": "stdout", "text": "oi\nem https://a.com/saida agora\n" },
+                { "output_type": "execute_result", "metadata": {}, "execution_count": 1, "data": {
+                    "text/html": "<table><tr><th>onde</th></tr><tr><td>https://a.com/tabela</td></tr></table>" } },
+            ] },
+        ],
+        "metadata": {}, "nbformat": 4, "nbformat_minor": 4,
+    });
+    std::fs::write(file, text.to_string()).unwrap();
+}
+
+#[gpui::test]
+fn link_no_notebook_abre(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("n.ipynb");
+    notebook_com_links(&file);
+    let (_, cx) = open(dir.path(), Start::File(file), cx);
+    cx.run_until_parked();
+    // no texto formatado basta o clique
+    assert_eq!(click_everywhere(cx, false), ["https://a.com/texto"]);
+    let found = click_everywhere(cx, true);
+    for part in ["texto", "codigo", "saida", "tabela"] {
+        assert!(
+            found.contains(&format!("https://a.com/{part}")),
+            "{part}: {found:?}"
+        );
+    }
+    assert_eq!(found.len(), 4, "{found:?}");
+}
+
+/// Links sublinhados no editor e no notebook, com o Cmd segurado.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore]
+fn foto_links_ide() {
+    let dir = tempfile::tempdir().unwrap();
+    let code = dir.path().join("b.rs");
+    let long = format!("// https://a.com/{}fim\n", "comprido/".repeat(20));
+    std::fs::write(&code, format!("// veja https://a.com/um, e volte\n{long}")).unwrap();
+    let book = dir.path().join("n.ipynb");
+    notebook_com_links(&book);
+    for (name, file) in [("38-link-editor", code), ("39-link-notebook", book)] {
+        let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+        let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+            gpui_platform::current_headless_renderer()
+        });
+        cx.allow_parking();
+        cx.update(crate::init);
+        let window = cx
+            .open_window(size(px(900.0), px(400.0)), |window, cx| {
+                let root = dir.path().into();
+                let w = cx.new(|cx| Workspace::new(root, Start::File(file), window, cx));
+                cx.new(|cx| Root::new(w, window, cx))
+            })
+            .unwrap();
+        for _ in 0..20 {
+            cx.advance_clock(Duration::from_millis(25));
+            cx.run_until_parked();
+        }
+        let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+        std::fs::create_dir_all(&out).unwrap();
+        // desce com o mouse e fotografa cada lugar em que aparece a mãozinha
+        let ys: &[f32] = if name.starts_with("38") {
+            &[88.0, 111.0]
+        } else {
+            &[165.0, 228.0, 277.0]
+        };
+        for (i, y) in ys.iter().enumerate() {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+                let event = gpui::MouseMoveEvent {
+                    position: point(px(400.0), px(*y)),
+                    modifiers: Modifiers {
+                        platform: true,
+                        ..Default::default()
+                    },
+                    pressed_button: None,
+                };
+                window.dispatch_event(gpui::PlatformInput::MouseMove(event), cx);
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+            cx.capture_screenshot(window.into())
+                .unwrap()
+                .save(out.join(format!("{name}-{i}.png")))
+                .unwrap();
+        }
+    }
+}
+
 /// O link sublinhado, com o Cmd segurado.
 #[cfg(target_os = "macos")]
 #[test]

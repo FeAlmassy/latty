@@ -36,7 +36,7 @@ use latty_base::{
 };
 
 use crate::{
-    alerts, links,
+    alerts,
     menu::{Menu, MenuEvent},
     session::{self, Saved, Session, SessionFile},
     shortcuts::{self, Keys, Page},
@@ -2414,7 +2414,7 @@ impl Render for Workspace {
             .key_context("Latty")
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, cx| {
                 // o link embaixo do mouse aparece e some com a tecla, em qualquer terminal
-                let links = links::key_held(&e.modifiers);
+                let links = latty_base::links::key_held(&e.modifiers);
                 if this.links != links {
                     this.links = links;
                     cx.notify();
