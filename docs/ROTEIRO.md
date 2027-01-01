@@ -113,6 +113,9 @@
 ## Feito na v0.33.0
 - [x] Notas ao lado do código, com a lanotes
 
+## Feito na v0.34.0
+- [x] PDFs com o lapdf: volta onde parou, páginas marcadas, e só as marcadas
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)
@@ -129,6 +132,7 @@
 - [ ] Ajuda no código em outras linguagens (JavaScript, Go...)
 - [ ] Depurador
 - [ ] Workspaces, layouts prontos
+- [ ] PDF: ir pelo número impresso na página, buscar texto, anotação em cada marca, lista dos livros já abertos
 - [ ] Notas: abrir links com `Cmd+clique`, como no editor
 
 ## Limitações conhecidas
@@ -142,7 +146,8 @@
   gráficos interativos (plotly, widgets). Só Python.
 - Link cortado com `…` (como nas tabelas dos notebooks, acima de 50 letras) não abre, para não ir à página errada.
 - Link comprido que o próprio programa quebra em linhas (e não o terminal) abre só até a quebra.
-- `Cmd+clique` em arquivo: nome com espaço só entre aspas, e pastas não abrem. Imagens e PDF mostram um aviso.
+- `Cmd+clique` em arquivo: nome com espaço só entre aspas, e pastas não abrem. Imagens mostram um aviso.
+- PDF: o número é o da folha no arquivo, não o impresso. Sem busca, sem copiar, sem links e sem PDF com senha.
 - lagit: arquivo novo ou que mudou de nome só se marca inteiro. Um rebase começado por fora precisa terminar por fora.
 - Clique do mouse não é enviado a programas do terminal (a rolagem é).
 - Recarregar um arquivo do disco apaga o histórico de desfazer dele.

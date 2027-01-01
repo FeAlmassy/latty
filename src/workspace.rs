@@ -31,6 +31,7 @@ use lacode::{
 };
 use lagit::{GitView, git::Status, review, view::Worked};
 use lanotes::NotesView;
+use lapdf::PdfView;
 use latty_base::{
     Act, OpenFile, Tip,
     config::{self, Config},
@@ -208,6 +209,7 @@ enum Tile {
     Notebook(Entity<Notebook>),
     Terminal(Entity<Terminal>),
     Git(Entity<GitView>),
+    Pdf(Entity<PdfView>),
     Notes(Entity<NotesView>),
     /// Boas-vindas da lacode, no lugar do primeiro arquivo.
     Welcome(Entity<Welcome>),
@@ -221,6 +223,7 @@ impl Tile {
             Tile::Notebook(n) => n.focus_handle(cx),
             Tile::Terminal(t) => t.focus_handle(cx),
             Tile::Git(g) => g.focus_handle(cx),
+            Tile::Pdf(v) => v.focus_handle(cx),
             Tile::Notes(n) => n.focus_handle(cx),
             Tile::Welcome(w) => w.focus_handle(cx),
         }
@@ -233,6 +236,7 @@ impl Tile {
             Tile::Notebook(n) => n.clone().into_any_element(),
             Tile::Terminal(t) => t.clone().into_any_element(),
             Tile::Git(g) => g.clone().into_any_element(),
+            Tile::Pdf(v) => v.clone().into_any_element(),
             Tile::Notes(n) => n.clone().into_any_element(),
             Tile::Welcome(w) => w.clone().into_any_element(),
         }
@@ -254,6 +258,13 @@ impl Tile {
         match self {
             Tile::Editor(e) => Some(file!(e)),
             Tile::Notebook(n) => Some(file!(n)),
+            // só mostra: nunca há o que salvar
+            Tile::Pdf(v) => Some(OpenedFile {
+                path: v.read(cx).path().to_path_buf(),
+                name: v.read(cx).name(),
+                dirty: false,
+                conflict: false,
+            }),
             _ => None,
         }
     }
@@ -983,7 +994,7 @@ impl Workspace {
     fn folder(&self, cx: &App) -> PathBuf {
         let found = match self.strip.focused().and_then(|id| self.tiles.get(&id)) {
             Some(Tile::Terminal(t)) => t.read(cx).folder(),
-            Some(tile @ (Tile::Editor(_) | Tile::Notebook(_))) => tile
+            Some(tile @ (Tile::Editor(_) | Tile::Notebook(_) | Tile::Pdf(_))) => tile
                 .file(cx)
                 .and_then(|f| f.path.parent().map(PathBuf::from)),
             Some(Tile::Git(g)) => Some(g.read(cx).dir().to_path_buf()),
@@ -1162,6 +1173,16 @@ impl Workspace {
             }
             return self.sync(window, cx);
         }
+        if lapdf::is(&path) && path.is_file() {
+            let view = PdfView::open(path, cx);
+            // a barra de baixo diz em que página está
+            cx.observe(&view, |_, _, cx| cx.notify()).detach();
+            cx.subscribe(&view, |this, _, say: &lapdf::view::Say, cx| {
+                this.say(say.0.clone(), cx)
+            })
+            .detach();
+            return self.show_file(Tile::Pdf(view), window, cx);
+        }
         if Notebook::is(&path) {
             match Notebook::open(path.clone(), window, cx) {
                 Ok(view) => {
@@ -1215,7 +1236,7 @@ impl Workspace {
             .filter(|id| {
                 matches!(
                     self.tiles.get(id),
-                    Some(Tile::Editor(_) | Tile::Notebook(_))
+                    Some(Tile::Editor(_) | Tile::Notebook(_) | Tile::Pdf(_))
                 )
             })
             .last();
@@ -1919,6 +1940,7 @@ impl Workspace {
                 None => 5,
             },
             Some(Tile::Notebook(_)) => 9,
+            Some(Tile::Pdf(_)) => 11,
             Some(Tile::Notes(_)) => 10,
             Some(Tile::Welcome(_)) | None => 2,
         };
@@ -1957,6 +1979,7 @@ impl Workspace {
             page("GPT", tips::gpt()),
             page("Notebook", notebook::tips()),
             page("Notas", tips::notes()),
+            page("PDF", lapdf::view::tips()),
         ];
         let keys = cx.new(|cx| Keys::new(pages, at, cx));
         keys.focus_handle(cx).focus(window, cx);
@@ -2177,6 +2200,7 @@ impl Workspace {
             Some(Tile::Editor(_)) => tips::editor(),
             Some(Tile::Notebook(_)) => notebook::tips(),
             Some(Tile::Git(g)) => g.read(cx).tips(),
+            Some(Tile::Pdf(_)) => lapdf::view::tips(),
             Some(Tile::Notes(n)) if n.read(cx).writing() => lanotes::view::writing_tips(),
             Some(Tile::Notes(_)) => lanotes::view::tips(),
             Some(Tile::Terminal(_)) => match id.and_then(|id| self.ai(id)) {
@@ -2414,7 +2438,7 @@ impl Workspace {
                     .map(|n| n.to_string_lossy().into_owned());
                 ("\u{f07b}", name.unwrap_or_else(|| "/".into()).into())
             }
-            tile @ (Tile::Editor(_) | Tile::Notebook(_)) => {
+            tile @ (Tile::Editor(_) | Tile::Notebook(_) | Tile::Pdf(_)) => {
                 let Some(f) = tile.file(cx) else {
                     return ("", "".into());
                 };
@@ -2425,6 +2449,7 @@ impl Workspace {
                 };
                 let icon = match tile {
                     Tile::Notebook(_) => "\u{f02d}",
+                    Tile::Pdf(_) => "\u{f1c1}",
                     _ => "\u{f044}",
                 };
                 (icon, format!("{}{mark}", f.name).into())
@@ -2644,6 +2669,7 @@ impl Workspace {
             Some(Tile::Explorer(_)) => ("EXPLORADOR".into(), p.yellow),
             Some(Tile::Editor(_) | Tile::Welcome(_)) => ("IDE".into(), p.blue),
             Some(Tile::Notebook(_)) => ("NOTEBOOK".into(), p.blue),
+            Some(Tile::Pdf(_)) => ("PDF".into(), p.red),
             Some(Tile::Git(_)) => ("GIT".into(), p.peach),
             Some(Tile::Notes(_)) => ("NOTAS".into(), p.yellow),
             Some(Tile::Terminal(_)) => self.program_mode(id.unwrap_or_default()),
@@ -2688,6 +2714,10 @@ impl Workspace {
                 true => ("ESCREVENDO", p.green),
                 false => ("LISTA", p.subtext),
             });
+        }
+        if let Some(Tile::Pdf(v)) = self.strip.focused().and_then(|id| self.tiles.get(&id)) {
+            let only = v.read(cx).only_marked();
+            return only.then_some(("MARCADAS", p.mauve));
         }
         let (_, e) = self.editor()?;
         let e = e.read(cx);
@@ -2778,6 +2808,12 @@ impl Workspace {
                 (left, n.place())
             }
             Some(Tile::Notes(n)) => (short(n.read(cx).path()), String::new()),
+            Some(Tile::Pdf(v)) => {
+                let v = v.read(cx);
+                let path = v.path().strip_prefix(&self.root);
+                let left = path.map_or_else(|_| short(v.path()), |p| p.display().to_string());
+                (left, v.status())
+            }
             _ => (short(&self.folder(cx)), String::new()),
         };
         let pill = |bg, fg| {
@@ -3110,6 +3146,13 @@ impl Workspace {
 
     pub fn session_now(&self, cx: &App) -> Session {
         self.session(cx)
+    }
+
+    pub fn focused_pdf(&self) -> Option<Entity<PdfView>> {
+        match &self.tiles[&self.strip.focused()?] {
+            Tile::Pdf(v) => Some(v.clone()),
+            _ => None,
+        }
     }
 
     pub fn focused_notebook(&self) -> Option<Entity<Notebook>> {

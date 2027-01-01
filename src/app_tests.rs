@@ -3462,3 +3462,141 @@ fn foto_inicio() {
     }
     latty_base::config::set(before);
 }
+
+/// O PDF do começo ao fim, pelo teclado: ler, marcar, ver só as marcadas, fechar e voltar.
+#[gpui::test]
+fn pdf_pelo_teclado(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let kept = tempfile::tempdir().unwrap();
+    cx.update(|cx| cx.set_global(lapdf::Folder(kept.path().into())));
+    let path = dir.path().join("livro.pdf");
+    std::fs::write(&path, lapdf::doc::sample(30)).unwrap();
+    let (w, cx) = open(dir.path(), Start::File(path.clone()), cx);
+    assert!(summary(&w, cx).ends_with("[livro.pdf]"));
+    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "PDF");
+    let see = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        let pdf = w.read_with(cx, |w, _| w.focused_pdf()).unwrap();
+        pdf.read_with(cx, |v, _| (v.status(), v.only_marked()))
+    };
+    let at = |status: &str, only| (status.to_string(), only);
+    assert_eq!(see(cx), at("página 1 de 30", false));
+
+    // sem marcas, não há o que mostrar
+    cx.simulate_keystrokes("v");
+    assert_eq!(see(cx), at("página 1 de 30", false));
+
+    cx.simulate_keystrokes("right right m");
+    assert_eq!(see(cx), at("\u{f02e} página 3 de 30 · 1 marcada", false));
+    // errar o número não fecha a pergunta
+    cx.simulate_keystrokes("g");
+    cx.simulate_input("99");
+    cx.simulate_keystrokes("enter cmd-a");
+    cx.simulate_input("20");
+    cx.simulate_keystrokes("enter m end m g");
+    cx.simulate_input("10");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(see(cx), at("página 10 de 30 · 3 marcadas", false));
+
+    // só as marcadas: começa na próxima, e o lugar no livro não se perde
+    cx.simulate_keystrokes("v");
+    assert_eq!(see(cx), at("\u{f02e} página 20 de 30 · 3 marcadas", true));
+    assert_eq!(w.read_with(cx, |w, cx| w.edit_mode_name(cx)), "MARCADAS");
+    cx.simulate_keystrokes("right right right");
+    assert_eq!(see(cx), at("\u{f02e} página 30 de 30 · 3 marcadas", true));
+    cx.simulate_keystrokes("home");
+    assert_eq!(see(cx), at("\u{f02e} página 3 de 30 · 3 marcadas", true));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(see(cx), at("página 10 de 30 · 3 marcadas", false));
+    cx.simulate_keystrokes("n");
+    assert_eq!(see(cx).0, "\u{f02e} página 20 de 30 · 3 marcadas");
+    cx.simulate_keystrokes("b v enter");
+    assert_eq!(see(cx), at("\u{f02e} página 3 de 30 · 3 marcadas", false));
+    // desmarcar nas marcadas tira da lista
+    cx.simulate_keystrokes("v m");
+    assert_eq!(see(cx), at("\u{f02e} página 20 de 30 · 2 marcadas", true));
+    cx.simulate_keystrokes("escape right");
+    assert_eq!(see(cx).0, "página 4 de 30 · 2 marcadas");
+
+    // fecha logo depois de andar, muda o nome do arquivo e abre de novo: volta onde parou
+    let saved = w.read_with(cx, |w, cx| w.session_now(cx));
+    assert!(format!("{saved:?}").contains("livro.pdf"));
+    cx.simulate_keystrokes("cmd-w");
+    cx.run_until_parked();
+    let new = dir.path().join("outro nome.pdf");
+    std::fs::rename(&path, &new).unwrap();
+    w.update_in(cx, |w, window, cx| w.open_path(&new, window, cx));
+    assert_eq!(see(cx), at("página 4 de 30 · 2 marcadas", false));
+
+    // refeito no disco, mais curto: não cai, e as marcas que sobram continuam
+    cx.simulate_keystrokes("end");
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(&new, lapdf::doc::sample(25)).unwrap();
+    cx.executor().advance_clock(Duration::from_secs(2));
+    assert_eq!(see(cx), at("página 25 de 25 · 1 marcada", false));
+}
+
+/// Um arquivo que não é PDF, com nome de PDF, só dá o aviso.
+#[gpui::test]
+fn pdf_com_defeito(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ruim.pdf");
+    std::fs::write(&path, "oi").unwrap();
+    let (w, cx) = open(dir.path(), Start::File(path), cx);
+    cx.simulate_keystrokes("right m v n g space = end");
+    assert!(summary(&w, cx).ends_with("[ruim.pdf]"));
+}
+
+/// `LIVRO=arquivo.pdf cargo test -p latty foto_pdf -- --ignored`
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; precisa de um PDF"]
+fn foto_pdf() {
+    let book = PathBuf::from(std::env::var("LIVRO").unwrap());
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let window = cx
+        .open_window(size(px(1300.0), px(850.0)), |window, cx| {
+            let start = Start::File(book.clone());
+            let w = cx.new(|cx| new_workspace(folder.path().into(), start, window, cx));
+            cx.new(|cx| crate::frame(w, window, cx))
+        })
+        .unwrap();
+    for (name, keys) in [
+        ("livro", ""),
+        ("marcada", "g 6 0 enter m g 1 2 0 enter m g 3 0 0 enter m"),
+        ("marcadas", "home v down down"),
+        ("duas", "- - - -"),
+        ("zoom", "escape 0 = = = ="),
+        ("pergunta", "0 g"),
+        ("atalhos", "escape cmd-k"),
+    ] {
+        for key in keys.split_whitespace() {
+            let key = Keystroke::parse(key.to_string().leak()).unwrap();
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_keystroke(key, cx)
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        for _ in 0..12 {
+            cx.advance_clock(Duration::from_millis(25));
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(20));
+            cx.update_window(window.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+        }
+        let image = cx.capture_screenshot(window.into()).unwrap();
+        image.save(out.join(format!("pdf-{name}.png"))).unwrap();
+    }
+}

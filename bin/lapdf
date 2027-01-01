@@ -1,0 +1,20 @@
+#!/bin/sh
+# lapdf <arquivo>   abre o PDF na janela do latty em que você está; fora dele, abre um latty
+case "$1" in
+"" | -h | --help)
+  echo "lapdf <arquivo.pdf>  abre o PDF na página em que você parou"
+  exit
+  ;;
+esac
+if [ ! -f "$1" ]; then
+  echo "Não existe: $1" >&2
+  exit 1
+fi
+case "$1" in
+*.[pP][dD][fF]) ;;
+*)
+  echo "Não é um PDF: $1" >&2
+  exit 1
+  ;;
+esac
+exec "$(cd "$(dirname "$(readlink -f "$0")")" && pwd)/lacode" "$1"

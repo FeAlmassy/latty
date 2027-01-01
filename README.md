@@ -1,10 +1,10 @@
 # latty (lazy tty)
 
-Terminal, IDE, Git e notas na mesma janela, em tiles, tudo no teclado.
+Terminal, IDE, Git, notas e PDFs na mesma janela, em tiles, tudo no teclado.
 Feito em Rust, para Mac e Linux. O nome é lazy + tty, o nome clássico
 do terminal no Unix, como em kitty e ghostty.
 
-São quatro partes, cada uma no seu repositório:
+São cinco partes, cada uma no seu repositório:
 
 | Parte | O que é | Pasta |
 |---|---|---|
@@ -12,8 +12,9 @@ São quatro partes, cada uma no seu repositório:
 | **lacode** | a IDE: editor, explorador e busca de arquivos | `~/lacode` |
 | **lagit** | o Git | `~/lagit` |
 | **lanotes** | as notas | `~/lanotes` |
+| **lapdf** | os PDFs de estudo | `~/lapdf` |
 
-As quatro pastas precisam ficar lado a lado: o latty usa as outras para compilar.
+As cinco pastas precisam ficar lado a lado: o latty usa as outras para compilar.
 
 > Status: **v0.8.0, protótipo** (31/12/2026). Usado só no Mac até agora.
 
@@ -41,9 +42,9 @@ lagit                 # Git da pasta atual (o mesmo que Cmd + G)
 lagit ~/outro-projeto # Git de outra pasta, sem sair da atual
 ```
 
-E `lanotes` abre as suas notas (o mesmo que `Cmd + N`).
+E `lanotes` abre as suas notas (o mesmo que `Cmd + N`). `lapdf livro.pdf` abre um PDF.
 
-Fora do latty, o `lacode`, o `lagit` e o `lanotes` abrem um latty novo.
+Fora do latty, o `lacode`, o `lagit`, o `lanotes` e o `lapdf` abrem um latty novo.
 
 Para instalar, ou depois de mudar o código: `~/latty/bin/instalar`. Ele compila e põe o `latty.app` em
 `~/Applications`; o comando `latty` abre esse mesmo app.
@@ -61,10 +62,11 @@ gh repo clone FeAlmassy/latty
 gh repo clone FeAlmassy/lacode
 gh repo clone FeAlmassy/lagit
 gh repo clone FeAlmassy/lanotes
+gh repo clone FeAlmassy/lapdf
 ~/latty/bin/instalar  # se faltar algum pacote, diz qual comando rodar
 ```
 
-Depois, abra pelo menu de programas ou com `latty`. Para atualizar: `git pull` nas quatro pastas e `bin/instalar` de novo.
+Depois, abra pelo menu de programas ou com `latty`. Para atualizar: `git pull` nas cinco pastas e `bin/instalar` de novo.
 
 - A tecla principal é `Alt`. O Omarchy usa a `Super`, então os dois não brigam.
 - A força do desfoque é a do Hyprland, na configuração dele.
@@ -217,6 +219,10 @@ depois. Mais no [README do lagit](https://github.com/FeAlmassy/lagit).
 lista, `n` cria, `Enter` escreve, `/` busca e `d` apaga. Na nota, `Cmd + D` faz da linha uma tarefa e depois a marca como feita,
 e `Esc` volta à lista. São arquivos de texto em `~/Notas`, então o Claude também pode ler e marcar. Mais no
 [README da lanotes](https://github.com/FeAlmassy/lanotes).
+
+**PDFs:** abrem num tile, pelo explorador, pelo `Cmd + P` ou com `lapdf livro.pdf`, sempre na página em que você parou. `m`
+marca a página, `v` mostra só as marcadas, e `g` vai para uma página. Mais no
+[README do lapdf](https://github.com/FeAlmassy/lapdf).
 
 **Terminal:** é o seu zsh de sempre, com tudo do `~/.zshrc` (menu no Tab, sugestões,
 cores). O prompt é só um `❯`: verde se deu certo, vermelho se deu erro. O do seu

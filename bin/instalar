@@ -13,13 +13,13 @@ if command -v pacman >/dev/null 2>&1; then
   fi
 fi
 cargo build --release -j5
-# os comandos `lacode`, `lagit` e `lanotes`, ao lado do `latty`; nunca troca um que já exista
+# os comandos `lacode`, `lagit`, `lanotes` e `lapdf`, ao lado do `latty`; nunca troca um que já exista
 BIN="$HOME/.local/bin"
 if [ "$(uname)" = Linux ] && [ ! -e "$BIN/latty" ] && [ ! -L "$BIN/latty" ]; then
   mkdir -p "$BIN"
   ln -s "$PWD/bin/latty" "$BIN/latty"
 fi
-for name in lacode lagit lanotes; do
+for name in lacode lagit lanotes lapdf; do
   if [ -L "$BIN/latty" ] && [ ! -e "$BIN/$name" ] && [ ! -L "$BIN/$name" ]; then
     ln -s "$PWD/bin/$name" "$BIN/$name"
   fi

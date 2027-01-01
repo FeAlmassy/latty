@@ -36,8 +36,8 @@ latty                abre com um terminal na pasta atual
 latty <pasta>        abre a pasta no explorador
 latty <arquivo>      abre o arquivo no editor
 
-Num terminal do latty, `lacode .` abre a pasta, `lagit` abre o Git dela e
-`lanotes` abre as notas, na mesma janela.";
+Num terminal do latty, `lacode .` abre a pasta, `lagit` abre o Git dela,
+`lanotes` abre as notas e `lapdf livro.pdf` abre um PDF, na mesma janela.";
 
 /// Pasta do projeto e o que mostrar, a partir do que foi digitado.
 fn parse(arg: Option<PathBuf>, cwd: PathBuf, home: PathBuf) -> (PathBuf, Start) {
@@ -65,6 +65,7 @@ pub fn init(cx: &mut App) {
     latty_base::bind_keys(cx);
     lacode::bind_keys(cx);
     lagit::bind_keys(cx);
+    lapdf::bind_keys(cx);
     workspace::bind_keys(cx);
     // por último: numa nota, Shift+Enter não é o "rodar" do editor
     lanotes::bind_keys(cx);
@@ -225,6 +226,7 @@ fn main() {
         if let Some(state) = state() {
             cx.set_global(session::SessionFile(state.join("sessao.json")));
             cx.set_global(lagit::review::Folder(state.join("claude")));
+            cx.set_global(lapdf::Folder(state.join("pdf")));
         }
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

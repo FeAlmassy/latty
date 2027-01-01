@@ -8,7 +8,7 @@
 | `alacritty_terminal` 0.26 | motor do terminal: roda o shell e interpreta a saída |
 
 ## Partes
-`latty` usa `lacode`, `lagit` e `lanotes`; todos usam `latty-base`. A lacode, o lagit e a lanotes não se conhecem.
+`latty` usa `lacode`, `lagit`, `lanotes` e `lapdf`; todos usam `latty-base`, e não se conhecem entre si.
 Quando um deles quer abrir um arquivo, emite `latty_base::OpenFile` e o latty decide onde.
 As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do latty.
 
@@ -61,6 +61,10 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `~/lanotes/src/notes.rs` | as notas no disco, sem tela: ler, salvar sem perder nada, dar nome |
 | `~/lanotes/src/text.rs` | tarefas e listas no texto, sem tela |
 | `~/lanotes/src/view.rs` | tile de notas: a lista e a nota |
+| `~/lapdf/src/doc.rs` | lê o PDF e desenha uma página numa imagem, com o `hayro` |
+| `~/lapdf/src/memory.rs` | onde a pessoa parou e o que marcou, um arquivo por livro |
+| `~/lapdf/src/pages.rs` | as contas da rolagem, sem tela |
+| `~/lapdf/src/view.rs` | tile de PDF |
 
 ## Como as coisas acontecem
 - **Tiles:** `Strip` guarda colunas, foco e larguras. `Strip::layout` devolve a posição
@@ -94,6 +98,11 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   tem Git. A janela responde `ok`; um latty aberto antes da v0.24.0 não responde, e o comando pede para reabri-lo.
   Sem janela, o `bin/lagit` abre uma nova com `latty --git <pasta>` (`Start::Git`).
 - **Comando `lanotes`:** igual, com `notas:` e sem pasta (`latty --lanotes`). Sem janela, `latty --notas` (`Start::Notes`).
+- **PDFs:** `Workspace::open_file` abre um `PdfView` para `.pdf`. Só as páginas à vista e as vizinhas são desenhadas, uma por
+  vez, em segundo plano; as outras saem da memória (`cx.drop_image`, senão ficariam na placa de vídeo). O lugar é página e
+  fração dela (`Place`), para não mudar com o tamanho do tile. O global `lapdf::Folder` diz onde guardar
+  (`~/.local/state/latty/pdf`); sem ele, como nos testes, nada é guardado. O nome do arquivo guardado vem do conteúdo do PDF.
+- **Comando `lapdf`:** confere o arquivo e chama o `bin/lacode`, que já abre qualquer arquivo na janela certa.
 - **Notas:** o global `lanotes::Folder` diz a pasta (`~/Notas`; nos testes, uma do teste). Salva 0,5 s depois da última letra
   (`flush`) e ao sair da nota (`settle`), quando o arquivo também ganha o nome do título, se ela foi editada. Antes de gravar,
   `notes::save` confere se o disco ainda tem o que foi lido; se não, o texto vai para uma nota nova. A cada 1 s a pasta é
