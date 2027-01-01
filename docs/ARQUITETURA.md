@@ -156,7 +156,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   por `assets/icone.swift`; mudou o desenho, gere o `.icns` de novo (`sips` e `iconutil`).
 - Para medir a abertura, use `open -n`, como o Dock. Rodando o executável direto, o macOS às vezes deixa
   a janela pronta fora da tela por até 30 s, e parece que o app é lento.
-- `src/mac.rs` faz o "Encerrar" do Dock perguntar sobre arquivos não salvos.
+- `src/mac.rs` faz o "Encerrar" do Dock perguntar sobre arquivos não salvos, e dá a força do desfoque.
 - Aberto pelo Dock não há `LANG` nem o PATH do usuário: o terminal define o idioma, e o PATH vem do
   shell (`-l -i`). O lagit roda fora do shell, só com o PATH básico do Mac.
 
@@ -185,6 +185,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Testes com programas de verdade:** `ide_em_c` roda sempre (se houver `clangd`); `ide_em_rust` e
   `ide_em_python` só com `--ignored`. `foto_codigo` gera as fotos 20 a 26 e precisa do `ty`.
 - **`mac.rs` depende do nome de uma classe interna do gpui.** Se mudar numa atualização, um teste falha.
+- **A força do desfoque usa uma função do macOS que a Apple não documenta** (`CGSSetWindowBackgroundBlurRadius`), porque o
+  gpui só liga e desliga. Se ela sumir, um teste falha e volta o desfoque do gpui, de força única. Mude o fundo da
+  janela sempre por `workspace::set_background`, senão os dois desfoques se somam.
 - **`on_mouse_move` só vale com o mouse em cima do elemento.** Para arrastar para fora, registre
   com `window.on_mouse_event` no `paint` (veja o terminal).
 - **`cfg!(test)` só vale na parte que está sendo testada:** a `base` não sabe que o latty está em teste.

@@ -224,6 +224,7 @@ fn main() {
             ..Default::default()
         };
         cx.open_window(options, |window, cx| {
+            workspace::set_background(window);
             let workspace = cx.new(|cx| Workspace::new(root, start, window, cx));
             if let Some(asked) = asked {
                 workspace.update(cx, |w, cx| w.listen(asked, window, cx));

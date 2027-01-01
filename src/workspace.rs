@@ -491,6 +491,26 @@ pub struct Workspace {
     remembered: Session,
 }
 
+/// Põe na janela a transparência e o desfoque das preferências.
+pub fn set_background(window: &mut Window) {
+    let how = theme::background();
+    #[cfg(target_os = "macos")]
+    let how = {
+        use gpui::WindowBackgroundAppearance::{Blurred, Transparent};
+        let amount = if how == Blurred {
+            config::get().desfoque
+        } else {
+            0.0
+        };
+        // o desfoque do gpui tem uma força só; fica de reserva, se o do Mac falhar
+        match crate::mac::blur(window, amount) {
+            true if how == Blurred => Transparent,
+            _ => how,
+        }
+    };
+    window.set_background_appearance(how);
+}
+
 impl Workspace {
     pub fn new(root: PathBuf, start: Start, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
@@ -1873,7 +1893,7 @@ impl Workspace {
             }
         }
         theme::init(cx);
-        window.set_background_appearance(theme::background());
+        set_background(window);
         cx.refresh_windows();
     }
 

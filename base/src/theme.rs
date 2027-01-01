@@ -272,7 +272,7 @@ pub fn corner_pad() -> Pixels {
 pub fn background() -> WindowBackgroundAppearance {
     match &*config::get() {
         c if c.opacidade >= 1.0 => WindowBackgroundAppearance::Opaque,
-        c if c.desfoque => WindowBackgroundAppearance::Blurred,
+        c if c.desfoque > 0.0 => WindowBackgroundAppearance::Blurred,
         _ => WindowBackgroundAppearance::Transparent,
     }
 }

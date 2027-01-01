@@ -87,8 +87,10 @@ pub struct Config {
     pub tamanho_fonte: f32,
     /// 1.0 = fundo opaco.
     pub opacidade: f32,
-    /// Embaça o que está atrás da janela.
-    pub desfoque: bool,
+    /// Quanto embaça o que está atrás da janela, de 0 (nada) a 100. Os antigos
+    /// `true` e `false` ainda valem.
+    #[serde(deserialize_with = "blur")]
+    pub desfoque: f32,
     /// Raio dos cantos dos tiles, em pixels (0 = retos).
     pub cantos: f32,
     /// Duração do deslize dos tiles, em milissegundos (0 desliga).
@@ -135,7 +137,7 @@ impl Default for Config {
             fonte: "JetBrainsMono Nerd Font".into(),
             tamanho_fonte: 15.0,
             opacidade: 0.8,
-            desfoque: true,
+            desfoque: BLUR,
             cantos: 12.0,
             animacao_ms: 180,
             passo: 0.05,
@@ -154,6 +156,25 @@ impl Default for Config {
             menu_ao_abrir: true,
             andar: Walk::default(),
         }
+    }
+}
+
+/// O desfoque de quem só o liga, sem dizer quanto.
+pub const BLUR: f32 = 50.0;
+
+fn blur<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Blur {
+        On(bool),
+        Amount(f32),
+    }
+    match Blur::deserialize(d) {
+        Ok(Blur::On(on)) => Ok(if on { BLUR } else { 0.0 }),
+        Ok(Blur::Amount(n)) if (0.0..=100.0).contains(&n) => Ok(n),
+        _ => Err(serde::de::Error::custom(
+            "desfoque deve ficar entre 0 e 100",
+        )),
     }
 }
 
@@ -211,7 +232,7 @@ fn store(text: &str, new: &Config) -> Result<String, String> {
     put(
         old.desfoque != new.desfoque,
         "desfoque",
-        new.desfoque.into(),
+        (new.desfoque.round() as i64).into(),
     );
     put(old.cantos != new.cantos, "cantos", num(new.cantos).into());
     put(old.fonte != new.fonte, "fonte", new.fonte.as_str().into());
@@ -338,6 +359,15 @@ mod tests {
         assert_eq!(parse("tema = \"latte\"").unwrap().tema, "latte");
         assert!(parse("opacidade = 3.0").is_err());
         assert!(parse("palavra_errada = 1").is_err());
+        // o desfoque era só sim ou não
+        for (text, want) in [("true", BLUR), ("false", 0.0), ("30", 30.0), ("7.5", 7.5)] {
+            let c = parse(&format!("desfoque = {text}")).unwrap();
+            assert_eq!(c.desfoque, want);
+        }
+        for text in ["101", "-1", "\"x\""] {
+            let e = parse(&format!("desfoque = {text}")).unwrap_err();
+            assert!(e.contains("entre 0 e 100"), "{e}");
+        }
         for name in ["andar", "caps"] {
             let c = parse(&format!("[{name}]\ncima = \"i\"")).unwrap();
             assert_eq!(c.andar.cima, "i");
@@ -378,5 +408,19 @@ mod tests {
         assert!(new.starts_with("# minha nota\nclaude = \"x\" # fica\nopacidade = 0.8\n"));
         assert_eq!(parse(&new).unwrap(), c);
         assert!(store("isto não é toml", &c).is_err());
+        // o `true` antigo só vira número quando o desfoque muda
+        let mut c = parse("desfoque = true\n").unwrap();
+        c.cantos = 4.0;
+        assert!(
+            store("desfoque = true\n", &c)
+                .unwrap()
+                .contains("desfoque = true\n")
+        );
+        c.desfoque = 30.0;
+        assert!(
+            store("desfoque = true\n", &c)
+                .unwrap()
+                .contains("desfoque = 30\n")
+        );
     }
 }

@@ -1,14 +1,20 @@
 //! O que é só do Mac: o "Encerrar" do Dock (e o desligar do computador) também
 //! pergunta antes de perder algo. O gpui não oferece isso, então entra direto na
-//! classe que ele registra.
+//! classe que ele registra. A força do desfoque também é daqui.
 
-use std::{cell::RefCell, ffi::CStr};
+use std::{
+    cell::RefCell,
+    ffi::{CStr, c_int, c_void},
+};
 
+use gpui::Window;
 use objc2::{
     ffi::class_addMethod,
+    msg_send,
     runtime::{AnyClass, AnyObject, Imp, Sel},
     sel,
 };
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 const DELEGATE: &CStr = c"GPUIApplicationDelegate";
 
@@ -48,8 +54,63 @@ pub fn on_quit(ask: impl Fn() -> bool + 'static) {
     ASK.set(Some(Box::new(ask)));
 }
 
+/// O desfoque mais forte, em pontos. Metade disso é parecido com o do gpui.
+const MAX_BLUR: f32 = 60.0;
+
+type Connection = unsafe extern "C" fn() -> *mut c_void;
+type SetBlur = unsafe extern "C" fn(*mut c_void, isize, c_int) -> c_int;
+
+/// As funções do macOS que embaçam atrás de uma janela. A Apple não as documenta
+/// (outros terminais também usam), então são procuradas na hora: se um dia sumirem,
+/// o latty continua abrindo.
+fn blur_functions() -> Option<(Connection, SetBlur)> {
+    // SAFETY: os nomes terminam em zero, e as assinaturas são as que o Ghostty usa
+    unsafe {
+        let find = |name: &CStr| libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr());
+        let connection = find(c"CGSDefaultConnectionForThread");
+        let set = find(c"CGSSetWindowBackgroundBlurRadius");
+        (!connection.is_null() && !set.is_null()).then(|| {
+            (
+                std::mem::transmute::<*mut c_void, Connection>(connection),
+                std::mem::transmute::<*mut c_void, SetBlur>(set),
+            )
+        })
+    }
+}
+
+/// Embaça o que está atrás da janela, de 0 a 100. Devolve se deu certo.
+pub fn blur(window: &Window, amount: f32) -> bool {
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return false;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return false;
+    };
+    let Some((connection, set)) = blur_functions() else {
+        return false;
+    };
+    let radius = (amount / 100.0 * MAX_BLUR).round() as c_int;
+    // SAFETY: a `NSView` é a da janela que recebemos, viva durante a chamada, e
+    // estamos na thread principal, a única que tem uma `Window`
+    unsafe {
+        let view: *mut AnyObject = handle.ns_view.as_ptr().cast();
+        let native: *mut AnyObject = msg_send![view, window];
+        if native.is_null() {
+            return false;
+        }
+        let number: isize = msg_send![native, windowNumber];
+        number > 0 && set(connection(), number, radius) == 0
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn o_mac_ainda_sabe_desfocar() {
+        // se falhar, o desfoque voltou a ter uma força só
+        assert!(super::blur_functions().is_some());
+    }
+
     #[test]
     fn a_classe_do_gpui_ainda_existe() {
         // se falhar depois de atualizar o gpui, o Dock voltou a sair sem perguntar

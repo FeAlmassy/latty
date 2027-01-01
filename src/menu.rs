@@ -51,6 +51,9 @@ const ACTIONS: [Row; 9] = [
 const LOOK: [Row; 7] = [Theme, Opacity, Blur, Corners, Font, FontSize, Prompt];
 const BEHAVIOR: [Row; 5] = [CopySelection, Smart, Format, Alerts, Startup];
 
+/// No Linux quem decide a força do desfoque é o sistema: só dá para ligar e desligar.
+const BLUR_STEPS: bool = cfg!(target_os = "macos");
+
 /// Largura das colunas: o que abrir, e as preferências.
 const LEFT: f32 = 310.0;
 const RIGHT: f32 = 420.0;
@@ -117,7 +120,9 @@ impl Row {
                 .map_or(c.tema.as_str(), |p| p.name)
                 .into(),
             Opacity => format!("{:.0}%", (1.0 - c.opacidade) * 100.0),
-            Blur => on(c.desfoque),
+            Blur if c.desfoque == 0.0 => "não".into(),
+            Blur if BLUR_STEPS => format!("{:.0}%", c.desfoque),
+            Blur => "sim".into(),
             Corners if c.cantos == 0.0 => "retos".into(),
             Corners => format!("{:.0}", c.cantos),
             Font => c.fonte.clone(),
@@ -155,7 +160,8 @@ impl Row {
             }
             Corners => c.cantos = step(c.cantos, 2.0, 0.0, 24.0),
             FontSize => c.tamanho_fonte = step(c.tamanho_fonte, 1.0, 8.0, 32.0),
-            Blur => c.desfoque = !c.desfoque,
+            Blur if BLUR_STEPS => c.desfoque = step(c.desfoque, 10.0, 0.0, 100.0),
+            Blur => c.desfoque = if c.desfoque > 0.0 { 0.0 } else { config::BLUR },
             Prompt => c.prompt_minimo = !c.prompt_minimo,
             CopySelection => {
                 let all = ["tudo", "terminal", "nao"];
@@ -225,8 +231,9 @@ impl Menu {
             cx.emit(MenuEvent::PickFont);
         } else if matches!(
             row,
-            Theme | Blur | Prompt | CopySelection | Smart | Format | Alerts | Startup
-        ) {
+            Theme | Prompt | CopySelection | Smart | Format | Alerts | Startup
+        ) || row == Blur && !BLUR_STEPS
+        {
             self.change(row, true, cx);
         }
     }

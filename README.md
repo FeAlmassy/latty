@@ -222,7 +222,8 @@ o do sistema. A barra de baixo diz qual. Para criar um, no terminal, na pasta do
 ## Preferências
 
 Tema (Mocha, Tokyo Night, Gruvbox, Latte e Papel), transparência, desfoque, cantos, fonte e prompt
-mudam na hora pelo menu iniciar (`Cmd + ,`). A ajuda
+mudam na hora pelo menu iniciar (`Cmd + ,`). O desfoque vai de 0 a 100%, com `←` e `→`, e só aparece se houver
+alguma transparência; no Linux, só liga e desliga. A ajuda
 no código (`inteligencia`) e o `formatar_ao_salvar` também ficam lá, assim como os `avisos`.
 O resto (tecla principal, larguras, animação) fica em `~/.config/latty/config.toml`; o modelo
 é o `config.exemplo.toml`.

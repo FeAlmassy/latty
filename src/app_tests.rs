@@ -2151,6 +2151,17 @@ fn menu_iniciar(cx: &mut TestAppContext) {
     assert_eq!(latty_base::config::get().tema, "latte");
     cx.simulate_keystrokes("left left left");
     assert_eq!(latty_base::config::get().tema, "mocha");
+    // desfoque: de 10 em 10 no Mac, e para nas pontas
+    #[cfg(target_os = "macos")]
+    {
+        let blur = || latty_base::config::get().desfoque;
+        cx.simulate_keystrokes("down down right");
+        assert_eq!(blur(), 60.0);
+        cx.simulate_keystrokes("left left left left left left left");
+        assert_eq!(blur(), 0.0);
+        cx.simulate_keystrokes("right right right right right up up");
+        assert_eq!(blur(), 50.0);
+    }
     cx.simulate_keystrokes("down down down right");
     assert_eq!(latty_base::config::get().cantos, before + 2.0);
     cx.simulate_keystrokes("left");
