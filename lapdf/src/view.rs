@@ -1,5 +1,8 @@
 //! Tile de PDF: as páginas uma embaixo da outra. Só as que aparecem (e as vizinhas) são
-//! desenhadas, em segundo plano, e saem da memória quando ficam para trás.
+//! desenhadas, em segundo plano, e saem da memória quando ficam para trás. As barras de cima e
+//! de baixo ficam em `bars`.
+
+mod bars;
 
 use std::{
     cell::Cell,
@@ -15,11 +18,8 @@ use gpui::{
     ImageSource, ObjectFit, RenderImage, ScrollEvent, Task, Window, canvas, div, img, prelude::*,
     px, relative,
 };
-use latty_base::{
-    Tip,
-    ask::{Answer, Ask},
-    theme,
-};
+use gpui_component::input::{InputEvent, InputState};
+use latty_base::{Tip, theme};
 
 use crate::{
     doc::Doc,
@@ -53,6 +53,11 @@ gpui::actions!(
     ]
 );
 
+/// Um número apertado: começa a escrever a página.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = lapdf, no_json)]
+pub struct Digit(pub u8);
+
 /// Um aviso para a pessoa.
 pub struct Say(pub String);
 
@@ -76,6 +81,13 @@ struct Drawn {
     image: Option<Arc<RenderImage>>,
 }
 
+/// A página sendo escrita na barra de cima.
+struct Typing {
+    input: Entity<InputState>,
+    /// O número que não existe no livro; vale até a pessoa mudar o texto.
+    wrong: Option<String>,
+}
+
 pub struct PdfView {
     path: PathBuf,
     data: Data,
@@ -95,7 +107,7 @@ pub struct PdfView {
     drawing: Option<Task<()>>,
     saving: Option<Task<()>>,
     loading: Task<()>,
-    ask: Option<Entity<Ask>>,
+    typing: Option<Typing>,
     focus: FocusHandle,
 }
 
@@ -103,8 +115,8 @@ impl EventEmitter<Say> for PdfView {}
 
 impl Focusable for PdfView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        match &self.ask {
-            Some(ask) => ask.focus_handle(cx),
+        match &self.typing {
+            Some(typing) => typing.input.focus_handle(cx),
             None => self.focus.clone(),
         }
     }
@@ -116,7 +128,7 @@ pub fn tips() -> Vec<Tip> {
         Tip::run("v", "só as marcadas, ou o livro todo", OnlyMarked),
         Tip::run("n", "próxima marcada", NextMark),
         Tip::run("b", "marcada anterior", PreviousMark),
-        Tip::run("g", "ir para uma página", GoTo),
+        Tip::run("g", "ir para uma página (ou digite o número)", GoTo),
         Tip::run("Enter", "abrir a página marcada no livro", OpenHere),
         Tip::run("Esc", "voltar ao livro, onde estava", Leave),
         Tip::run("→", "próxima página", Next),
@@ -154,7 +166,7 @@ impl PdfView {
                 drawing: None,
                 saving: None,
                 loading: Task::ready(()),
-                ask: None,
+                typing: None,
                 focus: cx.focus_handle(),
             };
             this.load(cx);
@@ -449,34 +461,75 @@ impl PdfView {
         }
     }
 
-    fn ask_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(last) = self.doc().map(|d| d.sizes.len()) else {
-            return;
-        };
-        let ask = Ask::open(format!("Ir para a página (1 a {last})"), "", window, cx);
-        cx.subscribe_in(&ask, window, move |this, ask, e: &Answer, window, cx| {
-            if let Answer::Done(text) = e
-                && !text.is_empty()
-            {
-                let last = this.doc().map_or(last, |d| d.sizes.len());
-                match text.parse::<usize>() {
-                    Ok(page) if (1..=last).contains(&page) => {
-                        // o pedido é do livro, mesmo vindo das marcadas
-                        this.marked = None;
-                        this.go(Some(Place::top(page - 1)), cx);
-                    }
-                    _ => {
-                        let error = format!("Digite um número de 1 a {last}");
-                        return ask.update(cx, |a, cx| a.fail(error, cx));
-                    }
-                }
+    /// Abre o campo da página. Sem um número, vem a página atual, já selecionada.
+    fn type_page(&mut self, digit: Option<u8>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = self.page() else { return };
+        let text = digit.map_or(page + 1, usize::from).to_string();
+        let input = cx.new(|cx| {
+            let number =
+                |t: &str, _: &mut App| t.len() <= 6 && t.bytes().all(|b| b.is_ascii_digit());
+            InputState::new(window, cx)
+                .default_value(text.clone())
+                .validate(number)
+        });
+        input.update(cx, |input, cx| match digit {
+            Some(_) => input.set_selected_range(text.len()..text.len(), cx),
+            None => input.select_all(window, cx),
+        });
+        input.focus_handle(cx).focus(window, cx);
+        cx.subscribe_in(&input, window, |this, input, e: &InputEvent, window, cx| {
+            // um campo que já fechou não manda mais
+            if this.typing.as_ref().is_none_or(|t| t.input != *input) {
+                return;
             }
-            this.ask = None;
-            this.focus.focus(window, cx);
-            cx.notify();
+            match e {
+                InputEvent::PressEnter { .. } => this.go_typed(window, cx),
+                InputEvent::Change => cx.notify(),
+                // clicaram em outro lugar; trocar de programa não conta
+                InputEvent::Blur if window.is_window_active() => {
+                    this.typing = None;
+                    cx.notify();
+                }
+                _ => {}
+            }
         })
         .detach();
-        self.ask = Some(ask);
+        self.typing = Some(Typing { input, wrong: None });
+        cx.notify();
+    }
+
+    fn go_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let last = self.doc().map_or(0, |d| d.sizes.len());
+        let Some(typing) = &mut self.typing else {
+            return;
+        };
+        let text = typing.input.read(cx).value().trim().to_string();
+        match text.parse::<usize>() {
+            Ok(page) if (1..=last).contains(&page) => {
+                // o pedido é do livro, mesmo vindo das marcadas
+                self.marked = None;
+                self.go(Some(Place::top(page - 1)), cx);
+            }
+            _ if text.is_empty() => {}
+            _ => {
+                typing.wrong = Some(text);
+                let input = typing.input.clone();
+                input.update(cx, |input, cx| input.select_all(window, cx));
+                return cx.notify();
+            }
+        }
+        self.stop_typing(window, cx);
+    }
+
+    /// O que está escrito é uma página que não existe.
+    pub fn wrong_page(&self, cx: &App) -> bool {
+        let wrong = |t: &Typing| t.wrong.as_deref() == Some(t.input.read(cx).value().trim());
+        self.typing.as_ref().is_some_and(wrong)
+    }
+
+    fn stop_typing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.typing = None;
+        self.focus.focus(window, cx);
         cx.notify();
     }
 
@@ -630,6 +683,7 @@ impl PdfView {
         );
         div()
             .id("paginas")
+            .debug_selector(|| "pdf-paginas".into())
             .relative()
             .flex_1()
             .min_h_0()
@@ -652,41 +706,6 @@ impl PdfView {
             )
             .child(self.render_rail(pages, page))
             .into_any_element()
-    }
-
-    /// Em cima das páginas, quando só as marcadas aparecem.
-    fn render_head(&self) -> Option<Div> {
-        self.marked?;
-        let p = theme::palette();
-        let many = match self.marks.len() {
-            1 => "1 página marcada".to_string(),
-            n => format!("{n} páginas marcadas"),
-        };
-        Some(
-            div()
-                .flex_none()
-                .mb_1()
-                .px_3()
-                .py_1()
-                .flex()
-                .gap_3()
-                .rounded(theme::small_radius())
-                .bg(theme::c(p.mantle))
-                .text_size(px(12.0))
-                .child(
-                    div()
-                        .flex_none()
-                        .text_color(theme::c(p.mauve))
-                        .font_weight(FontWeight::BOLD)
-                        .child(format!("\u{f02e} {many}")),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_color(theme::c(p.subtext))
-                        .child("Enter abre no livro · Esc volta para onde estava"),
-                ),
-        )
     }
 
     fn render_message(&self, text: String) -> AnyElement {
@@ -733,7 +752,7 @@ impl Render for PdfView {
             Bottom => |this, _w, cx| this.step(isize::MAX, cx),
             PanLeft => |this, _w, cx| this.pan(-STEP, cx),
             PanRight => |this, _w, cx| this.pan(STEP, cx),
-            GoTo => |this, window, cx| this.ask_page(window, cx),
+            GoTo => |this, window, cx| this.type_page(None, window, cx),
             Mark => |this, _w, cx| if let Some(page) = this.page() { this.mark(page, cx) },
             OnlyMarked => |this, _w, cx| this.only(cx),
             NextMark => |this, _w, cx| this.next_mark(true, cx),
@@ -744,11 +763,18 @@ impl Render for PdfView {
             ZoomOut => |this, _w, cx| this.zoom(this.zoom / 1.15, cx),
             ZoomReset => |this, _w, cx| this.zoom(1.0, cx),
         );
+        let pages =
+            pages.on_action(cx.listener(|this, digit: &Digit, window, cx| {
+                this.type_page(Some(digit.0), window, cx)
+            }));
+        let ready = self.doc().is_some();
         div()
             .size_full()
             .flex()
             .flex_col()
-            .children(Ask::view(&self.ask))
-            .child(pages.children(self.render_head()).child(body))
+            .gap_1()
+            .when(ready, |d| d.child(self.render_head(cx)))
+            .child(pages.child(body))
+            .when(ready, |d| d.child(self.render_keys()))
     }
 }

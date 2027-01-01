@@ -5,6 +5,10 @@ página em que você parou, e dá para marcar páginas e ver só elas. O arquivo
 
 Abre ao escolher o PDF no explorador ou na busca, com `Cmd + clique` no terminal, ou com `lapdf livro.pdf`.
 
+Em cima ficam as abas **Livro** e **Marcadas**, a página e o zoom, tudo com clique. Embaixo, as teclas do momento.
+
+**Ir para uma página:** digite o número e aperte `Enter`, ou clique no número lá em cima. `Esc` desiste.
+
 | Tecla | Ação |
 |---|---|
 | `m`, ou clique na fita do canto | marcar ou desmarcar a página |
@@ -12,7 +16,7 @@ Abre ao escolher o PDF no explorador ou na busca, com `Cmd + clique` no terminal
 | `n` / `b` | próxima marcada / anterior |
 | `← →` | página anterior / próxima |
 | `↑ ↓`, `espaço`, `Shift + espaço` | rolar um pouco / uma tela |
-| `g` | ir para uma página |
+| `1` a `9`, ou `g` | ir para uma página |
 | `Home` / `End` | começo / fim |
 | `=` `-` `0` | aumentar, diminuir, tamanho normal |
 | `Shift + ← →` | ir para o lado, com zoom |
@@ -49,7 +53,7 @@ Se a imagem for refeita no disco, a nova aparece sozinha.
 - `src/doc.rs`: lê o arquivo e desenha uma página (com o `hayro`)
 - `src/memory.rs`: o que fica guardado
 - `src/pages.rs`: as contas da rolagem
-- `src/view.rs`: a tela
+- `src/view.rs`: a tela; `src/view/bars.rs`: as barras de cima e de baixo
 - `src/picture.rs`: abre uma imagem e acha as vizinhas
 - `src/picture_view.rs`: a tela das imagens
 

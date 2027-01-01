@@ -43,6 +43,13 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("-", view::ZoomOut, here),
         KeyBinding::new("0", view::ZoomReset, here),
     ]);
+    // o zero continua sendo o tamanho normal: nenhuma página começa com ele
+    let digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    cx.bind_keys(
+        (1..)
+            .zip(digits)
+            .map(|(n, key)| KeyBinding::new(key, view::Digit(n), here)),
+    );
     let here = Some("Picture");
     let copy = if cfg!(target_os = "macos") {
         "cmd-c"
