@@ -74,6 +74,8 @@ pub struct FileEditor {
     syncing: Task<()>,
     /// Pulando para um ponto da tela: o que já foi digitado.
     hop: Option<String>,
+    /// A pessoa está escrevendo. Só informa: nenhuma tecla muda por causa disto.
+    writing: bool,
 }
 
 impl EventEmitter<Changed> for FileEditor {}
@@ -221,6 +223,7 @@ impl FileEditor {
                 connecting: Task::ready(()),
                 syncing: Task::ready(()),
                 hop: None,
+                writing: false,
             };
             this.connect(cx);
             this
@@ -233,6 +236,17 @@ impl FileEditor {
 
     pub fn dirty(&self) -> bool {
         self.dirty
+    }
+
+    pub fn writing(&self) -> bool {
+        self.writing
+    }
+
+    /// Marca se a pessoa está escrevendo. Devolve se mudou.
+    pub fn set_writing(&mut self, on: bool) -> bool {
+        // código de biblioteca é só para leitura
+        let on = on && !servers::is_library(&self.path);
+        std::mem::replace(&mut self.writing, on) != on
     }
 
     pub fn conflict(&self) -> bool {

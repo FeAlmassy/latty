@@ -1,6 +1,6 @@
 [package]
 name = "lide"
-version = "0.7.0"
+version = "0.7.1"
 edition = "2024"
 description = "Lide: a IDE do tpp (editor, explorador e busca de arquivos)"
 publish = false
