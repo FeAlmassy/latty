@@ -128,6 +128,9 @@
 ## Feito na v0.38.0
 - [x] Tabelas com o ladata: CSV, Excel, Parquet e DuckDB, com filtro, ordem e gráfico
 
+## Feito na v0.39.0
+- [x] SQL: bancos SQLite e DuckDB como tabela, e arquivos `.sql`: escrever, rodar, exemplos, escolher e proteger o banco
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)
@@ -136,6 +139,9 @@
 - [ ] Usar no dia a dia e corrigir o que incomodar
 
 ## Depois
+- [ ] No Mac, um terminal aberto no mesmo instante em que o Git responde pode segurar a saída dele, e a resposta nunca chega. Visto só
+  nos testes em paralelo (travou 2 vezes em 01/01/2027); o conserto é abrir um programa de cada vez
+- [ ] SQL em bancos de servidor (Postgres, MySQL), quando o usuário precisar; sugestões de colunas enquanto digita
 - [ ] Trocar em todo o projeto, lista de erros e índice do arquivo (o usuário ainda não escolheu)
 - [ ] Explorador: um pontinho no repositório com mudança sem commit ou commit sem enviar, se fizer falta
 - [ ] Auxílios do terminal embutidos, para funcionar em computador sem os plugins

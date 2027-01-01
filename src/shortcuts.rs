@@ -109,7 +109,7 @@ impl Render for Keys {
             .border_1()
             .border_color(theme::c(p.mauve))
             .bg(theme::c(p.mantle))
-            .child(div().flex().gap_1().children(tabs))
+            .child(div().flex().flex_wrap().gap_1().children(tabs))
             // altura fixa: a janelinha não pula ao trocar de aba
             .child(
                 div()

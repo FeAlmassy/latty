@@ -4031,13 +4031,14 @@ dependencies = [
 
 [[package]]
 name = "ladata"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "calamine",
  "csv",
  "duckdb",
  "encoding_rs",
  "gpui",
+ "gpui-component",
  "latty-base",
  "tempfile",
 ]
@@ -4079,7 +4080,7 @@ dependencies = [
 
 [[package]]
 name = "latty"
-version = "0.38.0"
+version = "0.39.0"
 dependencies = [
  "alacritty_terminal",
  "futures",

@@ -4065,3 +4065,155 @@ fn foto_tabelas() {
         }
     }
 }
+
+/// O SQL do começo ao fim, pelo teclado: da planilha ao banco, sem saber SQL.
+#[gpui::test]
+fn sql_pelo_teclado(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    cx.update(|cx| cx.set_global(ladata::console::Copies(root.join("copias"))));
+    let file = |name: &str| root.join(name);
+    std::fs::write(
+        file("vendas.csv"),
+        "cidade,valor\nRecife,10\nNatal,5\nRecife,7\n",
+    )
+    .unwrap();
+    let (w, cx) = open(&root, Start::File(file("vendas.csv")), cx);
+    let wait = |cx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+    };
+    let see = |cx: &mut VisualTestContext| {
+        wait(cx);
+        let view = w.read_with(cx, |w, _| w.focused_sql()).unwrap();
+        view.read_with(cx, |v, cx| {
+            let result = v.result().map(|r| r.read(cx));
+            let cell = result.and_then(|r| r.cell()).unwrap_or_default();
+            (v.note().to_string(), cell.to_string())
+        })
+    };
+    let text = |cx: &mut VisualTestContext| {
+        let view = w.read_with(cx, |w, _| w.focused_sql()).unwrap();
+        view.read_with(cx, |v, cx| v.text(cx))
+    };
+
+    // da tabela: o comando já vem escrito, e rodou. O arquivo só nasce ao salvar
+    wait(cx);
+    cx.simulate_keystrokes("s");
+    let (note, cell) = see(cx);
+    assert!(note.starts_with("3 linhas"), "{note}");
+    assert_eq!(cell, "Recife");
+    assert_eq!(text(cx), "SELECT *\nFROM vendas\nLIMIT 100;\n");
+    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "SQL");
+    assert!(!file("vendas.sql").exists());
+
+    // um exemplo entra no fim, e roda
+    cx.simulate_keystrokes("f4");
+    wait(cx);
+    cx.simulate_input("soma e media");
+    cx.simulate_keystrokes("enter");
+    let (note, cell) = see(cx);
+    assert!(note.starts_with("2 linhas"), "{note}");
+    assert_eq!(cell, "Recife");
+    assert!(text(cx).contains("sum(valor) AS total"));
+
+    // Esc desce para o resultado, que é uma tabela como as outras; s volta
+    cx.simulate_keystrokes("escape right");
+    assert_eq!(see(cx).1, "17");
+    cx.simulate_keystrokes("o");
+    assert_eq!(see(cx).1, "5");
+    cx.simulate_keystrokes("s cmd-a");
+    cx.simulate_input("select cidad from vendas");
+    cx.simulate_keystrokes("f5");
+    let (note, cell) = see(cx);
+    assert!(note.contains("Não existe a coluna \"cidad\""), "{note}");
+    assert_eq!(cell, "5", "o resultado de antes continua");
+
+    // as colunas da lista entram no texto
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("select max() from vendas");
+    for _ in 0.." from vendas".len() + 1 {
+        cx.simulate_keystrokes("left");
+    }
+    cx.simulate_keystrokes("f3");
+    wait(cx);
+    cx.simulate_input("valor");
+    cx.simulate_keystrokes("enter shift-enter");
+    assert_eq!(see(cx).1, "10");
+    assert!(text(cx).contains("max(valor)"));
+    cx.simulate_keystrokes("f6");
+    assert!(see(cx).0.contains("vendas-resultado.csv"));
+    assert!(file("vendas-resultado.csv").exists());
+
+    // salvar, e o que o Claude escreve aparece
+    cx.simulate_keystrokes("cmd-s");
+    wait(cx);
+    assert!(file("vendas.sql").exists());
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(file("vendas.sql"), "select 1 as a;\nselect 2 as b;\n").unwrap();
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.simulate_keystrokes("shift-f5");
+    assert_eq!(see(cx).1, "2");
+
+    // um banco novo, já liberado; ao proteger, nada mais muda
+    cx.simulate_keystrokes("f2");
+    wait(cx);
+    cx.simulate_input("criar");
+    cx.simulate_keystrokes("enter");
+    assert!(see(cx).0.contains("Criei vendas.duckdb"));
+    assert!(text(cx).starts_with("-- banco: vendas.duckdb\n"));
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("-- banco: vendas.duckdb\ncreate table t as select 1 as n; update t set n = 8; select n from t");
+    cx.simulate_keystrokes("shift-f5");
+    assert_eq!(see(cx).1, "8", "{}", see(cx).0);
+    cx.simulate_keystrokes("f9");
+    assert!(see(cx).0.starts_with("Protegido"), "{}", see(cx).0);
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("-- banco: vendas.duckdb\nupdate t set n = 9; select n from t");
+    cx.simulate_keystrokes("shift-f5");
+    assert!(see(cx).0.contains("F9"));
+    cx.simulate_keystrokes("f9");
+    assert!(see(cx).0.contains("Guardei uma cópia"), "{}", see(cx).0);
+    cx.simulate_keystrokes("shift-f5");
+    assert_eq!(see(cx).1, "9");
+
+    // o banco abre como tabela, e volta ao mesmo arquivo de comandos
+    cx.simulate_keystrokes("cmd-s");
+    let tiles = summary(&w, cx);
+    assert!(tiles.ends_with("vendas.csv [vendas.sql]"), "{tiles}");
+    let saved = w.read_with(cx, |w, cx| w.session_now(cx));
+    assert!(format!("{saved:?}").contains("vendas.sql"));
+    w.update_in(cx, |w, window, cx| {
+        w.open_path(&file("vendas.sql"), window, cx)
+    });
+    assert_eq!(summary(&w, cx), tiles);
+}
+
+/// `TABELAS=pasta cargo test -p latty foto_sql -- --ignored`, com um `vendas.csv` nela.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; precisa de uma pasta com tabelas"]
+fn foto_sql() {
+    let folder = PathBuf::from(std::env::var("TABELAS").unwrap());
+    let shots = [
+        ("tabela", ""),
+        ("comeco", "s"),
+        ("exemplos", "f4"),
+        (
+            "exemplo",
+            "down down down down down down down down down enter",
+        ),
+        ("resultado", "escape down g"),
+        ("tabelas", "s f3"),
+        ("erro", "escape cmd-a s e l e c t space x f5"),
+        ("banco", "f2"),
+        ("atalhos", "escape cmd-k"),
+    ];
+    tile_photos("sql", &folder, folder.join("vendas.csv"), &shots);
+}

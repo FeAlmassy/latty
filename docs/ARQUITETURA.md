@@ -57,6 +57,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `~/ladata/src/table.rs`, `value.rs` | lê CSV, Excel e Parquet; entende números e datas, sem tela |
 | `~/ladata/src/query.rs` | filtro, ordem, resumo e faixas do gráfico, sem tela |
 | `~/ladata/src/view.rs` | tile de tabela |
+| `~/ladata/src/sql.rs` | SQL sem tela: separa os comandos, liga banco e planilhas, roda, explica erros, exemplos |
+| `~/ladata/src/console.rs` | tile de SQL |
 | `~/lagit/src/git.rs` | conversa com o programa `git`, sem tela |
 | `~/lagit/src/conflict.rs`, `hunks.rs`, `stash.rs` | conflitos, trechos e mudanças guardadas, sem tela |
 | `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches, histórico, guardadas e Claude |
@@ -102,6 +104,11 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   `t`, ou quando se pede uma linha do CSV). O mesmo arquivo pode estar nos dois. `DataView` desenha só as células à vista,
   com a própria rolagem: a lista do gpui conta em pixels e treme com milhões de linhas. Trocar a tabela corta na hora as
   linhas que não existem mais, porque a busca nova só chega depois.
+- **SQL:** `Session` tem uma ligação só com o motor, para o que um comando cria valer no seguinte. O banco entra como `banco`; cada
+  planilha citada vira uma view, lida na primeira vez (a cópia convertida fica em `~/Library/Caches/latty/tabelas`). O resultado
+  vira uma tabela `latty_resultadoN` na memória, mostrada pelo mesmo `DataView`, e some com ele. Depois de ligar tudo,
+  `enable_external_access = false` fecha o resto do disco. O leitor de SQLite é baixado pelo motor uma vez (`caches/latty/motor`).
+- **`is_autocommit` da biblioteca do DuckDB responde sempre "sim":** para saber se sobrou um `BEGIN`, o jeito é tentar o `ROLLBACK`.
 - **Comando `ladata`:** confere o arquivo e chama o `bin/lacode`, que já abre qualquer arquivo na janela certa.
 - **Comando `lagit`:** usa o mesmo endereço, com `git:` antes da pasta (`latty --lagit <pasta>`). Confere antes se a pasta
   tem Git. A janela responde `ok`; um latty aberto antes da v0.24.0 não responde, e o comando pede para reabri-lo.

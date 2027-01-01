@@ -8,7 +8,7 @@ pastas lado a lado, que compilam juntos (o `Cargo.toml` daqui é o principal):
 - `~/lagit` (FeAlmassy/lagit): o Git.
 - `~/lanotes` (FeAlmassy/lanotes): as notas.
 - `~/lapdf` (FeAlmassy/lapdf): os PDFs.
-- `~/ladata` (FeAlmassy/ladata): as tabelas (CSV, Excel, Parquet, DuckDB).
+- `~/ladata` (FeAlmassy/ladata): as tabelas (CSV, Excel, Parquet, DuckDB) e o SQL.
 
 Quem usa não programa: o Claude
 escreve todo o código. Fale em português simples, sem jargão.

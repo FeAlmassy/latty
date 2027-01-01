@@ -29,7 +29,7 @@ use lacode::{
     reading, run,
     search::{self, Hit},
 };
-use ladata::DataView;
+use ladata::{DataView, SqlView};
 use lagit::{GitView, git::Status, review, view::Worked};
 use lanotes::NotesView;
 use lapdf::{PdfView, PictureView, picture};
@@ -203,6 +203,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys(keys);
     // por último: nas células, Shift+Enter não é o "rodar" do editor
     notebook::bind_keys(cx);
+    ladata::bind_sql_keys(cx);
 }
 
 #[derive(Clone)]
@@ -214,8 +215,9 @@ enum Tile {
     Git(Entity<GitView>),
     Pdf(Entity<PdfView>),
     Picture(Entity<PictureView>),
-    Notes(Entity<NotesView>),
     Table(Entity<DataView>),
+    Sql(Entity<SqlView>),
+    Notes(Entity<NotesView>),
     /// Boas-vindas da lacode, no lugar do primeiro arquivo.
     Welcome(Entity<Welcome>),
 }
@@ -230,8 +232,9 @@ impl Tile {
             Tile::Git(g) => g.focus_handle(cx),
             Tile::Pdf(v) => v.focus_handle(cx),
             Tile::Picture(v) => v.focus_handle(cx),
-            Tile::Notes(n) => n.focus_handle(cx),
             Tile::Table(t) => t.focus_handle(cx),
+            Tile::Sql(v) => v.focus_handle(cx),
+            Tile::Notes(n) => n.focus_handle(cx),
             Tile::Welcome(w) => w.focus_handle(cx),
         }
     }
@@ -245,8 +248,9 @@ impl Tile {
             Tile::Git(g) => g.clone().into_any_element(),
             Tile::Pdf(v) => v.clone().into_any_element(),
             Tile::Picture(v) => v.clone().into_any_element(),
-            Tile::Notes(n) => n.clone().into_any_element(),
             Tile::Table(t) => t.clone().into_any_element(),
+            Tile::Sql(v) => v.clone().into_any_element(),
+            Tile::Notes(n) => n.clone().into_any_element(),
             Tile::Welcome(w) => w.clone().into_any_element(),
         }
     }
@@ -267,14 +271,9 @@ impl Tile {
         match self {
             Tile::Editor(e) => Some(file!(e)),
             Tile::Notebook(n) => Some(file!(n)),
+            Tile::Sql(v) => Some(file!(v)),
             // só mostra: nunca há o que salvar
             Tile::Pdf(v) => Some(OpenedFile {
-                path: v.read(cx).path().to_path_buf(),
-                name: v.read(cx).name(),
-                dirty: false,
-                conflict: false,
-            }),
-            Tile::Picture(v) => Some(OpenedFile {
                 path: v.read(cx).path().to_path_buf(),
                 name: v.read(cx).name(),
                 dirty: false,
@@ -286,6 +285,12 @@ impl Tile {
                 dirty: false,
                 conflict: false,
             }),
+            Tile::Picture(v) => Some(OpenedFile {
+                path: v.read(cx).path().to_path_buf(),
+                name: v.read(cx).name(),
+                dirty: false,
+                conflict: false,
+            }),
             _ => None,
         }
     }
@@ -294,6 +299,7 @@ impl Tile {
         match self {
             Tile::Editor(e) => e.read(cx).changed_on_disk(),
             Tile::Notebook(n) => n.read(cx).changed_on_disk(),
+            Tile::Sql(v) => v.read(cx).changed_on_disk(),
             _ => false,
         }
     }
@@ -1022,7 +1028,8 @@ impl Workspace {
                 | Tile::Notebook(_)
                 | Tile::Pdf(_)
                 | Tile::Picture(_)
-                | Tile::Table(_)),
+                | Tile::Table(_)
+                | Tile::Sql(_)),
             ) => tile
                 .file(cx)
                 .and_then(|f| f.path.parent().map(PathBuf::from)),
@@ -1191,39 +1198,17 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let path = path.canonicalize().unwrap_or(path);
-        // com a linha certa pedida, é o texto do SVG que interessa
+        // com a linha certa pedida, é o texto que interessa
         if picture::is(&path) && path.is_file() && (line.is_none() || !picture::is_text(&path)) {
             return self.open_picture(path, window, cx);
         }
-        // com a linha certa pedida, é o texto que interessa
         if ladata::is(&path) && path.is_file() && (line.is_none() || !ladata::is_text(&path)) {
             return self.open_table(path, window, cx);
         }
-        self.open_text(path, line, window, cx);
-    }
-
-    /// Mostra um CSV, Excel ou Parquet como tabela.
-    fn open_table(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let already = self.tiles.iter().find_map(|(id, t)| match t {
-            Tile::Table(t) => (t.read(cx).path() == path).then_some(*id),
-            _ => None,
-        });
-        if let Some(id) = already {
-            self.strip.focus_id(id);
-            return self.sync(window, cx);
+        if ladata::console::is(&path) && line.is_none() {
+            return self.open_sql(path, None, window, cx);
         }
-        let view = DataView::open(path, cx);
-        // a barra de baixo diz em que linha está
-        cx.observe(&view, |_, _, cx| cx.notify()).detach();
-        cx.subscribe_in(
-            &view,
-            window,
-            |this, _, e: &ladata::view::OpenText, window, cx| {
-                this.open_text(e.0.clone(), None, window, cx)
-            },
-        )
-        .detach();
-        self.show_file(Tile::Table(view), window, cx);
+        self.open_text(path, line, window, cx);
     }
 
     /// Mostra uma imagem.
@@ -1254,6 +1239,80 @@ impl Workspace {
         self.show_file(Tile::Picture(view), window, cx);
     }
 
+    pub fn focused_sql(&self) -> Option<Entity<SqlView>> {
+        match self.tiles.get(&self.strip.focused()?)? {
+            Tile::Sql(v) => Some(v.clone()),
+            _ => None,
+        }
+    }
+
+    /// Mostra um CSV, Excel, Parquet ou banco como tabela.
+    fn open_table(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let already = self.tiles.iter().find_map(|(id, t)| match t {
+            Tile::Table(t) => (t.read(cx).path() == path).then_some(*id),
+            _ => None,
+        });
+        if let Some(id) = already {
+            self.strip.focus_id(id);
+            return self.sync(window, cx);
+        }
+        let view = DataView::open(path, cx);
+        // a barra de baixo diz em que linha está
+        cx.observe(&view, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(
+            &view,
+            window,
+            |this, _, e: &ladata::view::OpenText, window, cx| {
+                this.open_text(e.0.clone(), None, window, cx)
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &view,
+            window,
+            |this, view, e: &ladata::view::OpenSql, window, cx| {
+                let path = view.read(cx).path().to_path_buf();
+                let sql = ladata::console::beside(&path);
+                let from = ladata::console::From {
+                    path,
+                    sheet: e.sheet,
+                    table: e.table.clone(),
+                };
+                this.open_sql(sql, Some(from), window, cx);
+            },
+        )
+        .detach();
+        self.show_file(Tile::Table(view), window, cx);
+    }
+
+    /// Abre um arquivo de comandos SQL. `from`: a tabela de onde a pessoa veio.
+    fn open_sql(
+        &mut self,
+        path: PathBuf,
+        from: Option<ladata::console::From>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let already = self.tiles.iter().find_map(|(id, t)| match t {
+            Tile::Sql(v) => (v.read(cx).path() == path).then_some(*id),
+            _ => None,
+        });
+        if let Some(id) = already {
+            self.strip.focus_id(id);
+            return self.sync(window, cx);
+        }
+        match SqlView::open(path.clone(), from, window, cx) {
+            Ok(view) => {
+                cx.observe(&view, |_, _, cx| cx.notify()).detach();
+                self.show_file(Tile::Sql(view), window, cx);
+            }
+            Err(e) => {
+                let name = path.file_name().unwrap_or_default().display();
+                self.say(format!("Não abri {name}: {e}"), cx);
+            }
+        }
+    }
+
     /// Abre no tile de cada tipo de arquivo; o que não tem um vai para o editor.
     fn open_text(
         &mut self,
@@ -1263,8 +1322,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let already = self.tiles.iter().find_map(|(id, t)| {
-            let own = matches!(t, Tile::Picture(_) | Tile::Table(_));
-            let same = !own && t.file(cx).is_some_and(|f| f.path == path);
+            let shown = matches!(t, Tile::Picture(_) | Tile::Table(_) | Tile::Sql(_));
+            let same = !shown && t.file(cx).is_some_and(|f| f.path == path);
             same.then_some(*id)
         });
         if let Some(id) = already {
@@ -1355,6 +1414,7 @@ impl Workspace {
                             | Tile::Pdf(_)
                             | Tile::Picture(_)
                             | Tile::Table(_)
+                            | Tile::Sql(_)
                     )
                 )
             })
@@ -1453,6 +1513,9 @@ impl Workspace {
     fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.notebook().is_some() {
             return window.dispatch_action(Box::new(notebook::RunAll), cx);
+        }
+        if self.focused_sql().is_some() {
+            return window.dispatch_action(Box::new(ladata::console::Run), cx);
         }
         let Some((id, editor)) = self.editor() else {
             return self.say("Abra um arquivo de código para rodar.", cx);
@@ -1891,6 +1954,7 @@ impl Workspace {
         let saved = match &tile {
             Tile::Editor(e) => e.update(cx, |e, cx| e.save(cx)),
             Tile::Notebook(n) => n.update(cx, |n, cx| n.save(cx)),
+            Tile::Sql(v) => v.update(cx, |v, cx| v.save(cx)),
             _ => return,
         };
         let name = || tile.file(cx).map(|f| f.name).unwrap_or_default();
@@ -2085,8 +2149,9 @@ impl Workspace {
             Some(Tile::Notebook(_)) => 9,
             Some(Tile::Pdf(_)) => 11,
             Some(Tile::Picture(_)) => 13,
-            Some(Tile::Notes(_)) => 10,
             Some(Tile::Table(_)) => 14,
+            Some(Tile::Sql(_)) => 15,
+            Some(Tile::Notes(_)) => 10,
             Some(Tile::Welcome(_)) | None => 2,
         };
         let page = |name, tips: Vec<Tip>| Page {
@@ -2128,6 +2193,7 @@ impl Workspace {
             page("Leitura", reading::tips()),
             page("Imagens", lapdf::picture_view::tips()),
             page("Tabelas", ladata::view::tips()),
+            page("SQL", ladata::console::tips()),
         ];
         let keys = cx.new(|cx| Keys::new(pages, at, cx));
         keys.focus_handle(cx).focus(window, cx);
@@ -2351,9 +2417,10 @@ impl Workspace {
             Some(Tile::Git(g)) => g.read(cx).tips(),
             Some(Tile::Pdf(_)) => lapdf::view::tips(),
             Some(Tile::Picture(v)) => v.read(cx).tips(),
+            Some(Tile::Table(t)) => t.read(cx).tips(),
+            Some(Tile::Sql(v)) => v.read(cx).tips(cx),
             Some(Tile::Notes(n)) if n.read(cx).writing() => lanotes::view::writing_tips(),
             Some(Tile::Notes(_)) => lanotes::view::tips(),
-            Some(Tile::Table(t)) => t.read(cx).tips(),
             Some(Tile::Terminal(_)) => match id.and_then(|id| self.ai(id)) {
                 Some(Ai::Claude) => tips::claude(),
                 Some(Ai::Gemini) => tips::gemini(),
@@ -2593,7 +2660,8 @@ impl Workspace {
             | Tile::Notebook(_)
             | Tile::Pdf(_)
             | Tile::Picture(_)
-            | Tile::Table(_)) => {
+            | Tile::Table(_)
+            | Tile::Sql(_)) => {
                 let Some(f) = tile.file(cx) else {
                     return ("", "".into());
                 };
@@ -2607,6 +2675,7 @@ impl Workspace {
                     Tile::Pdf(_) => "\u{f1c1}",
                     Tile::Picture(_) => "\u{f03e}",
                     Tile::Table(_) => "\u{f0ce}",
+                    Tile::Sql(_) => "\u{f1c0}",
                     _ => "\u{f044}",
                 };
                 (icon, format!("{}{mark}", f.name).into())
@@ -2829,6 +2898,7 @@ impl Workspace {
             Some(Tile::Pdf(_)) => ("PDF".into(), p.red),
             Some(Tile::Picture(_)) => ("IMAGEM".into(), p.pink),
             Some(Tile::Table(_)) => ("TABELA".into(), p.teal),
+            Some(Tile::Sql(_)) => ("SQL".into(), p.teal),
             Some(Tile::Git(_)) => ("GIT".into(), p.peach),
             Some(Tile::Notes(_)) => ("NOTAS".into(), p.yellow),
             Some(Tile::Terminal(_)) => self.program_mode(id.unwrap_or_default()),
@@ -2977,17 +3047,23 @@ impl Workspace {
                 let left = path.map_or_else(|_| short(v.path()), |p| p.display().to_string());
                 (left, v.status())
             }
-            Some(Tile::Picture(v)) => {
-                let v = v.read(cx);
-                let path = v.path().strip_prefix(&self.root);
-                let left = path.map_or_else(|_| short(v.path()), |p| p.display().to_string());
-                (left, v.status())
-            }
             Some(Tile::Table(t)) => {
                 let t = t.read(cx);
                 let path = t.path().strip_prefix(&self.root);
                 let left = path.map_or_else(|_| short(t.path()), |p| p.display().to_string());
                 (left, t.place())
+            }
+            Some(Tile::Sql(v)) => {
+                let v = v.read(cx);
+                let path = v.path().strip_prefix(&self.root);
+                let left = path.map_or_else(|_| short(v.path()), |p| p.display().to_string());
+                (left, v.place(cx))
+            }
+            Some(Tile::Picture(v)) => {
+                let v = v.read(cx);
+                let path = v.path().strip_prefix(&self.root);
+                let left = path.map_or_else(|_| short(v.path()), |p| p.display().to_string());
+                (left, v.status())
             }
             _ => (short(&self.folder(cx)), String::new()),
         };
@@ -3331,17 +3407,18 @@ impl Workspace {
         }
     }
 
-    pub fn focused_picture(&self) -> Option<Entity<PictureView>> {
+    #[cfg(test)]
+    pub fn focused_table(&self) -> Option<Entity<DataView>> {
         match &self.tiles[&self.strip.focused()?] {
-            Tile::Picture(v) => Some(v.clone()),
+            Tile::Table(t) => Some(t.clone()),
             _ => None,
         }
     }
 
     #[cfg(test)]
-    pub fn focused_table(&self) -> Option<Entity<DataView>> {
+    pub fn focused_picture(&self) -> Option<Entity<PictureView>> {
         match &self.tiles[&self.strip.focused()?] {
-            Tile::Table(t) => Some(t.clone()),
+            Tile::Picture(v) => Some(v.clone()),
             _ => None,
         }
     }

@@ -24,7 +24,7 @@ pelo teclado.
 | **lagit** | ver e guardar as versões do projeto, com o Git | `~/lagit` |
 | **lanotes** | anotar ao lado do código | `~/lanotes` |
 | **lapdf** | ler PDFs, voltando na página em que parou, e ver imagens | `~/lapdf` |
-| **ladata** | abrir tabelas: CSV, Excel, Parquet e DuckDB | `~/ladata` |
+| **ladata** | abrir tabelas (CSV, Excel, Parquet) e bancos (SQLite, DuckDB), e fazer perguntas a eles com SQL | `~/ladata` |
 
 As seis pastas precisam ficar lado a lado: o latty usa as outras para compilar.
 
@@ -251,6 +251,10 @@ marca a página, `v` mostra só as marcadas, e `g` vai para uma página. Mais no
 **Tabelas:** CSV, TSV, Excel, `ods`, Parquet e DuckDB abrem num tile, pelo explorador, pelo `Cmd + P`, com `Cmd + clique` no
 terminal ou com `ladata vendas.csv`. `/` filtra (`idade > 30`, `cidade = Recife`), `o` ordena, `g` mostra o gráfico da coluna,
 `Enter` a linha inteira, e `t` abre o CSV como texto. Só mostra, nunca muda o arquivo. O resto está no README do ladata.
+
+**SQL:** `s` numa tabela abre o SQL dela, com um comando pronto. Nos arquivos `.sql`, `F5` roda o comando do cursor, `F4` traz exemplos
+com as suas colunas, `F3` mostra as tabelas e `F2` escolhe o banco (SQLite ou DuckDB). As planilhas da mesma pasta já são tabelas.
+O banco fica protegido: `F9` libera mudanças, e guarda uma cópia antes. Mais no [README do ladata](https://github.com/FeAlmassy/ladata).
 
 **Imagens:** abrem num tile, pelo explorador, pelo `Cmd + P`, com `Cmd + clique` no terminal ou com `lapdf foto.png`. `← →` passam
 as outras da pasta, `=` e `-` mudam o tamanho, `0` volta a caber no tile, `1` mostra o tamanho real e `Cmd + C` copia. Abre PNG,

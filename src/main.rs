@@ -229,6 +229,7 @@ fn main() {
             cx.set_global(session::SessionFile(state.join("sessao.json")));
             cx.set_global(lagit::review::Folder(state.join("claude")));
             cx.set_global(lapdf::Folder(state.join("pdf")));
+            cx.set_global(ladata::console::Copies(state.join("copias-de-bancos")));
         }
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
