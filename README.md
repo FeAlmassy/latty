@@ -66,6 +66,10 @@ No Linux, troque `Cmd` por `Alt`.
 branch, quantos arquivos mudaram e o que falta enviar ou baixar. Acompanha o `cd` do terminal e
 avisa quando a pasta não é um repositório.
 
+No editor, ao lado de IDE, aparece o que as teclas estão fazendo: **INSERÇÃO** (escrevendo), **NORMAL**
+(depois do `Esc` ou de soltar o Caps), **ANDAR** (Caps segurado) e **PULAR**. É só informação: no
+NORMAL, digitar escreve do mesmo jeito.
+
 **Menu de atalhos (`Cmd + K`):** uma aba para cada parte do tpp, e abre na do tile em uso. `←` `→`
 trocam de aba. O `Cmd + J` lista só os do tile em uso, para escolher: no terminal ele **escreve** o
 comando (`ls`, `cd`, `mkdir`...), e o `Enter` é sempre seu.

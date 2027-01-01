@@ -987,7 +987,10 @@ impl Workspace {
         }
         if key.key == "escape" && !m.shift {
             // segurado, o sistema repete a tecla: só a primeira conta
-            let hopping = editor.update(cx, |e, cx| e.stop_hop(cx));
+            let hopping = editor.update(cx, |e, cx| {
+                e.set_writing(false);
+                e.stop_hop(cx)
+            });
             self.caps.get_or_insert(hopping);
             cx.notify();
             return true;
@@ -1002,6 +1005,14 @@ impl Workspace {
             return editor.update(cx, |e, cx| e.hop_key(&key.key, text, cx));
         }
         let Some(used) = &mut self.caps else {
+            let writes = key.key.chars().count() == 1
+                || matches!(
+                    key.key.as_str(),
+                    "space" | "enter" | "tab" | "backspace" | "delete"
+                );
+            if writes && editor.update(cx, |e, _| e.set_writing(true)) {
+                cx.notify();
+            }
             return false;
         };
         *used = true;
@@ -1243,7 +1254,7 @@ impl Workspace {
             .iter()
             .map(|t| Item::new(t.key, t.what))
             .collect();
-        let (mode, _) = self.mode(cx);
+        let (mode, _) = self.mode();
         let title = format!("Atalhos: {}", mode.to_lowercase());
         let picker = Picker::open(title, items, "Nenhum atalho assim.", window, cx);
         cx.subscribe_in(
@@ -1583,7 +1594,7 @@ impl Workspace {
     }
 
     /// Em que parte do tpp o teclado está, e a cor dela.
-    fn mode(&self, cx: &App) -> (&'static str, u32) {
+    fn mode(&self) -> (&'static str, u32) {
         match &self.overlay {
             Overlay::Menu(_) => return ("MENU", theme::PEACH),
             Overlay::Help(_) => return ("ATALHOS", theme::MAUVE),
@@ -1592,14 +1603,6 @@ impl Workspace {
             Overlay::None => {}
         }
         let id = self.strip.focused();
-        if let Some(Tile::Editor(e)) = id.and_then(|id| self.tiles.get(&id)) {
-            if e.read(cx).hopping().is_some() {
-                return ("PULAR", theme::PEACH);
-            }
-            if self.caps.is_some() {
-                return ("ANDAR", theme::MAUVE);
-            }
-        }
         match id.and_then(|id| self.tiles.get(&id)) {
             Some(Tile::Explorer(_)) => ("EXPLORADOR", theme::YELLOW),
             Some(Tile::Editor(_)) => ("IDE", theme::BLUE),
@@ -1608,6 +1611,24 @@ impl Workspace {
             Some(Tile::Terminal(_)) => ("TERMINAL", theme::GREEN),
             None => ("", theme::OVERLAY0),
         }
+    }
+
+    /// No editor, o que as teclas estão fazendo. Só informa: escrever funciona sempre.
+    fn edit_mode(&self, cx: &App) -> Option<(&'static str, u32)> {
+        if !matches!(self.overlay, Overlay::None) {
+            return None;
+        }
+        let (_, e) = self.editor()?;
+        let e = e.read(cx);
+        Some(if e.hopping().is_some() {
+            ("PULAR", theme::PEACH)
+        } else if self.caps.is_some() {
+            ("ANDAR", theme::MAUVE)
+        } else if e.writing() {
+            ("INSERÇÃO", theme::GREEN)
+        } else {
+            ("NORMAL", theme::SUBTEXT)
+        })
     }
 
     /// Branch, quantos arquivos mudaram e a distância do servidor.
@@ -1657,7 +1678,7 @@ impl Workspace {
             Ok(rest) => format!("~/{}", rest.display()),
             _ => p.display().to_string(),
         };
-        let (mode, color) = self.mode(cx);
+        let (mode, color) = self.mode();
         let health = self.editor().and_then(|(_, e)| e.read(cx).health());
         let mut note = theme::SUBTEXT;
         let (left, right) = match self.strip.focused().and_then(|id| self.tiles.get(&id)) {
@@ -1693,6 +1714,12 @@ impl Workspace {
                 .bg(theme::c(bg))
                 .text_color(theme::c(fg))
         };
+        let label = |text, color| {
+            pill(color, theme::CRUST)
+                .child(text)
+                .text_size(px(14.0))
+                .font_weight(FontWeight::BOLD)
+        };
         div()
             .h(px(FOOT))
             .flex_none()
@@ -1702,12 +1729,11 @@ impl Workspace {
             .gap_3()
             .text_size(px(13.0))
             .text_color(theme::c(theme::SUBTEXT))
-            .child(
-                pill(color, theme::CRUST)
-                    .child(mode)
-                    .text_size(px(14.0))
-                    .font_weight(FontWeight::BOLD),
-            )
+            .child(label(mode, color))
+            .children(self.edit_mode(cx).map(|(mode, color)| {
+                // largura fixa: o resto da barra não pula quando o modo muda
+                label(mode, color).min_w(px(100.0)).justify_center()
+            }))
             .child(self.render_git_info(pill(theme::SURFACE0, theme::TEXT)))
             .child(
                 div()
@@ -1956,8 +1982,12 @@ impl Workspace {
         Some(self.git_info.as_ref()?.1.as_ref()?.branch.clone())
     }
 
-    pub fn mode_name(&self, cx: &App) -> &'static str {
-        self.mode(cx).0
+    pub fn mode_name(&self) -> &'static str {
+        self.mode().0
+    }
+
+    pub fn edit_mode_name(&self, cx: &App) -> &'static str {
+        self.edit_mode(cx).map_or("", |m| m.0)
     }
 
     pub fn help_page(&self, cx: &App) -> Option<&'static str> {

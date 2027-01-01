@@ -42,6 +42,9 @@
 - [x] Caps Lock segurado: andar, selecionar, mexer em linhas e pular
 - [x] Menu de atalhos em abas, no lugar da barra
 
+## Feito na v0.10.0
+- [x] NORMAL, INSERÇÃO e ANDAR ao lado de IDE, na barra de baixo
+
 ## Próximo
 - [ ] Usar no dia a dia e corrigir o que incomodar
 - [ ] Git, parte 4: tela para resolver conflitos, stash
