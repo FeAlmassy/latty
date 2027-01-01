@@ -923,6 +923,20 @@ fn shift_segurado(cx: &mut TestAppContext) {
     cx.simulate_input("y");
     assert_eq!(text(cx), "um y\ntres\num fim\n");
 
+    // as setas dos lados valem como Q e E, e com a tecla de selecionar selecionam a palavra
+    cx.simulate_keystrokes("cmd-a left");
+    walk(cx, "e");
+    let word = place(&w, cx);
+    walk(cx, "q");
+    assert_eq!(place(&w, cx), "c.txt:1:1");
+    walk(cx, "right");
+    assert_eq!(place(&w, cx), word);
+    walk(cx, "left");
+    assert_eq!(place(&w, cx), "c.txt:1:1");
+    walk(cx, "+right");
+    cx.simulate_input("um");
+    assert_eq!(text(cx), "um y\ntres\num fim\n");
+
     // linhas: descer, duplicar, apagar
     walk(cx, "f");
     assert_eq!(text(cx), "tres\num y\num fim\n");
