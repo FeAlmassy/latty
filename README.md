@@ -80,15 +80,24 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + .` | consertos sugeridos |
 | `Cmd + /` | comentar a linha |
 | `Cmd + K` | menu de atalhos |
+| `Cmd + L` / `Cmd + Shift + L` | no tutorial: pular o passo / sair |
 | `Cmd + Q` | sair |
 
 **Terminal novo, Claude Code, Gemini e GPT:** abrem na pasta em que você está: a do terminal em uso (acompanha o `cd`) ou a do
 arquivo aberto.
 
 **Telas de início:** o latty abre com o nome em letras grandes e o que dá para fazer: a letra da linha escolhe, as setas e
-o `Enter` também, `,` leva às preferências e `Esc` vai direto ao terminal. Ao abrir uma pasta, a lacode se apresenta
+o `Enter` também, `u` começa o tutorial, `,` leva às preferências e `Esc` vai direto ao terminal. Ao abrir uma pasta, a lacode se apresenta
 ao lado do explorador até você abrir um arquivo ou outro tile. O lagit se apresenta na primeira vez que abre em cada janela, e sai
 na primeira tecla, que já faz o que sempre faz. Para desligar as três: "Telas de início ao abrir", no menu iniciar.
+
+**Tutorial:** letra `u` na tela de início ou no menu iniciar, ou "Tutorial" em todos os comandos. Um cartão embaixo dos
+tiles pede um atalho por vez, e avança quando você o usa na janela de verdade: abrir, trocar de tile, mover, empilhar,
+largura, tela cheia, fechar, explorador, busca, Git e a lista de atalhos.
+
+**Menu iniciar (`Cmd + ,`):** três abas: Começar, Aparência e Comportamento. `Tab` troca de aba. Para as listas ficarem
+curtas, algumas letras não aparecem, mas funcionam: `b` busca arquivo, `m` Gemini e `o` GPT (nas duas telas), e `x`
+busca texto (só no menu).
 
 **Continuar de onde parei:** primeiro item da tela de início e do menu iniciar (letra `r`). Traz de volta os tiles da última
 vez, com as larguras, a pasta de cada terminal, os arquivos, o Git e o Claude na última conversa. Não

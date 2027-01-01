@@ -16,7 +16,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 |---|---|
 | `src/main.rs` | argumentos, cria a janela |
 | `src/workspace.rs` | junta tudo: tiles, barras, atalhos (`bind_keys`), `commands()`, o que abre por cima (`Overlay`) |
-| `src/menu.rs` | menu iniciar e aparência |
+| `src/menu.rs` | menu iniciar, em três abas |
+| `src/tutorial.rs` | o tutorial: os passos e como saber que foram feitos |
 | `src/session.rs` | o que estava aberto, guardado em `~/.local/state/latty/sessao.json` |
 | `src/strip.rs` | a fita de tiles, só matemática, sem tela |
 | `src/terminal.rs` | tile de terminal: processo, texto/acentos, mouse, desenho |
@@ -141,8 +142,12 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   com a fonte. A do latty é um `Overlay::Home`: os tiles ficam invisíveis, mas continuam sendo medidos, para o terminal
   nascer no tamanho certo. A da lacode é um tile (`Tile::Welcome`), que `sync` tira quando algo mais novo abre e que não
   entra na sessão. A do lagit fica no lugar do detalhe, e `Workspace::intercept` a tira na primeira tecla, sem gastá-la.
-- **Menu iniciar:** `two_columns` decide se cabem duas colunas. O menu nunca passa do tamanho da janela; cada coluna
-  rola até a linha escolhida (`reveal`). Linha nova: `ACTIONS`, `LOOK` ou `BEHAVIOR`, em `menu.rs`.
+- **Menu iniciar:** três abas (`tabs`), com a altura da maior, para não pular. Nunca passa do tamanho da janela; a lista
+  rola até a linha escolhida. Linha nova: `ACTIONS`, `LOOK` ou `BEHAVIOR`, em `menu.rs`. `HIDDEN` são letras que
+  funcionam sem aparecer; na tela de início, o mesmo com `Row::hidden`.
+- **Tutorial:** `Tutorial::look` compara a janela (`Seen`) do começo do passo com a de agora, a cada `notify`. Não olha a
+  tecla, e sim o resultado: vale também pelo mouse ou pela lista de comandos. Passo novo: `STEPS`. O cartão ocupa um
+  espaço próprio (`HEIGHT`) embaixo dos tiles, sem pegar o teclado.
 - **Prompt:** o latty grava `~/.cache/latty/prompt.toml` e aponta `STARSHIP_CONFIG` para ele. Os
   dotfiles do usuário não são tocados. Vale para terminais abertos depois da mudança.
 - **Git:** a cada 2 s, com a janela ativa, o tile lê o estado de novo. Comandos rodam em segundo

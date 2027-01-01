@@ -102,6 +102,10 @@ pub struct Row {
     pub icon: &'static str,
     pub label: &'static str,
     pub action: Box<dyn Action>,
+    /// Começa um grupo: fica um espaço acima.
+    apart: bool,
+    /// Não aparece, mas a letra funciona. Ponha no fim da lista.
+    hidden: bool,
 }
 
 impl Row {
@@ -116,7 +120,19 @@ impl Row {
             icon,
             label,
             action: Box::new(action),
+            apart: false,
+            hidden: false,
         }
+    }
+
+    pub fn apart(mut self) -> Self {
+        self.apart = true;
+        self
+    }
+
+    pub fn hidden(mut self) -> Self {
+        self.hidden = true;
+        self
     }
 }
 
@@ -140,7 +156,8 @@ pub fn card(
             .text_color(theme::c(p.overlay0))
             .child(text.clone())
     };
-    let lines = rows.iter().enumerate().map(|(i, row)| {
+    let shown = rows.iter().filter(|r| !r.hidden);
+    let lines = shown.enumerate().map(|(i, row)| {
         let click = click.clone();
         div()
             .id(i)
@@ -151,6 +168,7 @@ pub fn card(
             .items_center()
             .gap_3()
             .rounded(theme::small_radius())
+            .when(row.apart, |d| d.mt_3())
             .hover(|d| d.bg(theme::c(p.surface0)))
             .when(selected == Some(i), |d| {
                 d.bg(theme::c(p.surface1))
@@ -239,7 +257,9 @@ impl Welcome {
     }
 
     fn run(&mut self, i: usize, cx: &mut Context<Self>) {
-        self.selected = i;
+        if !self.rows[i].hidden {
+            self.selected = i;
+        }
         cx.emit(WelcomeEvent::Run(self.rows[i].action.boxed_clone()));
         cx.notify();
     }
@@ -248,7 +268,7 @@ impl Welcome {
         if e.keystroke.modifiers.modified() {
             return;
         }
-        let n = self.rows.len();
+        let n = self.rows.iter().filter(|r| !r.hidden).count();
         match e.keystroke.key.as_str() {
             "up" => self.selected = (self.selected + n - 1) % n,
             "down" => self.selected = (self.selected + 1) % n,

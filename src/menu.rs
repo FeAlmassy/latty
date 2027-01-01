@@ -1,8 +1,8 @@
-//! Menu iniciar: atalhos para começar e a aparência, que muda na hora.
+//! Menu iniciar, em três abas: o que abrir, a aparência (que muda na hora) e o comportamento.
 
 use gpui::{
-    Action, AnyElement, App, Context, EventEmitter, FocusHandle, Focusable, FontWeight,
-    KeyDownEvent, MouseButton, ScrollHandle, SharedString, Window, div, prelude::*, px,
+    Action, App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent,
+    Modifiers, MouseButton, ScrollHandle, SharedString, Window, div, prelude::*, px,
 };
 use latty_base::{config, config::Config, theme};
 
@@ -28,6 +28,7 @@ enum Row {
     Claude,
     Gemini,
     Gpt,
+    Learn,
     Commands,
     Theme,
     Opacity,
@@ -45,27 +46,21 @@ enum Row {
 
 use Row::*;
 
-const ACTIONS: [Row; 9] = [
-    Terminal, Files, Text, Explorer, Git, Claude, Gemini, Gpt, Commands,
-];
+const ACTIONS: [Row; 6] = [Terminal, Explorer, Git, Claude, Learn, Commands];
+/// Fora da lista, para ela ficar curta, mas a letra funciona.
+const HIDDEN: [Row; 4] = [Files, Text, Gemini, Gpt];
 const LOOK: [Row; 7] = [Theme, Opacity, Blur, Corners, Font, FontSize, Prompt];
 const BEHAVIOR: [Row; 5] = [CopySelection, Smart, Format, Alerts, Startup];
+const TABS: [&str; 3] = ["Começar", "Aparência", "Comportamento"];
+const LOOK_TAB: usize = 1;
 
 /// No Linux quem decide a força do desfoque é o sistema: só dá para ligar e desligar.
 const BLUR_STEPS: bool = cfg!(target_os = "macos");
 
-/// Largura das colunas: o que abrir, e as preferências.
-const LEFT: f32 = 310.0;
-const RIGHT: f32 = 420.0;
-const GAP: f32 = 24.0;
-/// Espaço interno do menu, e o que sobra entre ele e a borda da janela.
-const PAD: f32 = 16.0;
+const WIDTH: f32 = 480.0;
+const ROW: f32 = 34.0;
+/// O que sobra entre o menu e a borda da janela.
 const MARGIN: f32 = 16.0;
-
-/// As duas colunas cabem lado a lado numa janela desta largura?
-fn two_columns(window: f32) -> bool {
-    window >= LEFT + GAP + RIGHT + 2.0 * (PAD + MARGIN)
-}
 
 impl Row {
     fn label(self) -> &'static str {
@@ -79,6 +74,7 @@ impl Row {
             Claude => "Claude Code",
             Gemini => "Gemini",
             Gpt => "GPT",
+            Learn => "Tutorial",
             Commands => "Todos os comandos",
             Theme => "Tema",
             Opacity => "Transparência",
@@ -108,6 +104,7 @@ impl Row {
             // o G já é do Git
             Gemini => ("m", "\u{f0674}", Box::new(workspace::OpenGemini)),
             Gpt => ("o", "\u{f0b79}", Box::new(workspace::OpenGpt)),
+            Learn => ("u", "\u{f19d}", Box::new(workspace::Learn)),
             Commands => ("p", "\u{f0e7}", Box::new(workspace::Palette)),
             _ => return None,
         })
@@ -178,50 +175,48 @@ impl Row {
     }
 }
 
-/// `session`: há uma sessão guardada para continuar.
-fn rows(session: bool) -> Vec<Row> {
+/// As linhas de cada aba. `session`: há uma sessão guardada para continuar.
+fn tabs(session: bool) -> [Vec<Row>; 3] {
     let first = session.then_some(Continue);
-    first
-        .into_iter()
-        .chain(ACTIONS)
-        .chain(LOOK)
-        .chain(BEHAVIOR)
-        .collect()
+    [
+        first.into_iter().chain(ACTIONS).collect(),
+        LOOK.into(),
+        BEHAVIOR.into(),
+    ]
 }
 
 pub struct Menu {
-    rows: Vec<Row>,
+    tabs: [Vec<Row>; 3],
+    tab: usize,
     selected: usize,
-    /// Rolar até a linha escolhida no próximo desenho, se ela estiver escondida.
-    reveal: bool,
-    scroll: [ScrollHandle; 2],
+    scroll: ScrollHandle,
     focus: FocusHandle,
 }
 
 impl EventEmitter<MenuEvent> for Menu {}
 
 impl Menu {
-    /// `font`: começa na linha "Fonte", para voltar a ela depois de escolher uma.
-    pub fn new(session: bool, font: bool, cx: &mut Context<Self>) -> Self {
-        let rows = rows(session);
-        let at = rows.iter().position(|r| font && *r == Font);
+    /// `look`: começa na aparência. `font`: na linha "Fonte", para voltar a ela depois de
+    /// escolher uma.
+    pub fn new(session: bool, look: bool, font: bool, cx: &mut Context<Self>) -> Self {
+        let at = LOOK.iter().position(|r| font && *r == Font);
         Self {
+            tabs: tabs(session),
+            tab: if look || font { LOOK_TAB } else { 0 },
             selected: at.unwrap_or(0),
-            rows,
-            reveal: true,
-            scroll: Default::default(),
+            scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
         }
     }
 
-    /// Vai para a outra coluna, na linha da mesma altura.
-    fn cross(&mut self) {
-        let left = self.rows.len() - LOOK.len() - BEHAVIOR.len();
-        self.selected = if self.selected < left {
-            (left + self.selected).min(self.rows.len() - 1)
-        } else {
-            (self.selected - left).min(left - 1)
-        };
+    #[cfg(test)]
+    pub fn tab(&self) -> usize {
+        self.tab
+    }
+
+    fn turn(&mut self, tab: usize) {
+        self.tab = tab % TABS.len();
+        self.selected = 0;
     }
 
     fn enter(&mut self, row: Row, cx: &mut Context<Self>) {
@@ -252,24 +247,31 @@ impl Menu {
 
     fn key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        if k.key == "tab" && k.modifiers == Modifiers::shift() {
+            self.turn(self.tab + TABS.len() - 1);
+            cx.stop_propagation();
+            return cx.notify();
+        }
         if k.modifiers.modified() {
             return;
         }
-        let n = self.rows.len();
-        let row = self.rows[self.selected];
+        let rows = &self.tabs[self.tab];
+        let n = rows.len();
+        let row = rows[self.selected];
         match k.key.as_str() {
             "up" => self.selected = (self.selected + n - 1) % n,
             "down" => self.selected = (self.selected + 1) % n,
             "left" if row.action().is_none() => self.change(row, false, cx),
             "right" if row.action().is_none() => self.change(row, true, cx),
-            "right" | "tab" => self.cross(),
+            "left" => self.turn(self.tab + TABS.len() - 1),
+            "right" | "tab" => self.turn(self.tab + 1),
             "enter" | "space" => self.enter(row, cx),
             "escape" => cx.emit(MenuEvent::Close),
             key => {
-                let hit = self
-                    .rows
-                    .iter()
-                    .copied()
+                // as letras valem em qualquer aba
+                let all = self.tabs[0].iter().copied().chain(HIDDEN);
+                let hit = all
+                    .into_iter()
                     .find(|r| r.action().is_some_and(|a| a.0 == key));
                 match hit {
                     Some(row) => self.enter(row, cx),
@@ -277,7 +279,7 @@ impl Menu {
                 }
             }
         }
-        self.reveal = true;
+        self.scroll.scroll_to_item(self.selected);
         cx.stop_propagation();
         cx.notify();
     }
@@ -301,7 +303,7 @@ impl Menu {
         };
         let line = div()
             .id(("linha", i))
-            .h(px(30.0))
+            .h(px(ROW))
             .flex_none()
             .px_3()
             .flex()
@@ -350,59 +352,43 @@ impl Render for Menu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette();
         let view = window.viewport_size();
-        let wide = two_columns(view.width.into());
-        let left = self.rows.len() - LOOK.len() - BEHAVIOR.len();
-        let behavior = left + LOOK.len();
-        // cada coluna rola sozinha se a janela for baixa; estreita, vira uma coluna só
-        let mut columns: [Vec<AnyElement>; 2] = Default::default();
-        for (i, &row) in self.rows.iter().enumerate() {
-            let side = (wide && i >= left) as usize;
-            let title = match i {
-                0 => Some("Começar"),
-                _ if i == left => Some("Aparência"),
-                _ if i == behavior => Some("Comportamento"),
-                _ => None,
-            };
-            if let Some(title) = title {
-                let first = columns[side].is_empty();
-                columns[side].push(
-                    div()
-                        .flex_none()
-                        .px_3()
-                        .pb_1()
-                        .when(!first, |d| d.pt_3())
-                        .text_size(px(12.0))
-                        .text_color(theme::c(p.mauve))
-                        .child(title)
-                        .into_any_element(),
-                );
-            }
-            if self.reveal && i == self.selected {
-                // na primeira linha, mostra também o título dela
-                let at = columns[side].len();
-                self.scroll[side].scroll_to_item(if at == 1 { 0 } else { at });
-            }
-            columns[side].push(self.render_row(i, row, cx).into_any_element());
-        }
-        self.reveal = false;
-        let [first, second] = columns;
-        let column = |side: usize, lines: Vec<AnyElement>| {
+        let tabs = TABS.iter().enumerate().map(|(i, name)| {
             div()
-                .id(("coluna", side))
+                .id(("aba", i))
+                .px_3()
+                .h(px(26.0))
                 .flex()
-                .flex_col()
-                .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&self.scroll[side])
-                .children(lines)
-        };
-        let body = div().flex().min_h_0().gap(px(GAP));
-        let body = if wide {
-            body.child(column(0, first).w(px(LEFT)))
-                .child(column(1, second).w(px(RIGHT)))
-        } else {
-            body.child(column(0, first).flex_1().min_w_0())
-        };
+                .items_center()
+                .rounded(theme::pill_radius())
+                .cursor_pointer()
+                .text_color(theme::c(p.overlay0))
+                .when(i == self.tab, |d| {
+                    d.bg(theme::c(p.blue))
+                        .text_color(theme::c(p.on_accent))
+                        .font_weight(FontWeight::BOLD)
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.turn(i);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+                .child(*name)
+        });
+        let tabs = div()
+            .flex_none()
+            .flex()
+            .justify_center()
+            .gap_1()
+            .children(tabs);
+        let rows: Vec<_> = self.tabs[self.tab].iter().copied().enumerate().collect();
+        let rows: Vec<_> = rows
+            .into_iter()
+            .map(|(i, row)| self.render_row(i, row, cx))
+            .collect();
+        let most = self.tabs.iter().map(Vec::len).max().unwrap_or(0);
         div()
             .key_context("Menu")
             .debug_selector(|| "menu".into())
@@ -411,37 +397,39 @@ impl Render for Menu {
             .occlude()
             .flex()
             .flex_col()
-            .when(!wide, |d| d.w(px(RIGHT + 2.0 * PAD)))
+            .gap_4()
+            .w(px(WIDTH))
             .max_w(view.width - px(2.0 * MARGIN))
             .max_h(view.height - px(2.0 * MARGIN))
-            .p(px(PAD))
+            .p_5()
             .rounded(theme::radius())
             .border_1()
-            .border_color(theme::c(p.blue))
+            .border_color(theme::c(p.surface1))
             .bg(theme::c(p.mantle))
+            .child(tabs)
+            // altura fixa: o menu não pula ao trocar de aba, e rola se a janela for baixa
             .child(
                 div()
-                    .flex_none()
-                    .pb_3()
+                    .id("linhas")
+                    .h(px(ROW * most as f32))
+                    .min_h_0()
                     .flex()
-                    .justify_center()
-                    .text_size(px(30.0))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(theme::c(p.blue))
-                    .child("latty"),
+                    .flex_col()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .children(rows),
             )
-            .child(body)
             .child(
                 div()
                     .flex_none()
-                    .pt_3()
-                    .px_3()
+                    .text_center()
+                    .truncate()
                     .text_size(px(12.0))
                     .text_color(theme::c(p.overlay0))
-                    .child(format!(
-                        "↑↓ escolhe · ←→ muda · Tab troca de lado · Esc fecha · {}+, abre de novo",
-                        config::key_name()
-                    )),
+                    .child(match self.tab {
+                        0 => "Tab troca de aba · Enter abre · Esc fecha",
+                        _ => "Tab troca de aba · ←→ muda · Esc fecha",
+                    }),
             )
     }
 }
@@ -452,7 +440,11 @@ mod tests {
 
     #[test]
     fn passos_da_aparencia() {
-        assert_eq!(rows(true)[1..], rows(false));
+        assert_eq!(tabs(true)[0][1..], tabs(false)[0]);
+        // nenhuma letra repetida, nem entre as que não aparecem
+        let all = tabs(true)[0].clone().into_iter().chain(HIDDEN);
+        let keys: Vec<_> = all.map(|r| r.action().unwrap().0).collect();
+        assert!((1..keys.len()).all(|i| !keys[i..].contains(&keys[i - 1])));
         let mut c = Config::default();
         for _ in 0..40 {
             Opacity.change(&mut c, true);

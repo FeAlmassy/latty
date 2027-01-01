@@ -92,6 +92,13 @@
 - [x] Explorador: laranja na raiz do repositório git e metade laranja nas pastas de dentro, no lugar do roxo
 - [x] `lacode .` mostra a árvore inteira, já aberta na pasta pedida
 
+## Feito na v0.28.0
+- [x] Força do desfoque, de 0 a 100%
+
+## Feito na v0.29.0
+- [x] Menu iniciar em três abas e tela de início mais enxuta
+- [x] Tutorial dos tiles e dos atalhos, praticando na janela
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Buscar no que já passou no terminal

@@ -45,7 +45,9 @@ use crate::{
     shortcuts::{self, Keys, Page},
     strip::{Dir, Rect, Strip, TileId},
     terminal::{self, Terminal, TerminalEvent},
-    tips, walk,
+    tips,
+    tutorial::{self, Above, Seen, Tutorial},
+    walk,
 };
 
 gpui::actions!(
@@ -80,6 +82,7 @@ gpui::actions!(
         FindText,
         Palette,
         ToggleMenu,
+        Preferences,
         TileMenu,
         Save,
         Run,
@@ -88,6 +91,9 @@ gpui::actions!(
         PreviousProblem,
         References,
         ToggleHelp,
+        Learn,
+        LearnNext,
+        LearnStop,
         Quit
     ]
 );
@@ -125,6 +131,7 @@ pub fn bind_keys(cx: &mut App) {
         "e" => ToggleExplorer, "g" => ToggleGit, "r" => ReviewClaude,
         "b" => GoBack, "p" => FindFile, "t" => FindText, "shift-p" => Palette, "," => ToggleMenu, "j" => TileMenu,
         "s" => Save, "k" => ToggleHelp, "q" => Quit,
+        "l" => LearnNext, "shift-l" => LearnStop,
     }
     // só no editor de código, para não valer num campo de busca
     let code = Some("Latty > Input && mode == editor");
@@ -168,8 +175,10 @@ pub fn bind_keys(cx: &mut App) {
     for key in ["tab", "shift-tab", "ctrl-c", "ctrl-shift-i", "shift-f10"] {
         keys.push(KeyBinding::new(key, NoAction, Some("Terminal")));
     }
-    // no menu iniciar, o Tab troca de coluna
-    keys.push(KeyBinding::new("tab", NoAction, Some("Menu")));
+    // no menu iniciar, o Tab troca de aba
+    for key in ["tab", "shift-tab"] {
+        keys.push(KeyBinding::new(key, NoAction, Some("Menu")));
+    }
     cx.bind_keys(keys);
     // por último: nas células, Shift+Enter não é o "rodar" do editor
     notebook::bind_keys(cx);
@@ -345,13 +354,15 @@ fn home_rows(session: bool) -> Vec<Row> {
     let rest = [
         Row::new("t", "\u{f120}", "Terminal", FocusTerminal),
         Row::new("e", "\u{f07b}", "Explorador", ShowExplorer),
-        Row::new("b", "\u{f002}", "Buscar arquivo", FindFile),
         Row::new("g", "\u{e702}", "Git", ShowGit),
         Row::new("c", "\u{f06a9}", "Claude Code", OpenClaude),
-        Row::new("m", "\u{f0674}", "Gemini", OpenGemini),
-        Row::new("o", "\u{f0b79}", "GPT", OpenGpt),
+        Row::new("u", "\u{f19d}", "Tutorial", Learn).apart(),
         Row::new("p", "\u{f0e7}", "Todos os comandos", Palette),
-        Row::new(",", "\u{f013}", "Aparência e preferências", ToggleMenu),
+        Row::new(",", "\u{f013}", "Preferências", Preferences),
+        // fora da lista, para ela ficar curta, mas quem já usava a letra não a perde
+        Row::new("b", "", "Buscar arquivo", FindFile).hidden(),
+        Row::new("m", "", "Gemini", OpenGemini).hidden(),
+        Row::new("o", "", "GPT", OpenGpt).hidden(),
     ];
     first.into_iter().chain(rest).collect()
 }
@@ -432,12 +443,16 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Tela cheia", "F", Box::new(ToggleZoom)),
         ("Fechar tile", "W", Box::new(CloseTile)),
         ("Menu de atalhos", "K", Box::new(ToggleHelp)),
+        ("Tutorial", "", Box::new(Learn)),
         ("Sair do latty", "Q", Box::new(Quit)),
     ]
 }
 
 /// Quase tudo é com a tecla principal; os F1..F12 e o Ctrl são sozinhos.
 fn full_key(key: &str) -> String {
+    if key.is_empty() {
+        return String::new();
+    }
     let last = key.rsplit(' ').next().unwrap_or(key);
     let alone = key.starts_with("Ctrl")
         || last
@@ -476,6 +491,7 @@ pub struct Workspace {
     /// A tecla de abrir links está segurada.
     links: bool,
     overlay: Overlay,
+    tutorial: Option<Tutorial>,
     /// O que roda em cada terminal, e desde quando.
     running: HashMap<TileId, Running>,
     /// Tiles que chamaram a pessoa, e ela ainda não foi ver.
@@ -533,6 +549,7 @@ impl Workspace {
             shift: false,
             links: false,
             overlay: Overlay::None,
+            tutorial: None,
             running: HashMap::new(),
             calls: HashSet::new(),
             notice: None,
@@ -544,6 +561,14 @@ impl Workspace {
                 .and_then(|f| Session::read(&f.0)),
             remembered: Session::default(),
         };
+        // o tutorial avança quando a pessoa faz o que ele pede, seja como for
+        cx.observe_self(|this, cx| {
+            let now = this.seen_now();
+            if this.tutorial.as_mut().is_some_and(|t| t.look(&now)) {
+                cx.notify();
+            }
+        })
+        .detach();
         let weak = cx.weak_entity();
         cx.intercept_keystrokes(move |e, window, cx| {
             let ours = weak.update(cx, |this, cx| this.intercept(&e.keystroke, window, cx));
@@ -1804,7 +1829,7 @@ impl Workspace {
         };
         let general = commands()
             .into_iter()
-            .filter(|(_, _, action)| !in_code(action.as_ref()))
+            .filter(|(_, key, action)| !key.is_empty() && !in_code(action.as_ref()))
             .map(|(what, key, _)| (full_key(key), what.to_string()))
             .collect();
         let pages = vec![
@@ -1831,11 +1856,78 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A janela agora, para o tutorial.
+    fn seen_now(&self) -> Seen {
+        Seen {
+            columns: self.strip.columns().map(<[TileId]>::to_vec).collect(),
+            widths: self.strip.widths().map(|w| w.0).collect(),
+            focus: self.strip.focused(),
+            zoomed: self.strip.zoomed(),
+            explorer: self.explorer,
+            git: self.git,
+            above: match self.overlay {
+                Overlay::None => Above::Nothing,
+                Overlay::Files(..) => Above::Files,
+                Overlay::Help(_) => Above::Help,
+                _ => Above::Other,
+            },
+        }
+    }
+
+    /// Começa o tutorial, do primeiro passo.
+    fn learn(&mut self, cx: &mut Context<Self>) {
+        self.tutorial = Some(Tutorial::new(self.seen_now()));
+        self.snap = true;
+        cx.notify();
+    }
+
+    fn learn_next(&mut self, cx: &mut Context<Self>) {
+        let now = self.seen_now();
+        let Some(t) = &mut self.tutorial else {
+            return cx.propagate();
+        };
+        if !t.next(now) {
+            return self.learn_stop(cx);
+        }
+        cx.notify();
+    }
+
+    fn learn_stop(&mut self, cx: &mut Context<Self>) {
+        if self.tutorial.take().is_none() {
+            return cx.propagate();
+        }
+        self.snap = true;
+        cx.notify();
+    }
+
+    fn render_tutorial(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let t = self.tutorial.as_ref()?;
+        let p = theme::palette();
+        let button = |id: &'static str, key: &str, what: &str| {
+            div()
+                .id(id)
+                .flex_none()
+                .cursor_pointer()
+                .text_color(theme::c(p.overlay0))
+                .hover(|d| d.text_color(theme::c(p.text)))
+                .child(format!("{} {what}", full_key(key)))
+        };
+        let next = button("pular", "L", if t.last() { "termina" } else { "pula" })
+            .on_click(cx.listener(|this, _, _, cx| this.learn_next(cx)));
+        let mut buttons = vec![next.into_any_element()];
+        if !t.last() {
+            let stop = button("sair", "Shift L", "sai")
+                .on_click(cx.listener(|this, _, _, cx| this.learn_stop(cx)));
+            buttons.push(stop.into_any_element());
+        }
+        Some(t.render(full_key, buttons))
+    }
+
     fn toggle_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.overlay, Overlay::Menu(_)) {
             self.sync(window, cx);
         } else {
-            self.open_menu(false, window, cx);
+            self.open_menu(false, false, window, cx);
         }
     }
 
@@ -1855,10 +1947,10 @@ impl Workspace {
         cx.notify();
     }
 
-    fn open_menu(&mut self, font: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_menu(&mut self, look: bool, font: bool, window: &mut Window, cx: &mut Context<Self>) {
         // com trabalho aberto, continuar misturaria as duas sessões
         let session = self.last.is_some() && self.session(cx).trivial();
-        let menu = cx.new(|cx| Menu::new(session, font, cx));
+        let menu = cx.new(|cx| Menu::new(session, look, font, cx));
         cx.subscribe_in(
             &menu,
             window,
@@ -1929,7 +2021,7 @@ impl Workspace {
                     }
                     PickerEvent::Canceled => this.apply(before.clone(), window, cx),
                 }
-                this.open_menu(true, window, cx);
+                this.open_menu(true, true, window, cx);
             },
         )
         .detach();
@@ -2677,7 +2769,9 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = window.viewport_size();
         let w = (f32::from(view.width) - 2.0 * PAD).max(1.0);
-        let h = (f32::from(view.height) - BAR - FOOT).max(1.0);
+        // o cartão do tutorial fica embaixo dos tiles, sem cobrir nenhum
+        let card = self.tutorial.as_ref().map_or(0.0, |_| tutorial::HEIGHT);
+        let h = (f32::from(view.height) - BAR - FOOT - card).max(1.0);
         let (layout, moving) = self.animate(w, h);
         if moving {
             window.request_animation_frame();
@@ -2707,6 +2801,7 @@ impl Render for Workspace {
         };
         let bar = self.render_bar(&layout, w, cx);
         let foot = self.render_foot(cx);
+        let lesson = self.render_tutorial(cx);
         let overlay = self.render_overlay(cx);
 
         macro_rules! on {
@@ -2767,8 +2862,12 @@ impl Render for Workspace {
             Palette => |this, window, cx| this.palette(window, cx),
             TileMenu => |this, window, cx| this.tile_menu(window, cx),
             ToggleMenu => |this, window, cx| this.toggle_menu(window, cx),
+            Preferences => |this, window, cx| this.open_menu(true, false, window, cx),
             Save => |this, window, cx| if let Some(id) = this.strip.focused() { this.save(id, false, window, cx) },
             ToggleHelp => |this, window, cx| this.toggle_help(window, cx),
+            Learn => |this, _w, cx| this.learn(cx),
+            LearnNext => |this, _w, cx| this.learn_next(cx),
+            LearnStop => |this, _w, cx| this.learn_stop(cx),
             Run => |this, window, cx| this.run(window, cx),
             GoBack => |this, window, cx| this.go_back(window, cx),
             NextProblem => |this, window, cx| if let Some((_, e)) = this.editor() { e.update(cx, |e, cx| e.next_problem(false, window, cx)) },
@@ -2792,6 +2891,7 @@ impl Render for Workspace {
                 )
                 .children(home),
         )
+        .children(lesson)
         .child(foot)
         .children(overlay)
     }
@@ -2884,6 +2984,18 @@ impl Workspace {
             Tile::Git(g) => Some(g.read(cx).dir().to_path_buf()),
             _ => None,
         }
+    }
+
+    pub fn menu_tab(&self, cx: &App) -> Option<usize> {
+        match &self.overlay {
+            Overlay::Menu(menu) => Some(menu.read(cx).tab()),
+            _ => None,
+        }
+    }
+
+    /// O passo do tutorial, se ele estiver aberto.
+    pub fn lesson(&self) -> Option<usize> {
+        self.tutorial.as_ref().map(Tutorial::at)
     }
 
     pub fn git_focused(&self) -> bool {

@@ -2142,8 +2142,8 @@ fn menu_iniciar(cx: &mut TestAppContext) {
     let dir = project();
     let (w, cx) = open(dir.path(), Start::File(dir.path().join("a.txt")), cx);
     let before = latty_base::config::get().cantos;
-    // 9 ações, depois tema, transparência, desfoque e cantos
-    cx.simulate_keystrokes("cmd-, down down down down down down down down down");
+    // na segunda aba: tema, transparência, desfoque e cantos
+    cx.simulate_keystrokes("cmd-, tab");
     // troca de tema e volta para o padrão
     cx.simulate_keystrokes("right");
     assert_eq!(latty_base::config::get().tema, "tokyo");
@@ -2167,8 +2167,8 @@ fn menu_iniciar(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("left");
     assert_eq!(latty_base::config::get().cantos, before);
 
-    // o Tab troca de lado e volta
-    cx.simulate_keystrokes("escape cmd-, tab tab tab right");
+    // o Tab dá a volta nas três abas; com o Shift, ao contrário
+    cx.simulate_keystrokes("escape cmd-, tab tab tab tab shift-tab right right");
     assert_eq!(latty_base::config::get().tema, "tokyo");
     cx.simulate_keystrokes("left");
     assert_eq!(latty_base::config::get().tema, "mocha");
@@ -2278,8 +2278,8 @@ fn menu_iniciar_cabe(cx: &mut TestAppContext) {
     for (width, height) in [(1440.0, 900.0), (1000.0, 500.0), (700.0, 400.0)] {
         cx.simulate_resize(size(px(width), px(height)));
         cx.simulate_keystrokes("cmd-,");
-        for _ in 0..22 {
-            cx.simulate_keystrokes("down");
+        for i in 0..24 {
+            cx.simulate_keystrokes(if i % 8 == 7 { "tab" } else { "down" });
             cx.run_until_parked();
             cx.update(|window, _| window.refresh());
             cx.run_until_parked();
@@ -2515,9 +2515,10 @@ fn foto() {
     shot("9-texto", "escape cmd-t t e r m i n a l");
     shot("10-paleta", "escape cmd-shift-p");
     shot("11-menu", "escape cmd-,");
+    shot("11-menu-aparencia", "tab");
     shot(
         "12-cantos",
-        "up up up up up right right right right right right",
+        "down down down right right right right right right",
     );
     shot("13-fontes", "down enter");
     shot("14-fonte-outra", "down down");
@@ -2731,6 +2732,9 @@ fn telas_de_inicio(cx: &mut TestAppContext) {
         assert_eq!(mode(&w, cx), "INÍCIO");
         cx.simulate_keystrokes(",");
         assert_eq!(mode(&w, cx), "MENU");
+        // já na aparência: as setas não mudam de aba
+        cx.run_until_parked();
+        assert_eq!(w.read_with(cx, |w, cx| w.menu_tab(cx)), Some(1));
         cx.simulate_keystrokes("escape");
         assert_eq!(mode(&w, cx), "TERMINAL");
     }
@@ -2760,6 +2764,49 @@ fn telas_de_inicio(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("cmd-g cmd-g");
     assert_eq!(mode(&w, cx), "GIT");
     assert!(!w.read_with(cx, |w, cx| w.git_welcoming(cx)));
+}
+
+/// O tutorial inteiro, fazendo o que ele pede.
+#[gpui::test]
+fn tutorial(cx: &mut TestAppContext) {
+    let dir = project();
+    let (w, cx) = open(dir.path(), Start::Terminal, cx);
+    let at = |cx: &mut VisualTestContext, keys: &str| {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        w.read_with(cx, |w, _| w.lesson())
+    };
+    assert_eq!(at(cx, "u"), Some(0));
+    // outra coisa não conta
+    assert_eq!(at(cx, "cmd-left"), Some(0));
+    assert_eq!(at(cx, "cmd-enter"), Some(1));
+    // não há nada à direita: nada mudou, então não avança
+    assert_eq!(at(cx, "cmd-right"), Some(1));
+    assert_eq!(at(cx, "cmd-left"), Some(2));
+    assert_eq!(at(cx, "cmd-shift-right"), Some(3));
+    assert_eq!(at(cx, "cmd-shift-enter"), Some(4));
+    assert_eq!(at(cx, "cmd-="), Some(5));
+    assert_eq!(at(cx, "cmd-f"), Some(5));
+    assert_eq!(at(cx, "cmd-f"), Some(6));
+    assert_eq!(at(cx, "cmd-w"), Some(7));
+    assert_eq!(at(cx, "cmd-e"), Some(8));
+    assert_eq!(at(cx, "cmd-p"), Some(8));
+    assert_eq!(at(cx, "escape"), Some(9));
+    assert_eq!(at(cx, "cmd-g"), Some(10));
+    assert_eq!(at(cx, "cmd-k"), Some(10));
+    assert_eq!(at(cx, "escape"), Some(11));
+    assert_eq!(at(cx, "cmd-l"), None);
+
+    // de novo, pelo menu iniciar: pular e sair
+    assert_eq!(at(cx, "cmd-, u"), Some(0));
+    assert_eq!(at(cx, "cmd-l"), Some(1));
+    // o cartão cabe na menor janela, acima da barra de baixo
+    cx.simulate_resize(size(px(480.0), px(320.0)));
+    cx.run_until_parked();
+    let card = cx.debug_bounds("tutorial").unwrap();
+    assert!(card.top() > px(0.0) && card.bottom() <= px(320.0 - 36.0));
+    assert!(card.left() >= px(0.0) && card.right() <= px(480.0));
+    assert_eq!(at(cx, "cmd-shift-l"), None);
 }
 
 /// A tela de início cabe na menor janela, com a linha escolhida à vista.
@@ -2806,6 +2853,28 @@ fn foto_inicio() {
             Start::Terminal,
             (480.0, 320.0),
             "",
+            "mocha",
+        ),
+        ("47-tutorial", Start::Terminal, wide, "u", "mocha"),
+        (
+            "47-tutorial-claro",
+            Start::Terminal,
+            wide,
+            "u cmd-enter cmd-left",
+            "papel",
+        ),
+        (
+            "47-tutorial-menor",
+            Start::Terminal,
+            (480.0, 320.0),
+            "u cmd-l cmd-l cmd-l",
+            "mocha",
+        ),
+        (
+            "47-tutorial-fim",
+            Start::Terminal,
+            wide,
+            "u cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l",
             "mocha",
         ),
         ("45-inicio-lacode", Start::Folder, wide, "", "mocha"),

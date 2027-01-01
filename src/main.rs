@@ -13,6 +13,7 @@ mod shortcuts;
 mod strip;
 mod terminal;
 mod tips;
+mod tutorial;
 mod walk;
 mod workspace;
 
