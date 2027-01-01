@@ -88,6 +88,10 @@
 ## Feito na v0.26.0
 - [x] Telas de início do latty, da lacode e do lagit, com o nome em letras grandes
 
+## Feito na v0.27.0
+- [x] Explorador: laranja na raiz do repositório git e metade laranja nas pastas de dentro, no lugar do roxo
+- [x] `lacode .` mostra a árvore inteira, já aberta na pasta pedida
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Buscar no que já passou no terminal

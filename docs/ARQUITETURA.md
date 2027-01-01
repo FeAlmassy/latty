@@ -39,7 +39,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `base/src/trash.rs` | manda para a Lixeira |
 | `base/src/ask.rs` | pergunta de uma linha dentro de um tile |
 | `~/lacode/src/editor.rs` | tile de arquivo: ler, salvar, vigiar o disco |
-| `~/lacode/src/explorer.rs` | árvore de arquivos: navegar, criar, renomear, Lixeira, e quais pastas são repositórios (têm `.git`) |
+| `~/lacode/src/explorer.rs` | árvore de arquivos: navegar, criar, renomear, Lixeira, e quais pastas são repositórios (têm `.git`) ou estão dentro de um |
 | `~/lacode/src/files.rs` | lista os arquivos do projeto para a busca |
 | `~/lacode/src/search.rs` | busca de texto no projeto |
 | `~/lacode/src/servers.rs` | qual programa entende cada linguagem, a pasta do projeto, o PATH da pessoa |
@@ -87,6 +87,10 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Comando `lagit`:** usa o mesmo endereço, com `git:` antes da pasta (`latty --lagit <pasta>`). Confere antes se a pasta
   tem Git. A janela responde `ok`; um latty aberto antes da v0.24.0 não responde, e o comando pede para reabri-lo.
   Sem janela, o `bin/lagit` abre uma nova com `latty --git <pasta>` (`Start::Git`).
+- **Topo e projeto no explorador:** `Tree`, em `explorer.rs`, tem `top`, onde a árvore começa (`~`, ou `/` se a pasta estiver fora dela), e
+  `project`, a pasta em negrito. Mudar o projeto emite `ExplorerEvent::Root`, e a busca, o Git e os terminais novos vão
+  junto; a árvore fica. Renomear ou apagar o projeto pelo explorador também o muda (apagado: vai para a pasta de cima).
+  Pastas ocultas no caminho até ele aparecem sempre. O global `explorer::Home` troca a pasta pessoal nos testes.
 - **Links:** com a tecla principal segurada, `links::link_at` procura na hora o link embaixo do mouse: o que o
   programa marcou (OSC 8) ou um endereço escrito, mesmo quebrado em linhas pelo terminal. Abre ao soltar o
   botão no mesmo link (`cx.open_url`). O `Workspace` redesenha quando a tecla muda, porque só o tile em uso recebe teclas.
@@ -157,6 +161,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   shell (`-l -i`). O lagit roda fora do shell, só com o PATH básico do Mac.
 
 ## Armadilhas
+- **Olhar dentro da Mesa, dos Documentos ou dos Downloads faz o macOS pedir permissão.** O explorador só procura o `.git`
+  delas depois de abertas.
 - **O `Root` do gpui-component pinta um fundo sólido** na janela toda, e a transparência some. Abra janelas com
   `frame` (em `main.rs`), nunca com `Root::new` direto. Nas fotos não dá para ver a diferença de cara: atrás é tudo preto.
 - **Nos testes, a janela nasce sem estar na frente:** use `activate_window` se isso importar. E os avisos do

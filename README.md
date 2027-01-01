@@ -22,14 +22,14 @@ No Mac, pelo Spotlight (`Cmd + espaço`, escreva `latty`), pelo Launchpad ou pel
 
 ```sh
 latty                 # terminal na pasta atual, com a tela de início por cima
-latty ~/meu-projeto   # abre a pasta no explorador
+latty ~/meu-projeto   # abre o explorador já nessa pasta
 latty arquivo.txt     # abre o arquivo no editor
 ```
 
 Já dentro do latty, vá até a pasta com `cd` e use `lacode`, como se usa o `nvim .`. Abre na mesma janela:
 
 ```sh
-lacode .              # abre a pasta no explorador, já com o teclado nele
+lacode .              # abre o explorador já nesta pasta, com o teclado nele
 lacode arquivo.rs     # abre o arquivo no editor (se não existir, é criado ao salvar)
 ```
 
@@ -161,8 +161,11 @@ projeto, se houver.
 No Mac, as teclas `F1` a `F12` podem precisar do `fn` junto.
 
 **Explorador:** setas, `Enter` abre, `←` fecha a pasta, `a` cria (termine com `/` para
-pasta), `r` renomeia, `d` manda para a Lixeira, `-` sobe uma pasta, `Shift+C` entra na
-pasta, `.` mostra ocultos. Pasta com ícone roxo é um repositório git; azul é uma pasta comum.
+pasta), `r` renomeia, `d` manda para a Lixeira, `.` mostra ocultos.
+A árvore mostra a sua pasta pessoal inteira (ou o disco, se a pasta estiver fora dela), já aberta na pasta do projeto, que
+tem o nome em negrito. A busca, o Git e os terminais novos seguem essa pasta. `Shift+C` faz da pasta escolhida a do projeto
+e `-` passa para a de cima; a árvore continua inteira. `lacode .` de novo volta a ela.
+Ícone laranja é a raiz de um repositório git; metade laranja, uma pasta dentro dele; azul, uma pasta sem git.
 
 **Git:** `1` mudanças, `2` branches, `3` histórico, `4` guardadas, `5` Claude (ou `← →`). Nas branches, `Enter` troca, `n` cria,
 `m` junta a escolhida na atual e `d` apaga. No histórico, laranja = ainda não enviado. Nas mudanças, `espaço` marca o arquivo para o commit, `a` marca tudo, `d` descarta (a versão atual vai para a Lixeira), `c` faz o commit, `p` envia,

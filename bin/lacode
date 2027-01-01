@@ -2,8 +2,8 @@
 # lacode [pasta|arquivo]   abre na janela do latty em que você está; fora dele, abre um latty
 case "$1" in
 -h | --help)
-  echo "lacode               abre a pasta atual no explorador"
-  echo "lacode <pasta>       abre a pasta no explorador"
+  echo "lacode               abre o explorador já na pasta atual"
+  echo "lacode <pasta>       abre o explorador já nessa pasta"
   echo "lacode <arquivo>     abre o arquivo no editor"
   exit
   ;;

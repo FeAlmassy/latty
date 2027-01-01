@@ -804,9 +804,7 @@ impl Workspace {
             .explorer
             .and_then(|id| Some((id, self.tiles.get(&id)?)));
         if let Some((id, Tile::Explorer(e))) = open {
-            if self.root != folder {
-                e.update(cx, |e, cx| e.set_root(folder.to_path_buf(), cx));
-            }
+            e.update(cx, |e, cx| e.set_project(folder.to_path_buf(), cx));
             self.strip.focus_id(id);
             return self.welcome_code(window, cx);
         }

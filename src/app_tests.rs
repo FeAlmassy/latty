@@ -2,21 +2,36 @@
 //! teclas que você aperta e conferem o resultado.
 
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use gpui::{
-    ClipboardItem, Entity, Focusable, Keystroke, Modifiers, MouseButton, TestAppContext,
-    VisualTestContext, point, prelude::*, px, size,
+    ClipboardItem, Context, Entity, Focusable, Keystroke, Modifiers, MouseButton, TestAppContext,
+    VisualTestContext, Window, point, prelude::*, px, size,
 };
 use gpui_component::Root;
+use lacode::explorer::Home;
 
 use crate::{
     terminal::{self, Terminal},
     workspace::{Start, Workspace},
 };
+
+/// Cria a janela com a pasta do teste no topo do explorador, no lugar da pasta
+/// pessoal de verdade, a menos que o teste já tenha escolhido outra.
+fn new_workspace(
+    root: PathBuf,
+    start: Start,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> Workspace {
+    if !cx.has_global::<Home>() {
+        cx.set_global(Home(root.clone()));
+    }
+    Workspace::new(root, start, window, cx)
+}
 
 fn open<'a>(
     root: &Path,
@@ -29,7 +44,7 @@ fn open<'a>(
     let root = root.canonicalize().unwrap();
     let mut workspace = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
-        let w = cx.new(|cx| Workspace::new(root, start, window, cx));
+        let w = cx.new(|cx| new_workspace(root, start, window, cx));
         workspace = Some(w.clone());
         crate::frame(w, window, cx)
     });
@@ -477,7 +492,7 @@ fn foto_links_ide() {
         let window = cx
             .open_window(size(px(900.0), px(400.0)), |window, cx| {
                 let root = dir.path().into();
-                let w = cx.new(|cx| Workspace::new(root, Start::File(file), window, cx));
+                let w = cx.new(|cx| new_workspace(root, Start::File(file), window, cx));
                 cx.new(|cx| crate::frame(w, window, cx))
             })
             .unwrap();
@@ -582,7 +597,7 @@ fn foto_aviso() {
     let window = cx
         .open_window(size(px(1100.0), px(300.0)), |window, cx| {
             let start = Start::File(file.clone());
-            let w = cx.new(|cx| Workspace::new(dir.path().into(), start, window, cx));
+            let w = cx.new(|cx| new_workspace(dir.path().into(), start, window, cx));
             w.update(cx, |w, cx| {
                 let bell = "sh -c 'sleep 1; printf \"\\a\"; exec cat'";
                 w.new_terminal(Some(bell), false, window, cx);
@@ -889,7 +904,7 @@ fn foto_git() {
     std::fs::create_dir_all(&out).unwrap();
     let window = cx
         .open_window(size(px(1440.0), px(700.0)), |window, cx| {
-            let w = cx.new(|cx| Workspace::new(root.into(), Start::Folder, window, cx));
+            let w = cx.new(|cx| new_workspace(root.into(), Start::Folder, window, cx));
             cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
@@ -1545,7 +1560,8 @@ fn comando_lacode(cx: &mut TestAppContext) {
     let with = summary(&w, cx);
     assert!(with.starts_with('['), "{with}");
     assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "EXPLORADOR");
-    cx.simulate_keystrokes("enter");
+    // a pasta já vem aberta e escolhida: o arquivo é a linha de baixo
+    cx.simulate_keystrokes("down enter");
     assert!(summary(&w, cx).contains("[c.txt]"));
 
     // um arquivo, mesmo que ainda não exista
@@ -1553,6 +1569,14 @@ fn comando_lacode(cx: &mut TestAppContext) {
     until(cx, "o arquivo novo", |cx| {
         summary(&w, cx).contains("[novo.txt")
     });
+
+    // pedir a mesma pasta de novo volta a escolhê-la
+    crate::remote::ask(&socket, &sub).unwrap();
+    until(cx, "a mesma pasta", |cx| {
+        summary(&w, cx).starts_with("[sub]")
+    });
+    cx.simulate_keystrokes("down enter");
+    assert!(summary(&w, cx).contains("[c.txt]"));
 
     // com o explorador aberto: troca a pasta, e pedir de novo não o fecha
     crate::remote::ask(&socket, &root).unwrap();
@@ -1567,6 +1591,56 @@ fn comando_lacode(cx: &mut TestAppContext) {
 
     // janela que já fechou
     assert!(crate::remote::ask(&root.join("nada"), &root).is_err());
+}
+
+/// Abrir numa pasta leva até ela, mas as outras continuam na árvore.
+#[gpui::test]
+fn lacode_foca_sem_esconder_as_outras(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().canonicalize().unwrap();
+    for (folder, file) in [("um", "a.txt"), ("dois", "b.txt")] {
+        std::fs::create_dir(home.join(folder)).unwrap();
+        std::fs::write(home.join(folder).join(file), "").unwrap();
+    }
+    cx.update(|cx| cx.set_global(Home(home.clone())));
+    let (w, cx) = open(&home.join("dois"), Start::Folder, cx);
+    let title = |p: &Path| format!("[{}]", p.file_name().unwrap().to_string_lossy());
+
+    // a árvore: dois (aberta e escolhida), b.txt, um
+    assert!(summary(&w, cx).starts_with("[dois]"));
+    cx.simulate_keystrokes("down enter");
+    assert!(summary(&w, cx).contains("[b.txt]"));
+
+    // a pasta vizinha está logo ali, e abri-la não troca a do projeto
+    cx.simulate_keystrokes("cmd-e down enter down enter");
+    let now = summary(&w, cx);
+    assert!(now.contains("[a.txt]") && now.starts_with("dois "), "{now}");
+
+    // subir: a mãe vira a do projeto, e a escolhida é a pasta de onde se veio
+    cx.simulate_keystrokes("cmd-e -");
+    assert!(summary(&w, cx).starts_with(&title(&home)));
+    cx.simulate_keystrokes("shift-c");
+    assert!(summary(&w, cx).starts_with("[dois]"));
+
+    // renomear a pasta do projeto: o título e os arquivos abertos acompanham
+    cx.simulate_keystrokes("r cmd-a");
+    cx.simulate_input("tres");
+    cx.simulate_keystrokes("enter");
+    assert!(home.join("tres/b.txt").is_file() && !home.join("dois").exists());
+    assert!(summary(&w, cx).starts_with("[tres]"));
+
+    // apagada (aqui, por fora, para não encher a Lixeira), vale a de cima
+    cx.simulate_keystrokes("d");
+    std::fs::remove_dir_all(home.join("tres")).unwrap();
+    cx.simulate_prompt_answer("Mandar para a Lixeira");
+    until(cx, "a pasta de cima", |cx| {
+        summary(&w, cx).starts_with(&title(&home))
+    });
+
+    // dá para subir além da pasta pessoal
+    cx.simulate_keystrokes("-");
+    let now = summary(&w, cx);
+    assert!(now.starts_with(&title(home.parent().unwrap())), "{now}");
 }
 
 /// `lagit` e `lagit pasta`, digitados no terminal, abrem o Git na mesma janela.
@@ -1848,7 +1922,9 @@ fn notebook(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("ctrl-enter");
     until(cx, "começar", |cx| out(2, cx) == "foi");
     cx.simulate_keystrokes("i i");
-    until(cx, "parar", |cx| out(2, cx).contains("KeyboardInterrupt"));
+    until(cx, "parar", |cx| {
+        out(2, cx).contains("KeyboardInterrupt") && !n.read_with(cx, |n, _| n.busy())
+    });
 
     // vira texto, salva, e o arquivo tem tudo
     cx.simulate_keystrokes("m cmd-s");
@@ -2223,7 +2299,7 @@ fn janela_transparente() {
     let window = cx
         .open_window(size(px(800.0), px(600.0)), |window, cx| {
             let root = dir.path().into();
-            let w = cx.new(|cx| Workspace::new(root, Start::Terminal, window, cx));
+            let w = cx.new(|cx| new_workspace(root, Start::Terminal, window, cx));
             cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
@@ -2281,7 +2357,7 @@ fn foto_menu() {
         let window = cx
             .open_window(size(px(width), px(height)), |window, cx| {
                 let root = dir.path().into();
-                let w = cx.new(|cx| Workspace::new(root, Start::Terminal, window, cx));
+                let w = cx.new(|cx| new_workspace(root, Start::Terminal, window, cx));
                 cx.new(|cx| crate::frame(w, window, cx))
             })
             .unwrap();
@@ -2319,7 +2395,7 @@ fn foto_notebook() {
     let window = cx
         .open_window(size(px(1440.0), px(900.0)), |window, cx| {
             let root = file.parent().unwrap().into();
-            let w = cx.new(|cx| Workspace::new(root, Start::File(file), window, cx));
+            let w = cx.new(|cx| new_workspace(root, Start::File(file), window, cx));
             cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
@@ -2377,7 +2453,7 @@ fn foto() {
     let window = cx
         .open_window(size(px(1440.0), px(900.0)), |window, cx| {
             let start = Start::File(repo.join("src/strip.rs"));
-            let w = cx.new(|cx| Workspace::new(repo.into(), start, window, cx));
+            let w = cx.new(|cx| new_workspace(repo.into(), start, window, cx));
             cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
@@ -2457,7 +2533,7 @@ fn foto_temas() {
     let window = cx
         .open_window(size(px(1440.0), px(900.0)), |window, cx| {
             let start = Start::File(repo.join("src/strip.rs"));
-            let w = cx.new(|cx| Workspace::new(repo.into(), start, window, cx));
+            let w = cx.new(|cx| new_workspace(repo.into(), start, window, cx));
             cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
@@ -2504,8 +2580,19 @@ fn foto_temas() {
 #[ignore = "gera imagens; rode quando mexer no visual"]
 fn foto_repos() {
     let dir = tempfile::tempdir().unwrap();
-    for d in ["fotos", "latty/.git", "latty/src", "rascunhos", "site/.git"] {
+    for d in [
+        "fotos",
+        "latty/.git",
+        "latty/docs/imagens",
+        "latty/src",
+        "rascunhos",
+        "site/.git",
+    ] {
         std::fs::create_dir_all(dir.path().join(d)).unwrap();
+    }
+    // pastas antes dela, para ver que a lista rola até o projeto
+    for i in 0..20 {
+        std::fs::create_dir(dir.path().join(format!("antes-{i:02}"))).unwrap();
     }
     std::fs::write(dir.path().join("notas.txt"), "").unwrap();
     let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
@@ -2514,16 +2601,17 @@ fn foto_repos() {
     });
     cx.allow_parking();
     cx.update(crate::init);
+    cx.update(|cx| cx.set_global(Home(dir.path().to_path_buf())));
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
     std::fs::create_dir_all(&out).unwrap();
     let window = cx
         .open_window(size(px(700.0), px(300.0)), |window, cx| {
-            let root = dir.path().to_path_buf();
-            let w = cx.new(|cx| Workspace::new(root, Start::Folder, window, cx));
+            let root = dir.path().join("latty");
+            let w = cx.new(|cx| new_workspace(root, Start::Folder, window, cx));
             cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
-    // abre a latty, para ver também a pasta aberta e a subpasta
+    // abre a docs, para ver também uma subpasta aberta
     for key in ["down", "enter"] {
         cx.update_window(window.into(), |_, window, cx| {
             window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)
@@ -2571,7 +2659,7 @@ fn foto_codigo() {
     let window = cx
         .open_window(size(px(1440.0), px(900.0)), |window, cx| {
             let start = Start::File(root.join("conta.py"));
-            let w = cx.new(|cx| Workspace::new(root.clone(), start, window, cx));
+            let w = cx.new(|cx| new_workspace(root.clone(), start, window, cx));
             cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
@@ -2718,7 +2806,7 @@ fn foto_inicio() {
         cx.update(latty_base::theme::init);
         let window = cx
             .open_window(size(px(width), px(height)), |window, cx| {
-                let w = cx.new(|cx| Workspace::new(dir.path().into(), start, window, cx));
+                let w = cx.new(|cx| new_workspace(dir.path().into(), start, window, cx));
                 cx.new(|cx| crate::frame(w, window, cx))
             })
             .unwrap();
