@@ -898,11 +898,8 @@ impl GitView {
                             .gap_1()
                             .rounded(theme::small_radius())
                             .when(i == this.at(), |d| {
-                                d.bg(theme::c(if focused {
-                                    theme::SURFACE1
-                                } else {
-                                    theme::SURFACE0
-                                }))
+                                let p = theme::palette();
+                                d.bg(theme::c(if focused { p.surface1 } else { p.surface0 }))
                             })
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -927,6 +924,7 @@ impl GitView {
     }
 
     fn render_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = theme::palette();
         let s = &self.status;
         let mut head = format!("\u{e0a0} {}", s.branch);
         if s.ahead > 0 {
@@ -951,8 +949,8 @@ impl GitView {
                 .flex_none()
                 .px_2()
                 .rounded(theme::small_radius())
-                .text_color(theme::c(if on { theme::TEXT } else { theme::OVERLAY0 }))
-                .when(on, |d| d.bg(theme::c(theme::SURFACE0)))
+                .text_color(theme::c(if on { p.text } else { p.overlay0 }))
+                .when(on, |d| d.bg(theme::c(p.surface0)))
                 .child(format!("{} {name}", tab as usize + 1))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -970,7 +968,7 @@ impl GitView {
                     .flex_1()
                     .truncate()
                     .px_2()
-                    .text_color(theme::c(theme::PEACH))
+                    .text_color(theme::c(p.peach))
                     .child(head),
             )
             .into_any_element()
@@ -978,6 +976,7 @@ impl GitView {
 
     fn render_diff(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let rows = cx.processor(|this: &mut Self, range: std::ops::Range<usize>, _, cx| {
+            let p = theme::palette();
             let blocks = git::blocks(&this.diff);
             let changes = this.tab == Tab::Changes;
             // de qual trecho é cada linha; os títulos não são de nenhum
@@ -991,13 +990,13 @@ impl GitView {
                     let block = owner(i, l);
                     let here = block.is_some() && block == this.inside;
                     let (fg, bg) = match l.kind {
-                        Kind::Title => (theme::MAUVE, None),
-                        Kind::Hunk => (theme::BLUE, None),
-                        Kind::Added => (theme::GREEN, Some(theme::GREEN)),
-                        Kind::Removed => (theme::RED, Some(theme::RED)),
-                        Kind::Same => (theme::SUBTEXT, None),
-                        Kind::Mine => (theme::GREEN, Some(theme::GREEN)),
-                        Kind::Other => (theme::BLUE, Some(theme::BLUE)),
+                        Kind::Title => (p.mauve, None),
+                        Kind::Hunk => (p.blue, None),
+                        Kind::Added => (p.green, Some(p.green)),
+                        Kind::Removed => (p.red, Some(p.red)),
+                        Kind::Same => (p.subtext, None),
+                        Kind::Mine => (p.green, Some(p.green)),
+                        Kind::Other => (p.blue, Some(p.blue)),
                     };
                     div()
                         .id(i)
@@ -1007,14 +1006,14 @@ impl GitView {
                         .pl(px(6.0))
                         .border_l_2()
                         .border_color(if here {
-                            theme::c(theme::PEACH)
+                            theme::c(p.peach)
                         } else {
                             gpui::transparent_black()
                         })
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_color(theme::c(fg))
-                        .when(here, |d| d.bg(theme::c(theme::SURFACE0).opacity(0.7)))
+                        .when(here, |d| d.bg(theme::c(p.surface0).opacity(0.7)))
                         .when_some(bg, |d, bg| {
                             d.bg(theme::c(bg).opacity(if here { 0.2 } else { 0.08 }))
                         })
@@ -1044,12 +1043,13 @@ fn label(text: impl Into<SharedString>, color: u32) -> Div {
 }
 
 fn change_row(row: Stateful<Div>, c: Change) -> Stateful<Div> {
+    let p = theme::palette();
     let letter =
         |l: char, color| label(if l == '.' { ' ' } else { l }.to_string(), color).w(px(12.0));
     let (a, b) = if c.conflict {
-        (theme::YELLOW, theme::YELLOW)
+        (p.yellow, p.yellow)
     } else {
-        (theme::GREEN, theme::RED)
+        (p.green, p.red)
     };
     let ready = c.staged != '.' && c.unstaged == '.';
     row.child(letter(c.staged, a))
@@ -1058,18 +1058,19 @@ fn change_row(row: Stateful<Div>, c: Change) -> Stateful<Div> {
             div()
                 .flex_1()
                 .truncate()
-                .when(ready, |d| d.text_color(theme::c(theme::GREEN)))
+                .when(ready, |d| d.text_color(theme::c(p.green)))
                 .child(c.path),
         )
 }
 
 fn branch_row(row: Stateful<Div>, b: Branch) -> Stateful<Div> {
+    let p = theme::palette();
     let color = match (b.current, b.remote) {
-        (true, _) => theme::GREEN,
-        (_, true) => theme::OVERLAY0,
-        _ => theme::TEXT,
+        (true, _) => p.green,
+        (_, true) => p.overlay0,
+        _ => p.text,
     };
-    row.child(label(if b.current { "\u{25cf}" } else { "" }, theme::GREEN).w(px(16.0)))
+    row.child(label(if b.current { "\u{25cf}" } else { "" }, p.green).w(px(16.0)))
         .child(
             div()
                 .flex_1()
@@ -1077,26 +1078,28 @@ fn branch_row(row: Stateful<Div>, b: Branch) -> Stateful<Div> {
                 .text_color(theme::c(color))
                 .child(b.name),
         )
-        .child(label(b.track, theme::PEACH))
-        .child(label(b.date, theme::OVERLAY0).text_size(px(12.0)).pl_2())
+        .child(label(b.track, p.peach))
+        .child(label(b.date, p.overlay0).text_size(px(12.0)).pl_2())
 }
 
 fn saved_row(row: Stateful<Div>, s: Saved) -> Stateful<Div> {
+    let p = theme::palette();
     row.gap_2()
         .child(div().flex_1().truncate().child(s.name))
-        .child(label(s.branch, theme::MAUVE).text_size(px(12.0)))
-        .child(label(s.date, theme::OVERLAY0).text_size(px(12.0)))
+        .child(label(s.branch, p.mauve).text_size(px(12.0)))
+        .child(label(s.date, p.overlay0).text_size(px(12.0)))
 }
 
 fn commit_row(row: Stateful<Div>, c: git::Commit) -> Stateful<Div> {
+    let p = theme::palette();
     // laranja = ainda não foi enviado
-    let color = if c.local { theme::PEACH } else { theme::BLUE };
+    let color = if c.local { p.peach } else { p.blue };
     row.gap_2()
         .child(label(c.short, color).text_size(px(12.0)))
         .child(div().flex_1().truncate().child(c.subject))
         .when(!c.refs.is_empty(), |d| {
             d.child(
-                label(c.refs, theme::MAUVE)
+                label(c.refs, p.mauve)
                     .text_size(px(12.0))
                     .max_w(relative(0.25))
                     .truncate(),
@@ -1106,7 +1109,7 @@ fn commit_row(row: Stateful<Div>, c: git::Commit) -> Stateful<Div> {
             // a hora aparece no detalhe
             label(
                 c.date.split(' ').next().unwrap_or_default().to_string(),
-                theme::OVERLAY0,
+                p.overlay0,
             )
             .text_size(px(12.0)),
         )
@@ -1123,17 +1126,18 @@ impl Focusable for GitView {
 
 impl Render for GitView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = theme::palette();
         let focused = self.focus.is_focused(window);
         let (note, color) = match (&self.busy, &self.message) {
-            (Some(b), _) => (b.clone(), theme::YELLOW),
-            (_, Some((m, true))) => (m.clone(), theme::RED),
-            (_, Some((m, false))) => (m.clone(), theme::GREEN),
-            _ => ("".into(), theme::OVERLAY0),
+            (Some(b), _) => (b.clone(), p.yellow),
+            (_, Some((m, true))) => (m.clone(), p.red),
+            (_, Some((m, false))) => (m.clone(), p.green),
+            _ => ("".into(), p.overlay0),
         };
         let empty = |text: SharedString| {
             div()
                 .p_2()
-                .text_color(theme::c(theme::OVERLAY0))
+                .text_color(theme::c(p.overlay0))
                 .child(text)
                 .into_any_element()
         };
@@ -1170,7 +1174,7 @@ impl Render for GitView {
                         .min_w_0()
                         .h_full()
                         .border_l_1()
-                        .border_color(theme::c(theme::SURFACE0))
+                        .border_color(theme::c(p.surface0))
                         .child(self.render_diff(cx)),
                 )
                 .into_any_element()
