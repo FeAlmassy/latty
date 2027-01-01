@@ -51,6 +51,7 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + Shift + O` | GPT (abre ou foca) |
 | `Cmd + E` | explorador (mostra, foca, esconde) |
 | `Cmd + G` | Git (mostra, foca, esconde) |
+| `Cmd + R` | o que o Claude mudou desde o seu último pedido |
 | `Cmd + S` | salvar |
 | `Cmd + Shift + F` | buscar no arquivo |
 | `F5` ou `Shift + Enter` | salvar e rodar o arquivo aberto |
@@ -141,7 +142,7 @@ No Mac, as teclas `F1` a `F12` podem precisar do `fn` junto.
 pasta), `r` renomeia, `d` manda para a Lixeira, `-` sobe uma pasta, `Shift+C` entra na
 pasta, `.` mostra ocultos.
 
-**Git:** `1` mudanças, `2` branches, `3` histórico, `4` guardadas (ou `← →`). Nas branches, `Enter` troca, `n` cria,
+**Git:** `1` mudanças, `2` branches, `3` histórico, `4` guardadas, `5` Claude (ou `← →`). Nas branches, `Enter` troca, `n` cria,
 `m` junta a escolhida na atual e `d` apaga. No histórico, laranja = ainda não enviado. Nas mudanças, `espaço` marca o arquivo para o commit, `a` marca tudo, `d` descarta (a versão atual vai para a Lixeira), `c` faz o commit, `p` envia,
 `b` baixa, `Enter` abre o arquivo na linha que mudou, `Shift+↑↓` rola as mudanças.
 Verde = marcado, vermelho = ainda não. `t` entra no arquivo para marcar ou descartar só um trecho, e é onde se resolvem
@@ -158,6 +159,10 @@ notebooks. No texto formatado de um notebook, basta clicar.
 
 **Arquivos no terminal:** o `Cmd` + clique também abre no editor um arquivo citado na tela, na linha certa se ela
 vier junto (`src/app.py:42`). Só fica sublinhado o que existe de verdade.
+
+**O que o Claude mudou:** `Cmd + R` mostra só o que mudou desde o seu último pedido. `espaço` aceita o arquivo, `a` aceita
+tudo, `d` desfaz, `t` escolhe trechos e `v` compara com um pedido antes. Vale para o Claude aberto com
+`Cmd + Shift + C`.
 
 **Avisos:** quando um comando de mais de 10 segundos termina, um arquivo rodado com `F5` acaba, ou o Claude
 termina ou pede permissão, o latty avisa. Com ele na frente, aparece um sino laranja no nome do tile, na barra de

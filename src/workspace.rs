@@ -27,7 +27,7 @@ use lacode::{
     run,
     search::{self, Hit},
 };
-use lagit::{GitView, git::Status, view::Worked};
+use lagit::{GitView, git::Status, review, view::Worked};
 use latty_base::{
     Act, OpenFile, Tip,
     config::{self, Config},
@@ -69,6 +69,7 @@ gpui::actions!(
         OpenGpt,
         ToggleExplorer,
         ToggleGit,
+        ReviewClaude,
         ShowExplorer,
         ShowGit,
         FocusTerminal,
@@ -118,7 +119,7 @@ pub fn bind_keys(cx: &mut App) {
         "f" => ToggleZoom, "w" => CloseTile,
         "enter" => NewTerminal, "shift-enter" => StackTerminal,
         "shift-c" => OpenClaude, "shift-g" => OpenGemini, "shift-o" => OpenGpt,
-        "e" => ToggleExplorer, "g" => ToggleGit,
+        "e" => ToggleExplorer, "g" => ToggleGit, "r" => ReviewClaude,
         "b" => GoBack, "p" => FindFile, "t" => FindText, "shift-p" => Palette, "," => ToggleMenu, "j" => TileMenu,
         "s" => Save, "k" => ToggleHelp, "q" => Quit,
     }
@@ -303,6 +304,7 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("GPT", "Shift O", Box::new(OpenGpt)),
         ("Explorador de arquivos", "E", Box::new(ToggleExplorer)),
         ("Git", "G", Box::new(ToggleGit)),
+        ("O que o Claude mudou", "R", Box::new(ReviewClaude)),
         ("Salvar", "S", Box::new(Save)),
         ("Buscar no arquivo", "Shift F", Box::new(input::Search)),
         ("Rodar o código", "F5", Box::new(Run)),
@@ -759,17 +761,49 @@ impl Workspace {
 
     fn toggle_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.git {
-            Some(id) if self.strip.focused() == Some(id) => return self.remove(id, window, cx),
+            Some(id) if self.strip.focused() == Some(id) => self.remove(id, window, cx),
+            _ => self.open_git(self.git_folder(cx), window, cx),
+        }
+    }
+
+    /// O que o Claude mudou desde o último pedido, no repositório em que ele mexeu.
+    fn review_claude(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let (Some(id), Some(Tile::Git(g))) =
+            (self.git, self.git.and_then(|g| self.tiles.get(&g)))
+            && self.strip.focused() == Some(id)
+            && g.read(cx).on_claude()
+        {
+            return self.remove(id, window, cx);
+        }
+        let here = self.git_folder(cx);
+        let state = cx.try_global::<review::Folder>().map(|f| f.0.clone());
+        let found = cx.background_spawn({
+            let here = here.clone();
+            async move { review::latest(&state?, &here) }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let folder = found.await.unwrap_or(here);
+            this.update_in(cx, |this, window, cx| {
+                this.open_git(folder, window, cx);
+                if let Some(Tile::Git(g)) = this.git.and_then(|id| this.tiles.get(&id)) {
+                    g.update(cx, |g, cx| g.show_claude(cx));
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn open_git(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        match self.git {
             Some(id) => {
-                let folder = self.git_folder(cx);
                 if let Some(Tile::Git(g)) = self.tiles.get(&id) {
                     g.update(cx, |g, cx| g.set_dir(folder, cx));
                 }
                 self.strip.focus_id(id);
             }
             None => {
-                let root = self.git_folder(cx);
-                let view = cx.new(|cx| GitView::new(root, window, cx));
+                let view = cx.new(|cx| GitView::new(folder, window, cx));
                 cx.subscribe_in(&view, window, |this, _, e: &OpenFile, window, cx| {
                     this.open_file(e.0.clone(), e.1, window, cx)
                 })
@@ -1054,10 +1088,11 @@ impl Workspace {
         );
         let folder = Some(folder).filter(|f| f.is_dir());
         let folder = folder.unwrap_or_else(|| self.root.clone());
-        let command = command.map(|c| match config::get().avisos {
-            true => alerts::with_bell(c),
-            false => c.into(),
-        });
+        // só o programa de verdade guarda os pedidos, e só ele sabe responder
+        let latty = cx.try_global::<review::Folder>();
+        let latty = latty.and_then(|_| std::env::current_exe().ok());
+        let bell = config::get().avisos;
+        let command = command.map(|c| alerts::with_hooks(c, bell, latty.as_deref()));
         // liga o shell antes de mexer na fita: se ele falhar, nada muda na tela
         let session = match terminal::spawn(command.as_deref(), folder) {
             Ok(session) => session,
@@ -2444,6 +2479,7 @@ impl Render for Workspace {
             OpenGpt => |this, window, cx| this.open_gpt(window, cx),
             ToggleExplorer => |this, window, cx| this.toggle_explorer(window, cx),
             ToggleGit => |this, window, cx| this.toggle_git(window, cx),
+            ReviewClaude => |this, window, cx| this.review_claude(window, cx),
             ShowExplorer => |this, window, cx| if this.explorer.is_none() || this.strip.focused() != this.explorer { this.toggle_explorer(window, cx) },
             ShowGit => |this, window, cx| if this.git.is_none() || this.strip.focused() != this.git { this.toggle_git(window, cx) },
             FocusTerminal => |this, window, cx| this.focus_terminal(window, cx),
@@ -2477,6 +2513,10 @@ impl Workspace {
             Tile::Terminal(t) => Some(t.clone()),
             _ => None,
         }
+    }
+
+    pub fn has_git(&self) -> bool {
+        self.git.is_some()
     }
 
     pub fn focused_editor(&self) -> Option<Entity<FileEditor>> {

@@ -25,7 +25,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/shortcuts.rs` | menu de atalhos, em abas |
 | `src/tips.rs` | dicas do terminal, do Claude, do Gemini, do GPT e do editor (as do Git e do explorador vêm de lá) |
 | `src/prompt.toml` | o prompt minimalista (Starship) |
-| `src/alerts.rs` | avisos: qual programa está com o terminal, e o sino do Claude |
+| `src/alerts.rs` | avisos: qual programa está com o terminal, e os ganchos do Claude |
 | `src/ansi.rs` | cores pedidas pelos programas → cores do tema |
 | `src/keys.rs` | tecla → bytes que o terminal espera (clássico e protocolo kitty) |
 | `src/app_tests.rs` | testes do latty inteiro, apertando teclas, e as fotos |
@@ -51,7 +51,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `~/lacode/src/run.rs` | o comando para rodar cada tipo de arquivo |
 | `~/lagit/src/git.rs` | conversa com o programa `git`, sem tela |
 | `~/lagit/src/conflict.rs`, `hunks.rs`, `stash.rs` | conflitos, trechos e mudanças guardadas, sem tela |
-| `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches, histórico e guardadas |
+| `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches, histórico, guardadas e Claude |
+| `~/lagit/src/review.rs` | o que o Claude mudou desde um pedido, sem tela |
 
 ## Como as coisas acontecem
 - **Tiles:** `Strip` guarda colunas, foco e larguras. `Strip::layout` devolve a posição
@@ -67,8 +68,13 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   (`alerts::program`), sem mexer no zsh. Se voltou ao shell depois de 10 s, chama a pessoa. O sino (`\a`) também
   chama. `call` decide: nada no tile que ela está vendo, sino na barra com o latty na frente, aviso do sistema
   fora dele. `seen` apaga o chamado.
-- **Sino do Claude:** `alerts::with_bell` abre o `claude` com `--settings` e dois ganchos (`Stop` e `Notification`).
+- **Sino do Claude:** `alerts::with_hooks` abre o `claude` com `--settings` e dois ganchos (`Stop` e `Notification`).
   Gancho não pode escrever no terminal; ele devolve `terminalSequence`, e o Claude escreve.
+- **O que o Claude mudou:** outros dois ganchos (`UserPromptSubmit` e `PreToolUse`) chamam `latty --pedido`, que não abre
+  janela: guarda como o repositório está numa lista (`index`) só nossa, em `.git/latty/<pedido>.index`, e anota em
+  `~/.local/state/latty/claude` em quais repositórios o pedido mexeu. A tela compara os arquivos com essa lista.
+  Aceitar é pôr a mudança nela; desfazer é voltar ao que está nela. O `index` da pessoa nunca é tocado.
+  O `--pedido` não pode escrever nada na tela (o Claude leria); erros vão para `claude/erro.txt`.
 - **Links:** com a tecla principal segurada, `links::link_at` procura na hora o link embaixo do mouse: o que o
   programa marcou (OSC 8) ou um endereço escrito, mesmo quebrado em linhas pelo terminal. Abre ao soltar o
   botão no mesmo link (`cx.open_url`). O `Workspace` redesenha quando a tecla muda, porque só o tile em uso recebe teclas.

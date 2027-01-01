@@ -76,6 +76,9 @@
 ## Feito na v0.21.0
 - [x] Temas no menu iniciar: Mocha, Tokyo Night, Gruvbox, Latte e Papel
 
+## Feito na v0.22.0
+- [x] O que o Claude mudou desde o último pedido, para aceitar ou desfazer
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Buscar no que já passou no terminal

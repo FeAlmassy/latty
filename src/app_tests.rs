@@ -883,6 +883,8 @@ fn foto_git() {
     });
     cx.allow_parking();
     cx.update(crate::init);
+    let state = tempfile::tempdir().unwrap();
+    cx.update(|cx| cx.set_global(lagit::review::Folder(state.path().into())));
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
     std::fs::create_dir_all(&out).unwrap();
     let window = cx
@@ -923,6 +925,67 @@ fn foto_git() {
     git(&["commit", "-qam", "mais"]);
     lagit::git::merge(root, "refs/heads/ideia", "ideia").unwrap_err();
     shot("42-git-conflito", "1 t");
+    git(&["merge", "--abort"]);
+    asks(root, state.path(), "deixa a mensagem mais simpática");
+    let text = std::fs::read_to_string(root.join("a.txt")).unwrap();
+    let text = text.replace("linha 12\n", "linha 12, com carinho\n");
+    std::fs::write(root.join("a.txt"), text).unwrap();
+    std::fs::write(root.join("novo.txt"), "oi\n").unwrap();
+    shot("43-claude-mudou", "escape 1 5");
+}
+
+/// O que o Claude Code conta quando a pessoa pede alguma coisa.
+fn asks(root: &Path, state: &Path, prompt: &str) {
+    let told = serde_json::json!({ "hook_event_name": "UserPromptSubmit",
+        "session_id": "s1", "cwd": root, "prompt": prompt });
+    lagit::review::hook(&told.to_string(), state).unwrap();
+    std::thread::sleep(Duration::from_millis(3));
+}
+
+#[gpui::test]
+fn git_o_que_o_claude_mudou(cx: &mut TestAppContext) {
+    let (dir, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let other = tempfile::tempdir().unwrap();
+    let (root, state) = (dir.path(), state.path());
+    repository(root);
+    let text = repository(other.path());
+    let file = other.path().join("a.txt");
+    let read = || std::fs::read_to_string(&file).unwrap();
+    let (w, cx) = open(root, Start::Folder, cx);
+    cx.update(|_, cx| cx.set_global(lagit::review::Folder(state.into())));
+
+    // sem pedido nenhum, abre vazio; de novo, fecha
+    press(cx, "cmd-r space d a v r t");
+    assert!(w.read_with(cx, |w, _| w.has_git()));
+    press(cx, "cmd-r");
+    assert!(!w.read_with(cx, |w, _| w.has_git()));
+
+    // mexeu em outro repositório: abre nele
+    asks(other.path(), state, "muda");
+    let new = text
+        .replace("linha 5\n", "CINCO\n")
+        .replace("linha 25\n", "VINTE E CINCO\n");
+    std::fs::write(&file, &new).unwrap();
+    // aceita o primeiro trecho, desfaz o segundo
+    press(cx, "cmd-r t space d");
+    cx.simulate_prompt_answer("Cancelar");
+    cx.run_until_parked();
+    assert_eq!(read(), new);
+    let git = |args: &[&str]| lagit::git::run(other.path(), args).unwrap();
+    assert!(
+        git(&["diff", "--cached"]).is_empty(),
+        "não marca para o commit"
+    );
+
+    // um pedido novo começa do zero; v volta a comparar com o anterior
+    asks(other.path(), state, "outro");
+    press(cx, "escape 1 5 a v a");
+    assert_eq!(read(), new);
+    asks(other.path(), state, "mais um");
+    std::fs::write(other.path().join("b.txt"), "b").unwrap();
+    press(cx, "1 5 enter");
+    let e = w.read_with(cx, |w, _| w.focused_editor().unwrap());
+    assert!(e.read_with(cx, |e, _| e.path().ends_with("b.txt")));
 }
 
 #[gpui::test]

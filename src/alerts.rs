@@ -1,9 +1,12 @@
 //! Avisos: um comando demorado terminou, ou o Claude espera a pessoa. Aqui fica só
 //! o que não depende da tela; quem decide se avisa é o `Workspace`.
 
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use lacode::run::quote;
+
+/// Como o Claude Code chama o latty para contar de um pedido.
+pub const REQUEST: &str = "--pedido";
 
 /// Comando mais rápido que isto não avisa.
 pub const LONG: Duration = Duration::from_secs(10);
@@ -69,25 +72,42 @@ fn name_of(pid: u32) -> Option<String> {
     Some(name.trim().into()).filter(|n: &String| !n.is_empty())
 }
 
-/// Pede ao Claude Code que toque o sino do terminal ao terminar e ao pedir
-/// permissão. Vale só para esta vez: as configurações da pessoa não mudam, e os
-/// ganchos dela continuam valendo.
-pub fn with_bell(command: &str) -> String {
+/// Ganchos do Claude Code. Com `bell`, ele toca o sino do terminal ao terminar e ao
+/// pedir permissão. Com `latty` (este programa), avisa a cada pedido e antes de mexer
+/// em arquivos, para a revisão saber como tudo estava. Vale só para esta vez: as
+/// configurações da pessoa não mudam, e os ganchos dela continuam valendo.
+pub fn with_hooks(command: &str, bell: bool, latty: Option<&Path>) -> String {
     let claude = command.split_whitespace().next() == Some("claude");
-    if !claude || command.contains("--settings") {
+    if !claude || command.contains("--settings") || (!bell && latty.is_none()) {
         return command.into();
     }
     // o Claude Code não deixa um gancho escrever no terminal: ele devolve o que
     // quer escrever, e o Claude escreve
-    let bell = serde_json::json!({ "terminalSequence": "\u{7}" }).to_string();
+    let sound = serde_json::json!({ "terminalSequence": "\u{7}" }).to_string();
     let ring = serde_json::json!([{
         "type": "command",
-        "command": format!("printf %s {}", quote(&bell)),
+        "command": format!("printf %s {}", quote(&sound)),
     }]);
-    let settings = serde_json::json!({ "hooks": {
-        "Stop": [{ "hooks": ring }],
-        "Notification": [{ "matcher": "permission_prompt|elicitation_dialog", "hooks": ring }],
-    }});
+    let mut hooks = serde_json::Map::new();
+    if bell {
+        hooks.insert("Stop".into(), serde_json::json!([{ "hooks": ring }]));
+        let when = "permission_prompt|elicitation_dialog";
+        let ring = serde_json::json!([{ "matcher": when, "hooks": ring }]);
+        hooks.insert("Notification".into(), ring);
+    }
+    if let Some(latty) = latty {
+        let tell = serde_json::json!([{
+            "type": "command",
+            "command": format!("{} {REQUEST}", quote(&latty.to_string_lossy())),
+            "timeout": 30,
+        }]);
+        let asked = serde_json::json!([{ "hooks": tell }]);
+        hooks.insert("UserPromptSubmit".into(), asked);
+        let tools = "Edit|MultiEdit|Write|NotebookEdit|Bash";
+        let tools = serde_json::json!([{ "matcher": tools, "hooks": tell }]);
+        hooks.insert("PreToolUse".into(), tools);
+    }
+    let settings = serde_json::json!({ "hooks": hooks });
     format!("{command} --settings {}", quote(&settings.to_string()))
 }
 
@@ -119,8 +139,9 @@ mod tests {
     #[test]
     fn claude_toca_o_sino() {
         for same in ["cat", "agy", "claude --settings x", "claudete"] {
-            assert_eq!(with_bell(same), same);
+            assert_eq!(with_hooks(same, true, None), same);
         }
+        assert_eq!(with_hooks("claude", false, None), "claude");
         // passa por um shell de verdade, para conferir as aspas
         let sh = |script: &str| {
             let out = std::process::Command::new("/bin/sh")
@@ -128,7 +149,7 @@ mod tests {
                 .output();
             String::from_utf8(out.unwrap().stdout).unwrap()
         };
-        let line = with_bell("claude --continue");
+        let line = with_hooks("claude --continue", true, Some(Path::new("/bin/echo")));
         let args = line.strip_prefix("claude ").unwrap();
         let out = sh(&format!("printf '%s\\n' {args}"));
         let lines: Vec<_> = out.lines().collect();
@@ -138,6 +159,10 @@ mod tests {
             let hook = settings["hooks"][event][0]["hooks"][0]["command"].as_str();
             let said: serde_json::Value = serde_json::from_str(&sh(hook.unwrap())).unwrap();
             assert_eq!(said["terminalSequence"], "\u{7}");
+        }
+        for event in ["UserPromptSubmit", "PreToolUse"] {
+            let hook = settings["hooks"][event][0]["hooks"][0]["command"].as_str();
+            assert_eq!(sh(hook.unwrap()), "--pedido\n");
         }
     }
 }

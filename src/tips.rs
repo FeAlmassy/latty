@@ -48,6 +48,7 @@ pub fn claude() -> Vec<Tip> {
     vec![
         Tip::show("Shift Enter", "pular linha"),
         Tip::show("Esc", "interromper"),
+        Tip::show("Cmd R", "ver o que ele mudou"),
         open_it(),
         cmd("/clear", "conversa nova"),
         cmd("/resume", "voltar a uma conversa"),

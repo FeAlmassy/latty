@@ -60,8 +60,30 @@ pub fn init(cx: &mut App) {
     workspace::bind_keys(cx);
 }
 
+/// Onde fica o que o latty guarda de uma vez para outra.
+fn state() -> Option<PathBuf> {
+    Some(std::env::home_dir()?.join(".local/state/latty"))
+}
+
+/// O Claude Code contando de um pedido. Nunca escreve na tela nem dá erro: o Claude
+/// leria a resposta, e um problema aqui não pode atrapalhar o trabalho dele.
+fn request() {
+    let Some(state) = state().map(|s| s.join("claude")) else {
+        return;
+    };
+    let told = std::io::read_to_string(std::io::stdin());
+    let done = told.map_err(|e| e.to_string());
+    if let Err(e) = done.and_then(|text| lagit::review::hook(&text, &state)) {
+        std::fs::create_dir_all(&state).ok();
+        std::fs::write(state.join("erro.txt"), e).ok();
+    }
+}
+
 fn main() {
     let arg = std::env::args_os().nth(1).map(PathBuf::from);
+    if arg.as_deref().is_some_and(|a| a == alerts::REQUEST) {
+        return request();
+    }
     if arg
         .as_deref()
         .is_some_and(|a| a.to_string_lossy().starts_with('-'))
@@ -85,9 +107,9 @@ fn main() {
         init(cx);
         cx.set_app_identity("br.latty.app", "latty");
         lacode::lsp::enable(cx);
-        if let Some(home) = std::env::home_dir() {
-            let file = home.join(".local/state/latty/sessao.json");
-            cx.set_global(session::SessionFile(file));
+        if let Some(state) = state() {
+            cx.set_global(session::SessionFile(state.join("sessao.json")));
+            cx.set_global(lagit::review::Folder(state.join("claude")));
         }
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
