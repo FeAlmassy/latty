@@ -1856,8 +1856,16 @@ fn menu_iniciar(cx: &mut TestAppContext) {
     let dir = project();
     let (w, cx) = open(dir.path(), Start::File(dir.path().join("a.txt")), cx);
     let before = latty_base::config::get().cantos;
-    // 9 ações, depois transparência, desfoque e cantos
-    cx.simulate_keystrokes("cmd-, down down down down down down down down down down down right");
+    // 9 ações, depois tema, transparência, desfoque e cantos
+    cx.simulate_keystrokes("cmd-, down down down down down down down down down");
+    // troca de tema e volta para o padrão
+    cx.simulate_keystrokes("right");
+    assert_eq!(latty_base::config::get().tema, "tokyo");
+    cx.simulate_keystrokes("right right");
+    assert_eq!(latty_base::config::get().tema, "latte");
+    cx.simulate_keystrokes("left left left");
+    assert_eq!(latty_base::config::get().tema, "mocha");
+    cx.simulate_keystrokes("down down down right");
     assert_eq!(latty_base::config::get().cantos, before + 2.0);
     cx.simulate_keystrokes("left");
     assert_eq!(latty_base::config::get().cantos, before);
@@ -2144,6 +2152,64 @@ fn foto() {
     // o Gemini de verdade; sem conta ligada, mostra a tela de entrada
     shot("15-gemini", "escape escape cmd-shift-g");
     shot("16-gpt", "cmd-shift-o");
+}
+
+/// Os temas novos em fotos, para conferir o visual de cada um:
+/// `cargo test -p latty foto_temas -- --ignored`
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; rode quando mexer no visual"]
+fn foto_temas() {
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let out = repo.join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    let window = cx
+        .open_window(size(px(1440.0), px(900.0)), |window, cx| {
+            let start = Start::File(repo.join("src/strip.rs"));
+            let w = cx.new(|cx| Workspace::new(repo.into(), start, window, cx));
+            cx.new(|cx| Root::new(w, window, cx))
+        })
+        .unwrap();
+    let send = |cx: &mut gpui::HeadlessAppContext, keys: &str| {
+        for key in keys.split_whitespace() {
+            let key = Keystroke::parse(key.to_string().leak()).unwrap();
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_keystroke(key, cx)
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        for _ in 0..16 {
+            cx.advance_clock(Duration::from_millis(25));
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    };
+    send(&mut cx, "cmd-g cmd-,");
+    let before = (*latty_base::config::get()).clone();
+    for theme in latty_base::theme::THEMES {
+        let mut c = before.clone();
+        c.tema = theme.id.into();
+        latty_base::config::set(c);
+        cx.update(latty_base::theme::init);
+        cx.update_window(window.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(out.join(format!("tema-{}.png", theme.id)))
+            .unwrap();
+    }
+    latty_base::config::set(before);
+    cx.update(latty_base::theme::init);
 }
 
 /// Fotos do editor com o ty ligado.

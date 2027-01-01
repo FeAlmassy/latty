@@ -29,6 +29,7 @@ enum Row {
     Gemini,
     Gpt,
     Commands,
+    Theme,
     Opacity,
     Blur,
     Corners,
@@ -47,7 +48,8 @@ use Row::*;
 const ACTIONS: [Row; 9] = [
     Terminal, Files, Text, Explorer, Git, Claude, Gemini, Gpt, Commands,
 ];
-const LOOK: [Row; 11] = [
+const LOOK: [Row; 12] = [
+    Theme,
     Opacity,
     Blur,
     Corners,
@@ -73,6 +75,7 @@ impl Row {
             Gemini => "Gemini",
             Gpt => "GPT",
             Commands => "Todos os comandos",
+            Theme => "Tema",
             Opacity => "Transparência",
             Blur => "Desfoque atrás da janela",
             Corners => "Cantos arredondados",
@@ -108,6 +111,9 @@ impl Row {
     fn value(self, c: &Config) -> String {
         let on = |b| if b { "sim" } else { "não" }.to_string();
         match self {
+            Theme => theme::find(&c.tema)
+                .map_or(c.tema.as_str(), |p| p.name)
+                .into(),
             Opacity => format!("{:.0}%", (1.0 - c.opacidade) * 100.0),
             Blur => on(c.desfoque),
             Corners if c.cantos == 0.0 => "retos".into(),
@@ -135,6 +141,12 @@ impl Row {
             ((v / by).round() * by).clamp(min, max)
         };
         match self {
+            Theme => {
+                let all = theme::THEMES;
+                let now = all.iter().position(|p| p.id == c.tema).unwrap_or(0);
+                let next = (now + if more { 1 } else { all.len() - 1 }) % all.len();
+                c.tema = all[next].id.into();
+            }
             // na tela é "transparência", então mais transparente = menos opaco
             Opacity => {
                 c.opacidade = 1.0 - (step((1.0 - c.opacidade) * 20.0, 1.0, 0.0, 20.0) / 20.0)
@@ -191,7 +203,7 @@ impl Menu {
             cx.emit(MenuEvent::PickFont);
         } else if matches!(
             row,
-            Blur | Prompt | CopySelection | Smart | Format | Alerts | Startup
+            Theme | Blur | Prompt | CopySelection | Smart | Format | Alerts | Startup
         ) {
             self.change(row, true, cx);
         }
@@ -240,11 +252,12 @@ impl Menu {
     }
 
     fn render_row(&self, i: usize, row: Row, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let p = theme::palette();
         let arrow = |more: bool, cx: &mut Context<Self>| {
             div()
                 .id(("seta", i * 2 + more as usize))
                 .px_2()
-                .text_color(theme::c(theme::OVERLAY0))
+                .text_color(theme::c(p.overlay0))
                 .child(if more { "\u{203a}" } else { "\u{2039}" })
                 .on_mouse_down(
                     MouseButton::Left,
@@ -263,7 +276,7 @@ impl Menu {
             .items_center()
             .gap_3()
             .rounded(theme::small_radius())
-            .when(i == self.selected, |d| d.bg(theme::c(theme::SURFACE1)))
+            .when(i == self.selected, |d| d.bg(theme::c(p.surface1)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
@@ -274,14 +287,9 @@ impl Menu {
             );
         match row.action() {
             Some((key, icon, _)) => line
-                .child(
-                    div()
-                        .w(px(20.0))
-                        .text_color(theme::c(theme::BLUE))
-                        .child(icon),
-                )
+                .child(div().w(px(20.0)).text_color(theme::c(p.blue)).child(icon))
                 .child(div().flex_1().child(row.label()))
-                .child(div().text_color(theme::c(theme::PEACH)).child(key)),
+                .child(div().text_color(theme::c(p.peach)).child(key)),
             None => line
                 .child(div().flex_1().child(row.label()))
                 .child(arrow(false, cx))
@@ -289,7 +297,7 @@ impl Menu {
                     div()
                         .max_w(px(230.0))
                         .truncate()
-                        .text_color(theme::c(theme::GREEN))
+                        .text_color(theme::c(p.green))
                         .child(SharedString::from(row.value(&config::get()))),
                 )
                 .child(arrow(true, cx)),
@@ -305,6 +313,7 @@ impl Focusable for Menu {
 
 impl Render for Menu {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = theme::palette();
         let mut lines: Vec<_> = self
             .rows
             .iter()
@@ -321,8 +330,8 @@ impl Render for Menu {
             .p_4()
             .rounded(theme::radius())
             .border_1()
-            .border_color(theme::c(theme::BLUE))
-            .bg(theme::c(theme::MANTLE))
+            .border_color(theme::c(p.blue))
+            .bg(theme::c(p.mantle))
             .child(
                 div()
                     .pb_3()
@@ -334,7 +343,7 @@ impl Render for Menu {
                         div()
                             .text_size(px(30.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(theme::c(theme::BLUE))
+                            .text_color(theme::c(p.blue))
                             .child("latty"),
                     ),
             )
@@ -345,7 +354,7 @@ impl Render for Menu {
                     .pt_4()
                     .pb_1()
                     .text_size(px(12.0))
-                    .text_color(theme::c(theme::MAUVE))
+                    .text_color(theme::c(p.mauve))
                     .child("Aparência"),
             )
             .children(look)
@@ -354,7 +363,7 @@ impl Render for Menu {
                     .pt_3()
                     .px_3()
                     .text_size(px(12.0))
-                    .text_color(theme::c(theme::OVERLAY0))
+                    .text_color(theme::c(p.overlay0))
                     .child(format!(
                         "↑↓ escolhe · ←→ muda · Esc fecha · {}+, abre de novo",
                         config::key_name()
@@ -384,5 +393,13 @@ mod tests {
         }
         assert_eq!(Opacity.value(&c), "0%");
         assert_eq!(Corners.value(&c), "retos");
+        // percorre todos os temas e volta ao inicial
+        assert_eq!(Theme.value(&c), "Mocha");
+        for _ in 0..theme::THEMES.len() {
+            Theme.change(&mut c, true);
+        }
+        assert_eq!(c.tema, "mocha");
+        Theme.change(&mut c, false);
+        assert_eq!(c.tema, theme::THEMES.last().unwrap().id);
     }
 }

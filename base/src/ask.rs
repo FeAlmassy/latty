@@ -81,18 +81,18 @@ impl Render for Ask {
             .flex_col()
             .gap_1()
             .rounded(theme::small_radius())
-            .bg(theme::c(theme::MANTLE))
+            .bg(theme::c(theme::palette().mantle))
             .text_size(px(12.0))
             .child(
                 div()
-                    .text_color(theme::c(theme::MAUVE))
+                    .text_color(theme::c(theme::palette().mauve))
                     .child(self.label.clone()),
             )
             .child(Input::new(&self.input).small())
             .children(
                 self.error
                     .clone()
-                    .map(|e| div().text_color(theme::c(theme::RED)).child(e)),
+                    .map(|e| div().text_color(theme::c(theme::palette().red)).child(e)),
             )
     }
 }

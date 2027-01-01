@@ -194,6 +194,7 @@ impl Picker {
             range
                 .filter_map(|i| Some((i, *this.found.get(i)?)))
                 .map(|(i, item)| {
+                    let p = theme::palette();
                     let it = &this.items[item];
                     div()
                         .id(i)
@@ -204,13 +205,13 @@ impl Picker {
                         .items_center()
                         .gap_3()
                         .rounded(theme::small_radius())
-                        .when(i == this.selected, |d| d.bg(theme::c(theme::SURFACE1)))
+                        .when(i == this.selected, |d| d.bg(theme::c(p.surface1)))
                         .child(
                             div().flex_1().truncate().child(match &it.mark {
                                 Some(m) => StyledText::new(it.text.clone())
                                     .with_highlights([(
                                         m.clone(),
-                                        HighlightStyle::color(theme::c(theme::PEACH)),
+                                        HighlightStyle::color(theme::c(p.peach)),
                                     )])
                                     .into_any_element(),
                                 None => it.text.clone().into_any_element(),
@@ -220,7 +221,7 @@ impl Picker {
                             div()
                                 .flex_none()
                                 .text_size(px(12.0))
-                                .text_color(theme::c(theme::OVERLAY0))
+                                .text_color(theme::c(p.overlay0))
                                 .child(it.detail.clone()),
                         )
                         .on_mouse_down(
@@ -245,6 +246,7 @@ impl Focusable for Picker {
 
 impl Render for Picker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = theme::palette();
         let page = SHOWN - 1;
         div()
             .key_context("Picker")
@@ -268,14 +270,14 @@ impl Render for Picker {
             .gap_2()
             .rounded(theme::radius())
             .border_1()
-            .border_color(theme::c(theme::BLUE))
-            .bg(theme::c(theme::MANTLE))
+            .border_color(theme::c(p.blue))
+            .bg(theme::c(p.mantle))
             .child(Input::new(&self.input))
             .child(if self.found.is_empty() {
                 div()
                     .px_3()
                     .pb_1()
-                    .text_color(theme::c(theme::OVERLAY0))
+                    .text_color(theme::c(p.overlay0))
                     .child(if self.stale {
                         "Procurando…".into()
                     } else {
@@ -290,7 +292,7 @@ impl Render for Picker {
                     div()
                         .px_3()
                         .text_size(px(12.0))
-                        .text_color(theme::c(theme::OVERLAY0))
+                        .text_color(theme::c(p.overlay0))
                         .child(self.note.clone()),
                 )
             })

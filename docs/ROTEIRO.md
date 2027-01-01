@@ -73,6 +73,9 @@
 ## Feito na v0.20.0
 - [x] lagit completo: conflitos, trechos, mudanças guardadas, juntar com o servidor
 
+## Feito na v0.21.0
+- [x] Temas no menu iniciar: Mocha, Tokyo Night, Gruvbox, Latte e Papel
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Buscar no que já passou no terminal
@@ -86,7 +89,6 @@
 - [ ] Ajuda no código em outras linguagens (JavaScript, Go...)
 - [ ] Depurador
 - [ ] Workspaces, layouts prontos
-- [ ] Cores nas preferências
 
 ## Limitações conhecidas
 - Nunca foi aberta no Linux.

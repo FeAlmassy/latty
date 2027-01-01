@@ -81,6 +81,8 @@ impl Walk {
 pub struct Config {
     /// Tecla principal: "cmd", "alt" ou "ctrl".
     pub tecla: String,
+    /// Tema de cores: "mocha", "tokyo", "gruvbox", "latte" ou "papel".
+    pub tema: String,
     pub fonte: String,
     pub tamanho_fonte: f32,
     /// 1.0 = fundo opaco.
@@ -129,6 +131,7 @@ impl Default for Config {
                 "alt"
             }
             .into(),
+            tema: "mocha".into(),
             fonte: "JetBrainsMono Nerd Font".into(),
             tamanho_fonte: 15.0,
             opacidade: 0.8,
@@ -166,6 +169,9 @@ fn parse(text: &str) -> Result<Config, String> {
     if !["cmd", "alt", "ctrl"].contains(&c.tecla.as_str()) {
         return Err("tecla deve ser cmd, alt ou ctrl".into());
     }
+    if crate::theme::find(&c.tema).is_none() {
+        return Err("tema deve ser mocha, tokyo, gruvbox, latte ou papel".into());
+    }
     if !(6.0..=60.0).contains(&c.tamanho_fonte) {
         return Err("tamanho_fonte deve ficar entre 6 e 60".into());
     }
@@ -196,6 +202,7 @@ fn store(text: &str, new: &Config) -> Result<String, String> {
             doc[key] = toml_edit::value(value);
         }
     };
+    put(old.tema != new.tema, "tema", new.tema.as_str().into());
     put(
         old.opacidade != new.opacidade,
         "opacidade",
@@ -327,6 +334,8 @@ mod tests {
         assert_eq!(parse("").unwrap(), Config::default());
         assert_eq!(parse("animacao_ms = 0").unwrap().animacao_ms, 0);
         assert!(parse("tecla = \"x\"").is_err());
+        assert!(parse("tema = \"x\"").is_err());
+        assert_eq!(parse("tema = \"latte\"").unwrap().tema, "latte");
         assert!(parse("opacidade = 3.0").is_err());
         assert!(parse("palavra_errada = 1").is_err());
         for name in ["andar", "caps"] {

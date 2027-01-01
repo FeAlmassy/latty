@@ -159,7 +159,7 @@ pub fn layer(
                 for b in spot.places {
                     let at = b.origin + point(px(0.0), b.size.height - px(2.0));
                     let line = Bounds::new(at, size(b.size.width, px(1.0)));
-                    window.paint_quad(fill(line, theme::c(theme::BLUE)));
+                    window.paint_quad(fill(line, theme::c(theme::palette().blue)));
                 }
             }
             let over = hitbox.clone();

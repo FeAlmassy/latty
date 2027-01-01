@@ -30,7 +30,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/keys.rs` | tecla → bytes que o terminal espera (clássico e protocolo kitty) |
 | `src/app_tests.rs` | testes do latty inteiro, apertando teclas, e as fotos |
 | `base/src/config.rs` | preferências (`~/.config/latty/config.toml`): ler, mudar na hora, gravar |
-| `base/src/theme.rs`, `theme.json` | cores, fonte, cantos; o JSON é do editor |
+| `base/src/theme.rs` | temas (Mocha, Tokyo Night, Gruvbox, Latte e Papel), cores, fonte e cantos |
 | `base/src/links.rs` | o que é um link, e a camada que os abre por cima de um texto |
 | `base/src/picker.rs` | lista com campo de busca (arquivos, comandos, fontes) |
 | `base/src/fuzzy.rs` | dá nota a cada resultado da busca |

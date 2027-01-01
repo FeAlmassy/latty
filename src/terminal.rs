@@ -850,12 +850,13 @@ impl Element for Screen {
                 size(cw * cells as f32, lh),
             )
         };
+        let p = theme::palette();
         let focused = focus.is_focused(window);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             for (row, col, cells, color) in &frame.backgrounds {
                 window.paint_quad(fill(cell(*row, *col, *cells), *color));
             }
-            let cursor_color = theme::c(theme::CURSOR);
+            let cursor_color = theme::c(p.cursor);
             if let Some((row, col, cells, shape)) = frame.cursor {
                 let b = cell(row, col, cells);
                 match shape {
@@ -891,15 +892,15 @@ impl Element for Screen {
                 let b = cell(*row, *col, 1);
                 let at = b.origin + point(px(0.0), lh - px(2.0));
                 let line = Bounds::new(at, size(b.size.width, px(1.0)));
-                window.paint_quad(fill(line, theme::c(theme::BLUE)));
+                window.paint_quad(fill(line, theme::c(p.blue)));
             }
             if let (false, Some((row, col, ..))) = (composing.is_empty(), frame.cursor) {
-                let color = theme::c(theme::YELLOW);
+                let color = theme::c(p.yellow);
                 let run = TextRun {
                     len: composing.len(),
                     font: theme::mono(),
                     color,
-                    background_color: Some(theme::c(theme::SURFACE0)),
+                    background_color: Some(theme::c(p.surface0)),
                     underline: Some(UnderlineStyle {
                         thickness: px(1.0),
                         color: Some(color),
@@ -929,6 +930,7 @@ impl Element for Screen {
 
 /// Copia o que está na tela, juntando células vizinhas de mesmo estilo.
 fn snapshot<T: EventListener>(term: &Term<T>, cell_w: Pixels) -> (Vec<Run>, Frame) {
+    let p = theme::palette();
     let content = term.renderable_content();
     let offset = content.display_offset as i32;
     let rows = term.screen_lines();
@@ -947,9 +949,9 @@ fn snapshot<T: EventListener>(term: &Term<T>, cell_w: Pixels) -> (Vec<Run>, Fram
         }
         let selected = content.selection.is_some_and(|s| s.contains(cell.point));
         if selected {
-            bg = theme::SURFACE1;
+            bg = p.surface1;
         }
-        if bg != theme::BASE {
+        if bg != p.base {
             let color = theme::c(bg);
             match backgrounds.last_mut() {
                 Some((r, c, n, k)) if *r == row && *c + *n == col && *k == color => *n += 1,

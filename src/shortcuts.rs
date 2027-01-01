@@ -50,7 +50,8 @@ impl Focusable for Keys {
 
 impl Render for Keys {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tabs = self.pages.iter().enumerate().map(|(i, p)| {
+        let p = theme::palette();
+        let tabs = self.pages.iter().enumerate().map(|(i, page)| {
             div()
                 .id(i)
                 .px_3()
@@ -59,17 +60,17 @@ impl Render for Keys {
                 .items_center()
                 .rounded(theme::pill_radius())
                 .cursor_pointer()
-                .text_color(theme::c(theme::SUBTEXT))
+                .text_color(theme::c(p.subtext))
                 .when(i == self.at, |d| {
-                    d.bg(theme::c(theme::MAUVE))
-                        .text_color(theme::c(theme::CRUST))
+                    d.bg(theme::c(p.mauve))
+                        .text_color(theme::c(p.on_accent))
                         .font_weight(FontWeight::BOLD)
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.at = i;
                     cx.notify();
                 }))
-                .child(p.name)
+                .child(page.name)
         });
         let keys = &self.pages[self.at].keys;
         let rows = self.pages.iter().map(|p| p.keys.len().div_ceil(2)).max();
@@ -86,7 +87,7 @@ impl Render for Keys {
                             div()
                                 .w(px(150.0))
                                 .flex_none()
-                                .text_color(theme::c(theme::BLUE))
+                                .text_color(theme::c(p.blue))
                                 .child(k.clone()),
                         )
                         .child(div().truncate().child(capital(what)))
@@ -106,8 +107,8 @@ impl Render for Keys {
             .gap_4()
             .rounded(theme::radius())
             .border_1()
-            .border_color(theme::c(theme::MAUVE))
-            .bg(theme::c(theme::MANTLE))
+            .border_color(theme::c(p.mauve))
+            .bg(theme::c(p.mantle))
             .child(div().flex().gap_1().children(tabs))
             // altura fixa: a janelinha não pula ao trocar de aba
             .child(
@@ -120,7 +121,7 @@ impl Render for Keys {
             .child(
                 div()
                     .text_size(px(12.0))
-                    .text_color(theme::c(theme::OVERLAY0))
+                    .text_color(theme::c(p.overlay0))
                     .child("← → trocam de aba   Esc fecha"),
             )
     }

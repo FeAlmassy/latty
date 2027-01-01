@@ -1995,14 +1995,11 @@ impl Workspace {
     }
 
     fn render_tile(&self, id: TileId, r: Rect, cx: &mut Context<Self>) -> AnyElement {
+        let p = theme::palette();
         let tile = &self.tiles[&id];
         let focused = self.strip.focused() == Some(id);
         let (icon, title) = self.title(id, cx);
-        let accent = theme::c(if focused {
-            theme::BLUE
-        } else {
-            theme::SURFACE1
-        });
+        let accent = theme::c(if focused { p.blue } else { p.surface1 });
         let pad = if matches!(tile, Tile::Terminal(_)) {
             px(8.0)
         } else {
@@ -2022,7 +2019,7 @@ impl Workspace {
             .rounded(theme::radius())
             .border_1()
             .border_color(accent)
-            .bg(theme::c(theme::BASE).opacity(if focused { 0.35 } else { 0.0 }))
+            .bg(theme::c(p.base).opacity(if focused { 0.35 } else { 0.0 }))
             .capture_any_mouse_down(cx.listener(move |this, _, window, cx| {
                 if this.strip.focused() != Some(id) {
                     this.strip.focus_id(id);
@@ -2038,11 +2035,7 @@ impl Workspace {
                     .gap_2()
                     .px_3()
                     .text_size(px(13.0))
-                    .text_color(theme::c(if focused {
-                        theme::BLUE
-                    } else {
-                        theme::OVERLAY0
-                    }))
+                    .text_color(theme::c(if focused { p.blue } else { p.overlay0 }))
                     .when(focused, |d| d.font_weight(FontWeight::BOLD))
                     .child(div().flex_none().child(icon))
                     .child(div().flex_1().truncate().child(title)),
@@ -2061,6 +2054,7 @@ impl Workspace {
     }
 
     fn render_pill(&self, id: TileId, cx: &mut Context<Self>) -> AnyElement {
+        let p = theme::palette();
         let (icon, title) = self.title(id, cx);
         div()
             .id(("pill", id as usize))
@@ -2075,8 +2069,7 @@ impl Workspace {
             .rounded(theme::pill_radius())
             .overflow_hidden()
             .when(self.strip.focused() == Some(id), |d| {
-                d.bg(theme::c(theme::BLUE))
-                    .text_color(theme::c(theme::CRUST))
+                d.bg(theme::c(p.blue)).text_color(theme::c(p.on_accent))
             })
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.strip.focus_id(id);
@@ -2085,8 +2078,8 @@ impl Workspace {
             .child(div().flex_none().child(icon))
             .child(div().truncate().child(title))
             .when(self.calls.contains(&id), |d| {
-                let bell = div().flex_none().text_color(theme::c(theme::PEACH));
-                d.text_color(theme::c(theme::PEACH))
+                let bell = div().flex_none().text_color(theme::c(p.peach));
+                d.text_color(theme::c(p.peach))
                     .child(bell.child("\u{f0f3}"))
             })
             .into_any_element()
@@ -2094,24 +2087,25 @@ impl Workspace {
 
     /// Em que parte do latty o teclado está, e a cor dela.
     fn mode(&self) -> (&'static str, u32) {
+        let p = theme::palette();
         match &self.overlay {
-            Overlay::Menu(_) => return ("MENU", theme::PEACH),
-            Overlay::Help(_) => return ("ATALHOS", theme::MAUVE),
-            Overlay::Files(..) | Overlay::Text(..) => return ("BUSCA", theme::YELLOW),
-            Overlay::Picker(_) => return ("LISTA", theme::YELLOW),
+            Overlay::Menu(_) => return ("MENU", p.peach),
+            Overlay::Help(_) => return ("ATALHOS", p.mauve),
+            Overlay::Files(..) | Overlay::Text(..) => return ("BUSCA", p.yellow),
+            Overlay::Picker(_) => return ("LISTA", p.yellow),
             Overlay::None => {}
         }
         let id = self.strip.focused();
         match id.and_then(|id| self.tiles.get(&id)) {
-            Some(Tile::Explorer(_)) => ("EXPLORADOR", theme::YELLOW),
-            Some(Tile::Editor(_)) => ("IDE", theme::BLUE),
-            Some(Tile::Notebook(_)) => ("NOTEBOOK", theme::BLUE),
-            Some(Tile::Git(_)) => ("GIT", theme::PEACH),
-            Some(Tile::Terminal(_)) if self.claude == id => ("CLAUDE", theme::MAUVE),
-            Some(Tile::Terminal(_)) if self.gemini == id => ("GEMINI", theme::BLUE),
-            Some(Tile::Terminal(_)) if self.gpt == id => ("GPT", theme::GREEN),
-            Some(Tile::Terminal(_)) => ("TERMINAL", theme::GREEN),
-            None => ("", theme::OVERLAY0),
+            Some(Tile::Explorer(_)) => ("EXPLORADOR", p.yellow),
+            Some(Tile::Editor(_)) => ("IDE", p.blue),
+            Some(Tile::Notebook(_)) => ("NOTEBOOK", p.blue),
+            Some(Tile::Git(_)) => ("GIT", p.peach),
+            Some(Tile::Terminal(_)) if self.claude == id => ("CLAUDE", p.mauve),
+            Some(Tile::Terminal(_)) if self.gemini == id => ("GEMINI", p.blue),
+            Some(Tile::Terminal(_)) if self.gpt == id => ("GPT", p.green),
+            Some(Tile::Terminal(_)) => ("TERMINAL", p.green),
+            None => ("", p.overlay0),
         }
     }
 
@@ -2120,61 +2114,55 @@ impl Workspace {
         if !matches!(self.overlay, Overlay::None) {
             return None;
         }
+        let p = theme::palette();
         if let Some(n) = self.notebook() {
             return Some(match n.read(cx).editing() {
-                true if self.shift => ("ANDAR", theme::MAUVE),
-                true => ("ESCREVENDO", theme::GREEN),
-                false => ("CÉLULAS", theme::SUBTEXT),
+                true if self.shift => ("ANDAR", p.mauve),
+                true => ("ESCREVENDO", p.green),
+                false => ("CÉLULAS", p.subtext),
             });
         }
         let (_, e) = self.editor()?;
         let e = e.read(cx);
         Some(if e.hopping().is_some() {
-            ("PULAR", theme::PEACH)
+            ("PULAR", p.peach)
         } else if self.shift {
-            ("ANDAR", theme::MAUVE)
+            ("ANDAR", p.mauve)
         } else if e.writing() {
-            ("INSERÇÃO", theme::GREEN)
+            ("INSERÇÃO", p.green)
         } else {
-            ("NORMAL", theme::SUBTEXT)
+            ("NORMAL", p.subtext)
         })
     }
 
     /// Branch, quantos arquivos mudaram e a distância do servidor.
     fn render_git_info(&self, pill: Div) -> Div {
+        let p = theme::palette();
         let part = |text: String, color| div().text_color(theme::c(color)).child(text);
         let pill = pill.gap_3();
         match &self.git_info {
-            None => pill.child(part("git\u{2026}".into(), theme::OVERLAY0)),
-            Some((_, None)) => {
-                pill.child(part("fora de um repositório git".into(), theme::OVERLAY0))
-            }
+            None => pill.child(part("git\u{2026}".into(), p.overlay0)),
+            Some((_, None)) => pill.child(part("fora de um repositório git".into(), p.overlay0)),
             Some((_, Some(s))) => {
                 let (changes, color) = match s.changes.len() {
-                    0 => ("sem mudanças".into(), theme::GREEN),
-                    1 => ("1 mudança".into(), theme::YELLOW),
-                    n => (format!("{n} mudanças"), theme::YELLOW),
+                    0 => ("sem mudanças".into(), p.green),
+                    1 => ("1 mudança".into(), p.yellow),
+                    n => (format!("{n} mudanças"), p.yellow),
                 };
                 let conflicts = s.changes.iter().filter(|c| c.conflict).count();
-                pill.child(part(format!("\u{e0a0} {}", s.branch), theme::MAUVE))
+                pill.child(part(format!("\u{e0a0} {}", s.branch), p.mauve))
                     .child(part(changes, color))
                     .when(conflicts > 0, |d| {
-                        d.child(part(format!("{conflicts} em conflito"), theme::RED))
+                        d.child(part(format!("{conflicts} em conflito"), p.red))
                     })
                     .when(s.ahead > 0, |d| {
-                        d.child(part(
-                            format!("\u{2191}{} para enviar", s.ahead),
-                            theme::PEACH,
-                        ))
+                        d.child(part(format!("\u{2191}{} para enviar", s.ahead), p.peach))
                     })
                     .when(s.behind > 0, |d| {
-                        d.child(part(
-                            format!("\u{2193}{} para baixar", s.behind),
-                            theme::PEACH,
-                        ))
+                        d.child(part(format!("\u{2193}{} para baixar", s.behind), p.peach))
                     })
                     .when(s.upstream.is_none(), |d| {
-                        d.child(part("só neste computador".into(), theme::OVERLAY0))
+                        d.child(part("só neste computador".into(), p.overlay0))
                     })
             }
         }
@@ -2182,31 +2170,35 @@ impl Workspace {
 
     /// Barra de baixo: o modo e onde você está.
     fn render_foot(&self, cx: &App) -> AnyElement {
+        let p = theme::palette();
         let home = std::env::home_dir().unwrap_or_default();
-        let short = |p: &std::path::Path| match p.strip_prefix(&home) {
+        let short = |path: &std::path::Path| match path.strip_prefix(&home) {
             Ok(rest) => format!("~/{}", rest.display()),
-            _ => p.display().to_string(),
+            _ => path.display().to_string(),
         };
         let (mode, color) = self.mode();
         let health = self.editor().and_then(|(_, e)| e.read(cx).health());
-        let mut note = theme::SUBTEXT;
+        let mut note = p.subtext;
         let (left, right) = match self.strip.focused().and_then(|id| self.tiles.get(&id)) {
             Some(Tile::Editor(e)) => {
                 let e = e.read(cx);
                 let path = e.path();
                 let left = if let Some(typed) = e.hopping() {
-                    note = theme::PEACH;
+                    note = p.peach;
                     match typed {
                         "" => "digite as primeiras letras de onde quer ir".into(),
                         t => format!("{t}\u{2026}  aperte a letra laranja"),
                     }
-                } else if let Some(p) = e.problem_here(cx) {
+                } else if let Some(prob) = e.problem_here(cx) {
                     // o erro da linha do cursor: dá para ler sem o mouse
-                    note = if p.error { theme::RED } else { theme::YELLOW };
-                    p.message.split_whitespace().collect::<Vec<_>>().join(" ")
+                    note = if prob.error { p.red } else { p.yellow };
+                    prob.message
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
                 } else {
                     path.strip_prefix(&self.root)
-                        .map_or_else(|_| short(path), |p| p.display().to_string())
+                        .map_or_else(|_| short(path), |path| path.display().to_string())
                 };
                 (left, e.place(cx))
             }
@@ -2215,7 +2207,7 @@ impl Workspace {
                 let path = n.path();
                 let left = path
                     .strip_prefix(&self.root)
-                    .map_or_else(|_| short(path), |p| p.display().to_string());
+                    .map_or_else(|_| short(path), |path| path.display().to_string());
                 (left, n.place())
             }
             _ => (short(&self.folder(cx)), String::new()),
@@ -2232,7 +2224,7 @@ impl Workspace {
                 .text_color(theme::c(fg))
         };
         let label = |text, color| {
-            pill(color, theme::CRUST)
+            pill(color, p.on_accent)
                 .child(text)
                 .text_size(px(14.0))
                 .font_weight(FontWeight::BOLD)
@@ -2245,13 +2237,13 @@ impl Workspace {
             .items_center()
             .gap_3()
             .text_size(px(13.0))
-            .text_color(theme::c(theme::SUBTEXT))
+            .text_color(theme::c(p.subtext))
             .child(label(mode, color))
             .children(self.edit_mode(cx).map(|(mode, color)| {
                 // largura fixa: o resto da barra não pula quando o modo muda
                 label(mode, color).min_w(px(100.0)).justify_center()
             }))
-            .child(self.render_git_info(pill(theme::SURFACE0, theme::TEXT)))
+            .child(self.render_git_info(pill(p.surface0, p.text)))
             .child(
                 div()
                     .flex_1()
@@ -2262,7 +2254,7 @@ impl Workspace {
             .children(health.map(|(text, bad)| {
                 div()
                     .flex_none()
-                    .text_color(theme::c(if bad { theme::RED } else { theme::YELLOW }))
+                    .text_color(theme::c(if bad { p.red } else { p.yellow }))
                     .child(text)
             }))
             .child(div().flex_none().child(right))
@@ -2270,6 +2262,7 @@ impl Workspace {
     }
 
     fn render_bar(&self, layout: &[(TileId, Rect)], w: f32, cx: &mut Context<Self>) -> AnyElement {
+        let p = theme::palette();
         let on_screen = |id: TileId| {
             let r = layout.iter().find(|(i, _)| *i == id).map(|(_, r)| *r);
             r.is_some_and(|r| r.x + r.w > 1.0 && r.x < w - 1.0) && !self.strip.zoomed()
@@ -2289,23 +2282,20 @@ impl Workspace {
                     .min_w(px(36.0))
                     .rounded(theme::pill_radius())
                     .overflow_hidden()
-                    .text_color(theme::c(theme::OVERLAY0))
+                    .text_color(theme::c(p.overlay0))
                     .when(on_screen(ids[0]), |d| {
-                        d.bg(theme::c(theme::SURFACE0))
-                            .text_color(theme::c(theme::TEXT))
+                        d.bg(theme::c(p.surface0)).text_color(theme::c(p.text))
                     })
                     .children(pills)
             })
             .collect();
         let status = match &self.notice {
-            Some(text) => div().text_color(theme::c(theme::PEACH)).child(text.clone()),
-            None if self.strip.zoomed() => {
-                div().text_color(theme::c(theme::PEACH)).child("tela cheia")
-            }
+            Some(text) => div().text_color(theme::c(p.peach)).child(text.clone()),
+            None if self.strip.zoomed() => div().text_color(theme::c(p.peach)).child("tela cheia"),
             None => {
                 let key = config::key_name();
                 div()
-                    .text_color(theme::c(theme::OVERLAY0))
+                    .text_color(theme::c(p.overlay0))
                     .child(format!("{key}+, menu   {key}+K atalhos"))
             }
         };
@@ -2360,7 +2350,7 @@ impl Workspace {
                         d.items_center()
                     }
                 })
-                .bg(theme::c(theme::CRUST).opacity(0.35))
+                .bg(theme::c(theme::palette().backdrop).opacity(0.35))
                 .occlude()
                 .on_mouse_down(
                     MouseButton::Left,
@@ -2428,10 +2418,10 @@ impl Render for Workspace {
             }))
             .flex()
             .flex_col()
-            .bg(theme::c(theme::BASE).opacity(config::get().opacidade))
+            .bg(theme::c(theme::palette().base).opacity(config::get().opacidade))
             .font(theme::mono())
             .text_size(px(14.0))
-            .text_color(theme::c(theme::TEXT));
+            .text_color(theme::c(theme::palette().text));
         on!(root,
             FocusLeft => |this, window, cx| { this.strip.move_focus(Dir::Left); this.sync(window, cx) },
             FocusRight => |this, window, cx| { this.strip.move_focus(Dir::Right); this.sync(window, cx) },
