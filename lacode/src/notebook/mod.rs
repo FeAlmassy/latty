@@ -791,24 +791,25 @@ impl Notebook {
     }
 
     fn render_cell(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
+        let p = theme::palette();
         let cell = &self.cells[i];
         let kind = ipynb::kind(&cell.value);
         let here = self.at == i;
         let inside = here && self.editing;
         let bar = match (here, inside) {
-            (_, true) => theme::c(theme::GREEN),
-            (true, _) => theme::c(theme::BLUE),
+            (_, true) => theme::c(p.green),
+            (true, _) => theme::c(p.blue),
             _ => gpui::transparent_black(),
         };
         let running = self.running.filter(|(id, _)| *id == cell.id);
         let (mark, color) = if running.is_some() {
-            ("[*]".to_string(), theme::PEACH)
+            ("[*]".to_string(), p.peach)
         } else if self.queue.contains(&cell.id) {
-            ("[\u{2026}]".into(), theme::PEACH)
+            ("[\u{2026}]".into(), p.peach)
         } else {
             let n = cell.value["execution_count"].as_u64();
             let n = n.map_or(" ".into(), |n| n.to_string());
-            (format!("[{n}]"), theme::OVERLAY0)
+            (format!("[{n}]"), p.overlay0)
         };
         let took = cell.took.filter(|t| t.as_secs_f32() >= 0.1).map(|t| {
             let s = t.as_secs_f32();
@@ -829,7 +830,7 @@ impl Notebook {
             .items_end()
             .when(kind == Kind::Code, |d| {
                 d.child(mark)
-                    .children(took.map(|t| div().text_color(theme::c(theme::OVERLAY0)).child(t)))
+                    .children(took.map(|t| div().text_color(theme::c(p.overlay0)).child(t)))
             });
         let editor = &cell.editor;
         let text = editor.read(cx).text();
@@ -840,7 +841,7 @@ impl Notebook {
             div().py_1().child(view).into_any_element()
         } else if ready {
             div()
-                .text_color(theme::c(theme::OVERLAY0))
+                .text_color(theme::c(p.overlay0))
                 .child("texto vazio: Enter para escrever")
                 .into_any_element()
         } else {
@@ -858,7 +859,7 @@ impl Notebook {
             div()
                 .relative()
                 .rounded(theme::small_radius())
-                .bg(theme::c(theme::MANTLE).opacity(0.6))
+                .bg(theme::c(p.mantle).opacity(0.6))
                 .px_2()
                 .py_1()
                 .child(
@@ -887,7 +888,7 @@ impl Notebook {
                     )
                     .children(cell.hint.clone().map(|h| {
                         div()
-                            .text_color(theme::c(theme::YELLOW))
+                            .text_color(theme::c(p.yellow))
                             .text_size(px(13.0))
                             .child(h)
                     }))

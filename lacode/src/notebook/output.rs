@@ -16,8 +16,15 @@ const HEAD: usize = 6;
 /// Nem inteiro passa disto, para a tela não travar.
 const LONG: usize = 3000;
 
+#[derive(Clone, Copy)]
+pub enum Tone {
+    Text,
+    Peach,
+    Red,
+}
+
 pub enum Shown {
-    Text { text: String, color: u32 },
+    Text { text: String, tone: Tone },
     Image { image: Arc<Image>, width: f32 },
     Table(Vec<String>),
     Markdown(SharedString),
@@ -29,17 +36,17 @@ pub fn prepare(cell: &Value) -> Vec<Shown> {
 }
 
 fn one(output: &Value) -> Option<Shown> {
-    let text = |text: String, color| {
+    let text = |text: String, tone| {
         let text = ipynb::clean(&text).trim_end().to_string();
-        (!text.is_empty()).then_some(Shown::Text { text, color })
+        (!text.is_empty()).then_some(Shown::Text { text, tone })
     };
     match output["output_type"].as_str()? {
         "stream" => {
-            let color = match output["name"].as_str() {
-                Some("stderr") => theme::PEACH,
-                _ => theme::TEXT,
+            let tone = match output["name"].as_str() {
+                Some("stderr") => Tone::Peach,
+                _ => Tone::Text,
             };
-            text(ipynb::text(&output["text"]), color)
+            text(ipynb::text(&output["text"]), tone)
         }
         "error" => {
             let lines = output["traceback"].as_array()?;
@@ -50,7 +57,7 @@ fn one(output: &Value) -> Option<Shown> {
             } else {
                 lines.join("\n")
             };
-            text(all, theme::RED)
+            text(all, Tone::Red)
         }
         _ => {
             let data = &output["data"];
@@ -60,7 +67,7 @@ fn one(output: &Value) -> Option<Shown> {
                     let text = ipynb::text(&data["text/markdown"]);
                     (!text.is_empty()).then(|| Shown::Markdown(text.into()))
                 })
-                .or_else(|| text(ipynb::text(&data["text/plain"]), theme::TEXT))
+                .or_else(|| text(ipynb::text(&data["text/plain"]), Tone::Text))
         }
     }
 }
@@ -143,20 +150,26 @@ impl Shown {
     }
 
     pub fn render(&self, (cell, n): (u64, usize), open: bool) -> AnyElement {
+        let p = theme::palette();
         let size = theme::font_size() * 0.93;
         let id = SharedString::from(format!("resultado-{cell}-{n}"));
         match self {
-            Shown::Text { text, color } => {
+            Shown::Text { text, tone } => {
+                let color = match tone {
+                    Tone::Text => p.text,
+                    Tone::Peach => p.peach,
+                    Tone::Red => p.red,
+                };
                 let (head, tail, hidden) = shorten(text, open);
                 let note = (hidden > 0).then(|| {
                     let more = if open { "" } else { ": o mostra tudo" };
                     div()
-                        .text_color(theme::c(theme::OVERLAY0))
+                        .text_color(theme::c(p.overlay0))
                         .child(format!("\u{2026} {hidden} linhas escondidas{more}"))
                 });
                 div()
                     .text_size(size)
-                    .text_color(theme::c(*color))
+                    .text_color(theme::c(color))
                     .child(links::text(head, size))
                     .children(note)
                     .when(hidden > 0, |d| d.child(links::text(tail, size)))
@@ -179,12 +192,12 @@ impl Shown {
                         .px_2()
                         .whitespace_nowrap()
                         .when(i == 0, |d| {
-                            d.text_color(theme::c(theme::BLUE))
+                            d.text_color(theme::c(p.blue))
                                 .border_b_1()
-                                .border_color(theme::c(theme::SURFACE1))
+                                .border_color(theme::c(p.surface1))
                         })
                         .when(i > 0 && i % 2 == 0, |d| {
-                            d.bg(theme::c(theme::SURFACE0).opacity(0.4))
+                            d.bg(theme::c(p.surface0).opacity(0.4))
                         })
                         .child(links::text(row.clone(), size))
                 }))

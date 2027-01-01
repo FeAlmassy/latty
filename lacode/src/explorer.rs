@@ -374,11 +374,12 @@ impl Render for Explorer {
                 range
                     .filter_map(|i| Some((i, this.entries.get(i)?)))
                     .map(|(i, e)| {
+                        let p = theme::palette();
                         let selected = i == this.selected;
                         let (icon, color) = match e.dir {
-                            true if this.open.contains(&e.path) => ("\u{f07c}", theme::BLUE),
-                            true => ("\u{f07b}", theme::BLUE),
-                            false => ("\u{f15b}", theme::OVERLAY0),
+                            true if this.open.contains(&e.path) => ("\u{f07c}", p.blue),
+                            true => ("\u{f07b}", p.blue),
+                            false => ("\u{f15b}", p.overlay0),
                         };
                         div()
                             .id(i)
@@ -390,11 +391,7 @@ impl Render for Explorer {
                             .rounded(theme::small_radius())
                             .pl(px(8.0 + 16.0 * e.depth as f32))
                             .when(selected, |d| {
-                                d.bg(theme::c(if focused {
-                                    theme::SURFACE1
-                                } else {
-                                    theme::SURFACE0
-                                }))
+                                d.bg(theme::c(if focused { p.surface1 } else { p.surface0 }))
                             })
                             .child(
                                 div()
@@ -455,7 +452,7 @@ impl Render for Explorer {
             .child(if self.entries.is_empty() {
                 div()
                     .p_2()
-                    .text_color(theme::c(theme::OVERLAY0))
+                    .text_color(theme::c(theme::palette().overlay0))
                     .child("pasta vazia")
                     .into_any_element()
             } else {

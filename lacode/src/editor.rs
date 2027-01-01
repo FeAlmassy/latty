@@ -812,6 +812,7 @@ impl Focusable for FileEditor {
 impl Render for FileEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = self.state.read(cx);
+        let p = theme::palette();
         let marks: Vec<_> = self
             .marks(cx)
             .into_iter()
@@ -825,13 +826,13 @@ impl Render for FileEditor {
                         .items_center()
                         .text_size(theme::font_size())
                         .bg(theme::c(color))
-                        .text_color(theme::c(theme::CRUST));
+                        .text_color(theme::c(p.on_accent));
                     (anchored().position(at), tag)
                 };
-                let (a, d) = tag(place.origin, theme::BLUE);
+                let (a, d) = tag(place.origin, p.blue);
                 let found = a.child(d.child(s.text().slice(range).to_string()));
                 let label = label.map(|l| {
-                    let (a, d) = tag(after, theme::PEACH);
+                    let (a, d) = tag(after, p.peach);
                     a.child(d.font_weight(gpui::FontWeight::BOLD).child(l.to_string()))
                 });
                 Some((found, label))
