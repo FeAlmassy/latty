@@ -23,6 +23,7 @@ use lsp_types::DiagnosticSeverity as Severity;
 
 use crate::{
     assist::{self, Assist},
+    before::Before,
     changes::{self, Base},
     edits, hop, lsp, servers,
 };
@@ -53,6 +54,8 @@ pub struct Problem {
     pub message: String,
 }
 
+const NO_BASE: &str = "Sem marcas aqui: o arquivo não está em nenhum commit, ou é grande demais.";
+
 /// Acima disto, só edita: analisar deixaria tudo lento.
 const MAX_ANALYSIS: usize = 2 * 1024 * 1024;
 
@@ -79,6 +82,8 @@ pub struct FileEditor {
     /// Como o arquivo está no último commit, e as marcas do que mudou desde então.
     base: Base,
     changes: GutterDecorationCollection,
+    /// A mudança aberta para ver como era antes.
+    before: Option<Before>,
     /// Tema com que as marcas foram pintadas.
     changes_theme: &'static str,
     basing: Task<()>,
@@ -253,6 +258,7 @@ impl FileEditor {
                     this.hop = None;
                     this.update_dirty(cx);
                     this.sync_soon(cx);
+                    this.close_before(cx);
                     this.compare_soon(cx);
                 }
             })
@@ -293,6 +299,7 @@ impl FileEditor {
                 syncing: Task::ready(()),
                 base: Base::default(),
                 changes,
+                before: None,
                 changes_theme: theme::palette().id,
                 basing: Task::ready(()),
                 comparing: Task::ready(()),
@@ -480,6 +487,8 @@ impl FileEditor {
     }
 
     fn compare(&mut self, pause: Duration, cx: &mut Context<Self>) {
+        // o texto ou o commit mudou: o trecho aberto pode não valer mais
+        self.close_before(cx);
         self.changes_theme = theme::palette().id;
         let old = self.base.text.clone();
         let Some(old) = old.filter(|_| self.state.read(cx).text().len() <= MAX_ANALYSIS) else {
@@ -581,8 +590,7 @@ impl FileEditor {
     /// Vai para a próxima mudança desde o último commit (ou a anterior), dando a volta no fim.
     pub fn next_change(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.base.text.is_none() {
-            let why = "Sem marcas aqui: o arquivo não está em nenhum commit, ou é grande demais.";
-            return cx.emit(Say(why.into()));
+            return cx.emit(Say(NO_BASE.into()));
         }
         let text = self.state.read(cx).text();
         let lines = changes::places(self.changes(cx))
@@ -596,9 +604,98 @@ impl FileEditor {
             lines.iter().find(|l| **l > here).or(lines.first())
         };
         match next {
-            Some(line) => self.go_to_column(*line, 0, window, cx),
+            Some(line) => {
+                self.go_to_column(*line, 0, window, cx);
+                if self.before.is_some() {
+                    self.show_before(window, cx);
+                }
+            }
             None => cx.emit(Say("Nada mudou aqui desde o último commit.".into())),
         }
+    }
+
+    /// Abre como era antes a mudança na linha do cursor. Longe de uma, vai até a próxima.
+    fn show_before(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(old) = &self.base.text else {
+            return cx.emit(Say(NO_BASE.into()));
+        };
+        let s = self.state.read(cx);
+        let (text, here) = (s.text().clone(), s.cursor_position().line);
+        if text.len() > MAX_ANALYSIS {
+            return cx.emit(Say(NO_BASE.into()));
+        }
+        let all = changes::hunks(old, &text.to_string());
+        // primeira linha e a seguinte à última; iguais se só apagou
+        let lines = |h: &changes::Hunk| {
+            let first = text.offset_to_position(h.new.start).line;
+            let inside = text.slice(h.new.clone()).to_string().lines().count() as u32;
+            (first, first + inside)
+        };
+        let find = |ok: &dyn Fn(u32, u32) -> bool| {
+            all.iter().find(|h| {
+                let (first, end) = lines(h);
+                ok(first, end)
+            })
+        };
+        let found = find(&|first, end| first <= here && here < end.max(first + 1))
+            // o risquinho vermelho fica entre duas linhas: vale na de cima também
+            .or_else(|| find(&|first, end| first == end && first == here + 1))
+            .or_else(|| find(&|first, _| first > here))
+            .or(all.first());
+        let Some(hunk) = found.cloned() else {
+            return cx.emit(Say("Nada mudou aqui desde o último commit.".into()));
+        };
+        let (first, end) = lines(&hunk);
+        if here < first || here >= end.max(first + 1) {
+            self.go_to_column(first, 0, window, cx);
+        }
+        let before = Before::new(hunk, &text, self.tab);
+        self.state.update(cx, |s, cx| {
+            s.set_spacer_provider(Some(Rc::new(before.clone())), cx)
+        });
+        self.before = Some(before);
+        cx.notify();
+    }
+
+    /// Abre ou fecha.
+    pub fn toggle_before(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.close_before(cx) {
+            self.show_before(window, cx);
+        }
+    }
+
+    pub fn seeing_before(&self) -> bool {
+        self.before.is_some()
+    }
+
+    /// `true` se estava aberto.
+    pub fn close_before(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.before.take().is_some();
+        if open {
+            self.state
+                .update(cx, |s, cx| s.set_spacer_provider(None, cx));
+            cx.notify();
+        }
+        open
+    }
+
+    /// Volta só o trecho aberto a como era no último commit. Não salva.
+    pub fn undo_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(hunk) = self.before.as_ref().map(|b| b.hunk.clone()) else {
+            return;
+        };
+        self.close_before(cx);
+        let at = hunk.new.start;
+        self.state.update(cx, |s, cx| {
+            s.replace_ranges([(hunk.new, hunk.old)], window, cx);
+            s.set_selected_range(at..at, cx);
+        });
+        let key = if cfg!(target_os = "macos") {
+            "Cmd+Z"
+        } else {
+            "Ctrl+Z"
+        };
+        cx.emit(Say(format!("Voltou como era. {key} se arrepende.")));
     }
 
     /// Procura onde o nome embaixo do cursor é usado.
@@ -983,6 +1080,7 @@ impl Render for FileEditor {
                 let link = links::key_held(&e.modifiers)
                     && link_near(this.state.read(cx), e.position, window).is_some();
                 this.selecting = e.button == MouseButton::Left && !link;
+                this.close_before(cx);
             }))
             .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.copy_selection(cx)))
             .on_mouse_up_out(
@@ -997,6 +1095,7 @@ impl Render for FileEditor {
                     .h(gpui::relative(1.0)),
             )
             .child(link_layer(&self.state))
+            .children(self.before.as_ref().map(|b| b.layer(&self.state)))
             .children(marks.into_iter().flat_map(|(a, b)| [Some(a), b]).flatten())
     }
 }

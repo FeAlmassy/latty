@@ -8,7 +8,7 @@ use std::{
 };
 
 use latty_base::theme;
-use similar::{DiffOp, TextDiff};
+use similar::{DiffTag, TextDiff};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -89,48 +89,72 @@ impl Base {
     }
 }
 
+/// Uma mudança: as linhas de antes e o trecho (em bytes) que ficou no lugar delas.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Hunk {
+    pub old: String,
+    pub new: Range<usize>,
+}
+
+/// Onde cada linha começa, e o fim do texto.
+fn starts(text: &str) -> Vec<usize> {
+    let ends = text.split_inclusive('\n').scan(0, |at, line| {
+        *at += line.len();
+        Some(*at)
+    });
+    std::iter::once(0).chain(ends).collect()
+}
+
+fn diff<'a>(old: &'a str, new: &'a str) -> TextDiff<'a, 'a, 'a, str> {
+    TextDiff::configure()
+        // num arquivo enorme e todo diferente, responde algo menos exato em vez de demorar
+        .timeout(Duration::from_millis(500))
+        .diff_lines(old, new)
+}
+
 /// Os trechos de `new` (em bytes) que não são como em `old`.
 pub fn compare(old: &str, new: &str) -> Vec<(Range<usize>, Kind)> {
     if old == new {
         return Vec::new();
     }
-    let diff = TextDiff::configure()
-        // num arquivo enorme e todo diferente, responde algo menos exato em vez de demorar
-        .timeout(Duration::from_millis(500))
-        .diff_lines(old, new);
-    // onde cada linha começa, e o fim do texto
-    let mut starts = vec![0];
-    starts.extend(new.split_inclusive('\n').scan(0, |at, line| {
-        *at += line.len();
-        Some(*at)
-    }));
+    let starts = starts(new);
     let mut marks = Vec::new();
     let mut mark = |from: usize, to: usize, kind| {
         if from < to || kind == Kind::Deleted {
             marks.push((starts[from]..starts[to], kind));
         }
     };
-    for op in diff.ops() {
-        match *op {
-            DiffOp::Equal { .. } => {}
-            DiffOp::Delete { new_index, .. } => mark(new_index, new_index, Kind::Deleted),
-            DiffOp::Insert {
-                new_index, new_len, ..
-            } => mark(new_index, new_index + new_len, Kind::New),
-            DiffOp::Replace {
-                old_len,
-                new_index,
-                new_len,
-                ..
-            } => {
+    for op in diff(old, new).ops() {
+        let (old, new) = (op.old_range(), op.new_range());
+        match op.tag() {
+            DiffTag::Equal => {}
+            DiffTag::Delete => mark(new.start, new.start, Kind::Deleted),
+            DiffTag::Insert => mark(new.start, new.end, Kind::New),
+            DiffTag::Replace => {
                 // trocou 1 linha por 3: uma mudou, e duas são novas
-                let changed = new_index + old_len.min(new_len);
-                mark(new_index, changed, Kind::Changed);
-                mark(changed, new_index + new_len, Kind::New);
+                let changed = new.start + old.len().min(new.len());
+                mark(new.start, changed, Kind::Changed);
+                mark(changed, new.end, Kind::New);
             }
         }
     }
     marks
+}
+
+/// As mudanças, com o que havia antes em cada uma.
+pub fn hunks(old: &str, new: &str) -> Vec<Hunk> {
+    let (from, to) = (starts(old), starts(new));
+    let diff = diff(old, new);
+    let changed = diff.ops().iter().filter(|op| op.tag() != DiffTag::Equal);
+    changed
+        .map(|op| {
+            let (o, n) = (op.old_range(), op.new_range());
+            Hunk {
+                old: old[from[o.start]..from[o.end]].into(),
+                new: to[n.start]..to[n.end],
+            }
+        })
+        .collect()
 }
 
 /// Onde começa cada mudança. Marcas encostadas (uma linha mudada e as novas logo abaixo)
@@ -156,6 +180,28 @@ mod tests {
     fn encostadas_contam_como_uma() {
         assert_eq!(places(vec![2..4, 4..8, 9..9, 12..14]), [2, 9, 12]);
         assert!(places(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn desfazer_cada_trecho_volta_ao_de_antes() {
+        for (old, new) in [
+            ("a\nb\nc\n", "a\nX\nY\nc\nd\n"),
+            ("a\nb\nc\n", "a\n"),
+            ("a\nb", "a\nb\n"),
+            ("é\n\nb\n", "\nb\nc"),
+            ("a\n", ""),
+            ("", "a\nb"),
+            ("1\n2\n3\n4\n5\n", "2\nx\n4\n"),
+        ] {
+            let mut text = new.to_string();
+            for h in hunks(old, new).into_iter().rev() {
+                text.replace_range(h.new, &h.old);
+            }
+            assert_eq!(text, old, "{new:?}");
+        }
+        let all = hunks("a\nb\nc\n", "a\nX\nY\nc\n");
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].old.as_str(), all[0].new.clone()), ("b\n", 2..6));
     }
 
     #[test]

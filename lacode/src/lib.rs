@@ -1,6 +1,7 @@
 //! lacode: a parte de IDE do latty. Editor, explorador e busca de arquivos.
 
 mod assist;
+mod before;
 mod changes;
 pub mod editor;
 mod edits;
