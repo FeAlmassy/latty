@@ -65,6 +65,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `~/lapdf/src/memory.rs` | onde a pessoa parou e o que marcou, um arquivo por livro |
 | `~/lapdf/src/pages.rs` | as contas da rolagem, sem tela |
 | `~/lapdf/src/view.rs` | tile de PDF |
+| `~/lapdf/src/picture.rs`, `picture_view.rs` | as imagens: abrir, e o tile |
 
 ## Como as coisas acontecem
 - **Tiles:** `Strip` guarda colunas, foco e larguras. `Strip::layout` devolve a posição
@@ -228,6 +229,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   com `window.on_mouse_event` no `paint` (veja o terminal).
 - **Depois de digitar, o GPUI ignora arquivos soltos na janela** até o mouse se mexer, e arrastar não conta como mexer.
   `Workspace::wake_mouse` contorna isso; o teste `arrastar_arquivos` cobre.
+- **Imagem na placa de vídeo:** um lado acima de 8.000 pontos é reduzido (`lapdf/src/picture.rs`), e `drop_image` precisa ser
+  chamado ao trocar, senão a memória só cresce. O gpui desenha SVG com o dobro do tamanho pedido.
 - **Modo leitura (`lacode/src/reading.rs`):** é o mesmo tile e o mesmo `FileEditor`, só que o teclado fica com o texto formatado
   (`focus_handle` muda). O `intercept` da janela segura as teclas, para nenhuma escrever. Pôr o cursor no editor rouba o foco:
   depois disso, `show_reading_place` o devolve.

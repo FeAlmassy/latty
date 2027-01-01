@@ -122,6 +122,9 @@
 ## Feito na v0.36.0
 - [x] `F5` num arquivo `.md`: ler formatado
 
+## Feito na v0.37.0
+- [x] Imagens num tile, com o lapdf
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)

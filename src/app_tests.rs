@@ -3804,3 +3804,149 @@ fn foto_pdf() {
         image.save(out.join(format!("pdf-{name}.png"))).unwrap();
     }
 }
+
+/// As imagens do começo ao fim, pelo teclado: abrir, passar, aumentar, copiar, refazer.
+#[gpui::test]
+fn imagem_pelo_teclado(cx: &mut TestAppContext) {
+    use lapdf::picture::sample;
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str| dir.path().join(name);
+    std::fs::write(file("foto 2.png"), sample(40, 20, [255, 0, 0, 255])).unwrap();
+    std::fs::write(file("foto 10.png"), sample(4000, 2000, [0, 0, 255, 255])).unwrap();
+    std::fs::write(file("ruim.png"), "oi").unwrap();
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'/>";
+    std::fs::write(file("z.svg"), svg).unwrap();
+    let (w, cx) = open(dir.path(), Start::File(file("foto 2.png")), cx);
+    assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "IMAGEM");
+    // abrir é em segundo plano, e o tile só se mede ao ser desenhado
+    let see = |cx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        let view = w.read_with(cx, |w, _| w.focused_picture()).unwrap();
+        view.read_with(cx, |v, _| (v.name(), v.status()))
+    };
+    let (name, status) = see(cx);
+    assert_eq!(name, "foto 2.png");
+    assert!(status.starts_with("40 × 20 · 100% · 1 de 4"), "{status}");
+
+    // a próxima é grande: aparece inteira; o 1 mostra o tamanho real
+    cx.simulate_keystrokes("right");
+    let (name, whole) = see(cx);
+    assert_eq!(name, "foto 10.png");
+    assert!(
+        whole.starts_with("4000 × 2000") && !whole.contains("100%"),
+        "{whole}"
+    );
+    cx.simulate_keystrokes("1 down shift-right");
+    assert_eq!(see(cx).1, "4000 × 2000 · 100% · 2 de 4");
+    cx.simulate_keystrokes("= - 0");
+    assert_eq!(see(cx).1, whole);
+    cx.simulate_keystrokes("cmd-c");
+    let copied = cx.read_from_clipboard().unwrap();
+    assert!(matches!(
+        copied.entries()[0],
+        gpui::ClipboardEntry::Image(_)
+    ));
+
+    // uma com defeito não atrapalha as outras
+    cx.simulate_keystrokes("right");
+    assert_eq!(see(cx), ("ruim.png".into(), "3 de 4".into()));
+    cx.simulate_keystrokes("= 1 down cmd-c right right right");
+    assert_eq!(see(cx).0, "z.svg");
+
+    // o SVG também abre como texto, sem fechar a imagem
+    cx.simulate_keystrokes("t");
+    cx.run_until_parked();
+    assert!(
+        summary(&w, cx).ends_with("z.svg [z.svg]"),
+        "{}",
+        summary(&w, cx)
+    );
+    assert_eq!(editor_text(&w, cx), svg);
+    cx.simulate_keystrokes("cmd-w");
+    cx.run_until_parked();
+
+    // refeita no disco: aparece a nova; e abrir de novo só leva até ela
+    w.update_in(cx, |w, window, cx| {
+        w.open_path(&file("foto 2.png"), window, cx)
+    });
+    see(cx);
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(file("foto 2.png"), sample(10, 10, [0; 4])).unwrap();
+    cx.executor().advance_clock(Duration::from_secs(2));
+    assert!(see(cx).1.starts_with("10 × 10"));
+    let before = summary(&w, cx);
+    w.update_in(cx, |w, window, cx| {
+        w.open_path(&file("foto 2.png"), window, cx)
+    });
+    assert_eq!(summary(&w, cx), before);
+    let saved = w.read_with(cx, |w, cx| w.session_now(cx));
+    assert!(format!("{saved:?}").contains("foto 2.png"));
+}
+
+/// `IMAGENS=pasta cargo test -p latty foto_imagem -- --ignored`: a primeira, e as das setas.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; precisa de uma pasta com imagens"]
+fn foto_imagem() {
+    let folder = PathBuf::from(std::env::var("IMAGENS").unwrap());
+    let first = lapdf::picture::around(&folder.join("x"))[0].clone();
+    let shots = [
+        ("1", ""),
+        ("2", "right"),
+        ("3", "right"),
+        ("4", "right"),
+        ("zoom", "= = = ="),
+        ("atalhos", "0 cmd-k"),
+    ];
+    tile_photos("imagem", &folder, first, &shots);
+}
+
+/// Abre um arquivo, aperta as teclas e fotografa a janela depois de cada grupo delas.
+#[cfg(target_os = "macos")]
+fn tile_photos(prefix: &str, root: &Path, file: PathBuf, shots: &[(&str, &'static str)]) {
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    let window = cx
+        .open_window(size(px(1300.0), px(850.0)), |window, cx| {
+            let start = Start::File(file);
+            let w = cx.new(|cx| new_workspace(root.into(), start, window, cx));
+            cx.new(|cx| crate::frame(w, window, cx))
+        })
+        .unwrap();
+    for (name, keys) in shots {
+        for key in keys.split_whitespace() {
+            let key = Keystroke::parse(key).unwrap();
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_keystroke(key, cx)
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        for _ in 0..15 {
+            cx.advance_clock(Duration::from_millis(25));
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(20));
+            cx.update_window(window.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+        }
+        let image = cx.capture_screenshot(window.into()).unwrap();
+        image
+            .save(out.join(format!("{prefix}-{name}.png")))
+            .unwrap();
+    }
+}

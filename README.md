@@ -1,6 +1,6 @@
 # latty (lazy tty)
 
-Terminal, IDE, Git, notas e PDFs na mesma janela, em tiles, tudo no teclado.
+Terminal, IDE, Git, notas, PDFs e imagens na mesma janela, em tiles, tudo no teclado.
 Feito em Rust, para Mac e Linux. O nome é lazy + tty, o nome clássico
 do terminal no Unix, como em kitty e ghostty.
 
@@ -12,7 +12,7 @@ São cinco partes, cada uma no seu repositório:
 | **lacode** | a IDE: editor, explorador e busca de arquivos | `~/lacode` |
 | **lagit** | o Git | `~/lagit` |
 | **lanotes** | as notas | `~/lanotes` |
-| **lapdf** | os PDFs de estudo | `~/lapdf` |
+| **lapdf** | os PDFs de estudo e as imagens | `~/lapdf` |
 
 As cinco pastas precisam ficar lado a lado: o latty usa as outras para compilar.
 
@@ -42,7 +42,8 @@ lagit                 # Git da pasta atual (o mesmo que Cmd + G)
 lagit ~/outro-projeto # Git de outra pasta, sem sair da atual
 ```
 
-E `lanotes` abre as suas notas (o mesmo que `Cmd + N`). `lapdf livro.pdf` abre um PDF.
+E `lanotes` abre as suas notas (o mesmo que `Cmd + N`). `lapdf livro.pdf` abre um PDF, e
+`lapdf foto.png` uma imagem.
 
 Fora do latty, o `lacode`, o `lagit`, o `lanotes` e o `lapdf` abrem um latty novo.
 
@@ -224,6 +225,10 @@ e `Esc` volta à lista. São arquivos de texto em `~/Notas`, então o Claude tam
 **PDFs:** abrem num tile, pelo explorador, pelo `Cmd + P` ou com `lapdf livro.pdf`, sempre na página em que você parou. `m`
 marca a página, `v` mostra só as marcadas, e `g` vai para uma página. Mais no
 [README do lapdf](https://github.com/FeAlmassy/lapdf).
+
+**Imagens:** abrem num tile, pelo explorador, pelo `Cmd + P`, com `Cmd + clique` no terminal ou com `lapdf foto.png`. `← →` passam
+as outras da pasta, `=` e `-` mudam o tamanho, `0` volta a caber no tile, `1` mostra o tamanho real e `Cmd + C` copia. Abre PNG,
+JPG, GIF (animado), WebP, SVG, BMP, TIFF e ICO; no Mac, também as fotos do iPhone (HEIC) e AVIF. No SVG, `t` abre o texto.
 
 **Terminal:** é o seu zsh de sempre, com tudo do `~/.zshrc` (menu no Tab, sugestões,
 cores). O prompt é só um `❯`: verde se deu certo, vermelho se deu erro. O do seu

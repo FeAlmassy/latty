@@ -3625,7 +3625,7 @@ dependencies = [
 
 [[package]]
 name = "lapdf"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gpui",
  "hayro",
@@ -3639,7 +3639,7 @@ dependencies = [
 
 [[package]]
 name = "latty"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "alacritty_terminal",
  "futures",

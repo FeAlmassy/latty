@@ -1,8 +1,9 @@
 #!/bin/sh
-# lapdf <arquivo>   abre o PDF na janela do latty em que você está; fora dele, abre um latty
+# lapdf <arquivo>   abre o PDF ou a imagem na janela do latty em que você está; fora dele, abre um latty
 case "$1" in
 "" | -h | --help)
   echo "lapdf <arquivo.pdf>  abre o PDF na página em que você parou"
+  echo "lapdf <imagem>       abre a imagem; as setas passam as outras da pasta"
   exit
   ;;
 esac
@@ -10,10 +11,11 @@ if [ ! -f "$1" ]; then
   echo "Não existe: $1" >&2
   exit 1
 fi
-case "$1" in
-*.[pP][dD][fF]) ;;
+case "$(printf %s "$1" | tr '[:upper:]' '[:lower:]')" in
+*.pdf | *.png | *.jpg | *.jpeg | *.jfif | *.gif | *.webp | *.bmp | *.tif | *.tiff | *.ico | *.svg) ;;
+*.ppm | *.pgm | *.pbm | *.heic | *.heif | *.avif) ;;
 *)
-  echo "Não é um PDF: $1" >&2
+  echo "Não é um PDF nem uma imagem: $1" >&2
   exit 1
   ;;
 esac
