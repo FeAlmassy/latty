@@ -5,6 +5,8 @@ use std::{path::Path, time::Duration};
 
 use lacode::run::quote;
 
+use crate::helpers::TALK;
+
 /// Como o Claude Code chama o latty para contar de um pedido.
 pub const REQUEST: &str = "--pedido";
 
@@ -134,8 +136,17 @@ fn name_of(pid: u32) -> Option<String> {
 /// pedir permissão. Com `latty` (este programa), avisa a cada pedido e antes de mexer
 /// em arquivos, para a revisão saber como tudo estava. Vale só para esta vez: as
 /// configurações da pessoa não mudam, e os ganchos dela continuam valendo.
-pub fn with_hooks(command: &str, bell: bool, latty: Option<&Path>) -> String {
-    let claude = command.split_whitespace().next() == Some("claude");
+///
+/// Com `notes`, dá para achar os subagentes (veja `helpers`): o Claude anota ali cada conversa em
+/// que entra, e o Antigravity põe ali o registro dele.
+pub fn with_hooks(command: &str, bell: bool, latty: Option<&Path>, notes: Option<&Path>) -> String {
+    let program = command.split_whitespace().next();
+    if let (Some("agy"), Some(notes)) = (program, notes)
+        && !command.contains("--log-file")
+    {
+        return format!("{command} --log-file {}", quote(&notes.to_string_lossy()));
+    }
+    let claude = program == Some("claude");
     if !claude || command.contains("--settings") || (!bell && latty.is_none()) {
         return command.into();
     }
@@ -164,6 +175,13 @@ pub fn with_hooks(command: &str, bell: bool, latty: Option<&Path>) -> String {
         let tools = "Edit|MultiEdit|Write|NotebookEdit|Bash";
         let tools = serde_json::json!([{ "matcher": tools, "hooks": tell }]);
         hooks.insert("PreToolUse".into(), tools);
+        if let Some(notes) = notes {
+            let program = quote(&latty.to_string_lossy());
+            let note = format!("{program} {TALK} {}", quote(&notes.to_string_lossy()));
+            let note = serde_json::json!([{ "type": "command", "command": note, "timeout": 10 }]);
+            let note = serde_json::json!([{ "hooks": note }]);
+            hooks.insert("SessionStart".into(), note);
+        }
     }
     let settings = serde_json::json!({ "hooks": hooks });
     format!("{command} --settings {}", quote(&settings.to_string()))
@@ -221,9 +239,9 @@ mod tests {
     #[test]
     fn claude_toca_o_sino() {
         for same in ["cat", "agy", "claude --settings x", "claudete"] {
-            assert_eq!(with_hooks(same, true, None), same);
+            assert_eq!(with_hooks(same, true, None, None), same);
         }
-        assert_eq!(with_hooks("claude", false, None), "claude");
+        assert_eq!(with_hooks("claude", false, None, None), "claude");
         // passa por um shell de verdade, para conferir as aspas
         let sh = |script: &str| {
             let out = std::process::Command::new("/bin/sh")
@@ -231,7 +249,14 @@ mod tests {
                 .output();
             String::from_utf8(out.unwrap().stdout).unwrap()
         };
-        let line = with_hooks("claude --continue", true, Some(Path::new("/bin/echo")));
+        let notes = Path::new("/tmp/uma pasta/1");
+        let agy = with_hooks("agy", true, None, Some(notes));
+        assert_eq!(
+            sh(&format!("echo {agy}")),
+            "agy --log-file /tmp/uma pasta/1\n"
+        );
+        let echo = Some(Path::new("/bin/echo"));
+        let line = with_hooks("claude --continue", true, echo, Some(notes));
         let args = line.strip_prefix("claude ").unwrap();
         let out = sh(&format!("printf '%s\\n' {args}"));
         let lines: Vec<_> = out.lines().collect();
@@ -246,5 +271,7 @@ mod tests {
             let hook = settings["hooks"][event][0]["hooks"][0]["command"].as_str();
             assert_eq!(sh(hook.unwrap()), "--pedido\n");
         }
+        let hook = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"].as_str();
+        assert_eq!(sh(hook.unwrap()), "--conversa /tmp/uma pasta/1\n");
     }
 }

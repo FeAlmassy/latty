@@ -2,15 +2,19 @@
 //! ele com as setas, aproxima e afasta. As contas do mapa estão em `board.rs`.
 
 use std::{
-    path::PathBuf,
+    cell::Cell,
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use gpui::{
     AnyElement, App, Bounds, Context, CursorStyle, DispatchPhase, Entity, ExternalPaths,
     FocusHandle, Focusable, FontWeight, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, ScrollEvent, SharedString,
-    SystemNotification, Window, canvas, div, fill, point, prelude::*, px, size,
+    MouseMoveEvent, MouseUpEvent, PathBuilder, PinchEvent, Pixels, Point, ScrollEvent,
+    SharedString, SystemNotification, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 use lagit::review;
 use latty_base::{Tip, config, config::MOST_AGENTS, theme, welcome};
@@ -18,6 +22,7 @@ use latty_base::{Tip, config, config::MOST_AGENTS, theme, welcome};
 use crate::{
     alerts,
     board::{self, Camera},
+    helpers::{Kind, Seen, Watcher},
     remote,
     shortcuts::{Keys, Page},
     strip::{Dir, Rect},
@@ -46,6 +51,7 @@ gpui::actions!(
         AddGpt,
         AddTerminal,
         CloseNode,
+        CloseDone,
         Quit
     ]
 );
@@ -65,6 +71,17 @@ const PUSH: f32 = 60.0;
 const FAR: f32 = 0.45;
 /// De quanto em quanto ficam os pontinhos do fundo.
 const DOTS: f32 = 40.0;
+/// Um subagente embaixo do agente: são duas colunas, com a linha descendo entre elas.
+const AISLE: f32 = 60.0;
+const BELOW: f32 = 70.0;
+const STACK: f32 = 24.0;
+/// A altura dele trabalhando, e encolhido depois de terminar.
+const OPEN_H: f32 = 330.0;
+const DONE_H: f32 = 92.0;
+/// Só o fim do trabalho é desenhado.
+const SHOWN: usize = 120;
+/// De quanto em quanto tempo procura novidades dos subagentes.
+const LOOK: Duration = Duration::from_millis(500);
 /// Um programa que fecha antes disto nem chegou a abrir: o erro fica na tela.
 const TOO_SOON: Duration = Duration::from_secs(4);
 /// A rolagem que começou no mapa continua nele por este tempo, mesmo passando por um terminal.
@@ -86,7 +103,7 @@ pub fn bind_keys(cx: &mut App) {
         "shift-up" => PushUp, "shift-down" => PushDown,
         "=" => ZoomIn, "+" => ZoomIn, "-" => ZoomOut, "0" => ShowAll, "f" => ComeNear,
         "shift-c" => AddClaude, "shift-g" => AddGemini, "shift-o" => AddGpt,
-        "enter" => AddTerminal, "w" => CloseNode, "k" => ToggleHelp, "q" => Quit,
+        "enter" => AddTerminal, "w" => CloseNode, "shift-w" => CloseDone, "k" => ToggleHelp, "q" => Quit,
     }
     cx.bind_keys(keys);
 }
@@ -102,6 +119,8 @@ fn tips() -> Vec<Tip> {
         tip("F", "chegar perto, ou ver tudo"),
         tip("Shift setas", "empurrar o terminal"),
         tip("W", "fechar o terminal"),
+        tip("Shift W", "tirar subagentes prontos"),
+        Tip::show("Enter", "abrir ou encolher subagente"),
         tip("Shift C", "mais um Claude"),
         tip("Shift G", "mais um Gemini"),
         tip("Enter", "terminal comum"),
@@ -154,6 +173,22 @@ impl Agent {
         }
     }
 
+    fn has_helpers(self) -> bool {
+        matches!(self, Agent::Claude | Agent::Gemini)
+    }
+
+    fn watcher(self, notes: PathBuf) -> Option<Watcher> {
+        match self {
+            Agent::Claude => Some(Watcher::claude(notes)),
+            Agent::Gemini => {
+                let home = std::env::home_dir()?;
+                let brain = home.join(".gemini/antigravity-cli/brain");
+                Some(Watcher::gemini(notes, brain))
+            }
+            Agent::Gpt | Agent::Shell => None,
+        }
+    }
+
     fn command(self) -> Option<String> {
         let c = config::get();
         match self {
@@ -165,12 +200,63 @@ impl Agent {
     }
 }
 
+enum Body {
+    Terminal(Entity<Terminal>),
+    Helper(Helper),
+}
+
+/// O painel de um subagente: dá para ler, não para escrever.
+struct Helper {
+    /// O terminal de onde ele veio.
+    owner: u64,
+    seen: Seen,
+    focus: FocusHandle,
+    column: usize,
+    /// A pessoa o mudou de lugar: não acompanha mais a coluna.
+    moved: bool,
+    /// A pessoa abriu ou encolheu. `None`: aberto enquanto trabalha.
+    open: Option<bool>,
+    /// Quanto subiu a partir do fim, e a altura do texto todo, nas medidas do mapa.
+    scroll: f32,
+    tall: Rc<Cell<f32>>,
+}
+
+impl Helper {
+    fn open(&self) -> bool {
+        self.open.unwrap_or(!self.seen.done)
+    }
+
+    fn height(&self) -> f32 {
+        if self.open() { OPEN_H } else { DONE_H }
+    }
+
+    fn scroll(&mut self, by: f32) {
+        let most = (self.tall.get() - (OPEN_H - TITLE - PAD)).max(0.0);
+        self.scroll = (self.scroll + by).clamp(0.0, most);
+    }
+}
+
+/// Quem acompanha os subagentes de um terminal.
+struct Watch {
+    /// Lê em segundo plano.
+    watcher: Arc<Mutex<Watcher>>,
+    notes: PathBuf,
+    /// Os que a pessoa tirou da tela.
+    hidden: HashSet<String>,
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        std::fs::remove_file(&self.notes).ok();
+    }
+}
+
 struct Node {
     id: u64,
     agent: Agent,
     /// "Claude 2": o segundo aberto nesta janela.
     number: usize,
-    terminal: Entity<Terminal>,
+    body: Body,
     place: Rect,
     born: Instant,
     /// O programa nem abriu; fica na tela para a pessoa ler o erro.
@@ -181,7 +267,56 @@ struct Node {
 
 impl Node {
     fn name(&self) -> String {
-        format!("{} {}", self.agent.name(), self.number)
+        match &self.body {
+            Body::Terminal(_) => format!("{} {}", self.agent.name(), self.number),
+            Body::Helper(h) => h.seen.name.clone(),
+        }
+    }
+
+    fn terminal(&self) -> Option<&Entity<Terminal>> {
+        match &self.body {
+            Body::Terminal(t) => Some(t),
+            Body::Helper(_) => None,
+        }
+    }
+
+    fn helper(&self) -> Option<&Helper> {
+        match &self.body {
+            Body::Helper(h) => Some(h),
+            Body::Terminal(_) => None,
+        }
+    }
+
+    fn helper_mut(&mut self) -> Option<&mut Helper> {
+        match &mut self.body {
+            Body::Helper(h) => Some(h),
+            Body::Terminal(_) => None,
+        }
+    }
+
+    /// Mudado de lugar pela pessoa.
+    fn shift(&mut self, x: f32, y: f32) {
+        self.place.x += x;
+        self.place.y += y;
+        if let Some(h) = self.helper_mut() {
+            h.moved = true;
+        }
+    }
+}
+
+/// Prepara a pasta das anotações, sem os restos de overkills que já fecharam (o nome começa com o
+/// número do processo).
+fn clean(notes: &Path) {
+    std::fs::create_dir_all(notes).ok();
+    for file in std::fs::read_dir(notes).into_iter().flatten().flatten() {
+        let name = file.file_name();
+        let pid = name
+            .to_str()
+            .and_then(|n| n.split_once('-')?.0.parse().ok());
+        // SAFETY: o sinal 0 não faz nada; só diz se o processo existe
+        if pid.is_some_and(|pid: i32| pid > 0 && unsafe { libc::kill(pid, 0) } != 0) {
+            std::fs::remove_file(file.path()).ok();
+        }
     }
 }
 
@@ -228,11 +363,16 @@ pub struct Overkill {
     row: usize,
     counts: [u8; 3],
     nodes: Vec<Node>,
+    /// Onde anotar as conversas. `None`: não procura subagentes.
+    notes: Option<PathBuf>,
+    watches: HashMap<u64, Watch>,
     focused: Option<u64>,
     next_id: u64,
     camera: Glide,
     /// Mostrar tudo no próximo desenho, quando o tamanho da janela é conhecido.
     fit: bool,
+    /// A pessoa está vendo tudo: a câmera abre espaço para quem chegar.
+    overview: bool,
     view: (f32, f32),
     drag: Option<Drag>,
     /// A última rolagem que moveu o mapa.
@@ -243,7 +383,38 @@ pub struct Overkill {
 }
 
 impl Overkill {
-    pub fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `notes`: a pasta para as anotações dos subagentes.
+    pub fn new(
+        root: PathBuf,
+        notes: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        if let Some(notes) = &notes {
+            clean(notes);
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(LOOK).await;
+                let Ok(all) = this.update(cx, |this, _| this.watchers()) else {
+                    return;
+                };
+                if all.is_empty() {
+                    continue;
+                }
+                let look = async move {
+                    let look =
+                        |(id, w): (u64, Arc<Mutex<Watcher>>)| Some((id, w.lock().ok()?.look()));
+                    all.into_iter().filter_map(look).collect::<Vec<_>>()
+                };
+                let seen = cx.background_executor().spawn(look).await;
+                let took = this.update(cx, |this, cx| this.take(seen, cx));
+                if took.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
         let c = config::get();
         let focus = cx.focus_handle();
         focus.focus(window, cx);
@@ -266,6 +437,8 @@ impl Overkill {
             row: 0,
             counts: [c.overkill_claude, c.overkill_gemini, c.overkill_gpt],
             nodes: Vec::new(),
+            notes,
+            watches: HashMap::new(),
             focused: None,
             next_id: 1,
             camera: Glide::still(Camera {
@@ -274,6 +447,7 @@ impl Overkill {
                 zoom: 1.0,
             }),
             fit: false,
+            overview: false,
             view: (1.0, 1.0),
             drag: None,
             panned: None,
@@ -381,6 +555,202 @@ impl Overkill {
         self.node(self.focused?)
     }
 
+    /// O terminal em uso, ou o do subagente em uso.
+    fn main_node(&self) -> Option<&Node> {
+        let node = self.current()?;
+        match node.helper() {
+            Some(h) => self.node(h.owner),
+            None => Some(node),
+        }
+    }
+
+    // ------------------------------------------------------ subagentes
+
+    fn watchers(&self) -> Vec<(u64, Arc<Mutex<Watcher>>)> {
+        let all = self.watches.iter();
+        all.map(|(id, w)| (*id, w.watcher.clone())).collect()
+    }
+
+    /// Novidades dos subagentes: abre o painel de quem chegou e atualiza os outros.
+    fn take(&mut self, news: Vec<(u64, Vec<Seen>)>, cx: &mut Context<Self>) {
+        let (mut changed, mut resized) = (false, false);
+        for (owner, all) in news {
+            for seen in all {
+                let hidden = self
+                    .watches
+                    .get(&owner)
+                    .map(|w| w.hidden.contains(&seen.id));
+                // o terminal fechou enquanto lia, ou a pessoa tirou este da tela
+                if hidden != Some(false) {
+                    continue;
+                }
+                let mine = |h: &&mut Helper| h.owner == owner && h.seen.id == seen.id;
+                let known = self
+                    .nodes
+                    .iter_mut()
+                    .filter_map(Node::helper_mut)
+                    .find(mine);
+                match known {
+                    Some(h) if h.seen.same(&seen) => {}
+                    Some(h) => {
+                        let before = h.open();
+                        h.seen = seen;
+                        resized |= before != h.open();
+                        changed = true;
+                    }
+                    None => {
+                        self.add_helper(owner, seen, cx);
+                        (changed, resized) = (true, true);
+                    }
+                }
+            }
+        }
+        if resized {
+            self.arrange();
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
+    fn add_helper(&mut self, owner: u64, seen: Seen, cx: &mut Context<Self>) {
+        let Some(agent) = self.node(owner).map(|n| n.agent) else {
+            return;
+        };
+        // na coluna mais vazia, e lá fica: ninguém troca de lado sozinho
+        let mut tall = [0.0; 2];
+        let mine = self.nodes.iter().filter_map(Node::helper);
+        for h in mine.filter(|h| h.owner == owner && !h.moved) {
+            tall[h.column] += h.height() + STACK;
+        }
+        let helper = Helper {
+            owner,
+            seen,
+            focus: cx.focus_handle(),
+            column: usize::from(tall[1] < tall[0]),
+            moved: false,
+            open: None,
+            scroll: 0.0,
+            tall: Rc::default(),
+        };
+        let id = self.next_id;
+        self.next_id += 1;
+        self.nodes.push(Node {
+            id,
+            agent,
+            number: 0,
+            body: Body::Helper(helper),
+            place: Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 0.0,
+                h: 0.0,
+            },
+            born: Instant::now(),
+            failed: false,
+            calling: false,
+        });
+    }
+
+    /// Põe cada subagente embaixo do agente dele. Se a pessoa estava vendo tudo, continua vendo,
+    /// desde que dê para ler.
+    fn arrange(&mut self) {
+        self.settle();
+        // ainda no primeiro desenho, `fit` cuida disso
+        let fit = Camera::fit(&self.places(), self.view, MARGIN, 1.0);
+        if let Some(to) = fit.filter(|to| self.overview && to.zoom >= FAR && *to != self.camera.to)
+        {
+            self.glide(to);
+            self.overview = true;
+        }
+    }
+
+    fn settle(&mut self) {
+        let owners: Vec<_> = self
+            .nodes
+            .iter()
+            .filter(|n| n.terminal().is_some())
+            .map(|n| (n.id, n.place))
+            .collect();
+        for (owner, main) in owners {
+            let w = (main.w - AISLE) / 2.0;
+            let mut y = [main.y + main.h + BELOW; 2];
+            for node in &mut self.nodes {
+                let Some(h) = node.helper_mut().filter(|h| h.owner == owner) else {
+                    continue;
+                };
+                let (column, tall, moved) = (h.column, h.height(), h.moved);
+                (node.place.w, node.place.h) = (w, tall);
+                if !moved {
+                    node.place.x = main.x + column as f32 * (w + AISLE);
+                    node.place.y = y[column];
+                    y[column] += tall + STACK;
+                }
+            }
+        }
+    }
+
+    /// Tira um painel da tela. O trabalho do subagente não muda em nada.
+    fn hide(&mut self, id: u64) -> Option<u64> {
+        let at = self.nodes.iter().position(|n| n.id == id)?;
+        let h = self.nodes[at].helper()?;
+        let (owner, key) = (h.owner, h.seen.id.clone());
+        if let Some(watch) = self.watches.get_mut(&owner) {
+            watch.hidden.insert(key);
+        }
+        self.nodes.remove(at);
+        Some(owner)
+    }
+
+    fn close_done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let done = |n: &&Node| n.helper().is_some_and(|h| h.seen.done);
+        let done: Vec<_> = self.nodes.iter().filter(done).map(|n| n.id).collect();
+        for id in done {
+            let owner = self.hide(id);
+            if self.focused == Some(id) {
+                self.focused = owner;
+            }
+        }
+        self.arrange();
+        self.sync(window, cx);
+    }
+
+    fn toggle_helper(&mut self, id: u64, cx: &mut Context<Self>) {
+        let node = self.nodes.iter_mut().find(|n| n.id == id);
+        if let Some(h) = node.and_then(Node::helper_mut) {
+            h.open = Some(!h.open());
+            h.scroll = 0.0;
+            self.arrange();
+            cx.notify();
+        }
+    }
+
+    fn helper_key(&mut self, id: u64, e: &KeyDownEvent, cx: &mut Context<Self>) {
+        if e.keystroke.modifiers.modified() {
+            return;
+        }
+        let key = e.keystroke.key.as_str();
+        if matches!(key, "enter" | "space") {
+            cx.stop_propagation();
+            return self.toggle_helper(id, cx);
+        }
+        let by = match key {
+            "up" => 40.0,
+            "down" => -40.0,
+            "pageup" => OPEN_H * 0.7,
+            "pagedown" => -OPEN_H * 0.7,
+            "home" => f32::MAX,
+            "end" => f32::MIN,
+            _ => return,
+        };
+        let node = self.nodes.iter_mut().find(|n| n.id == id);
+        if let Some(h) = node.and_then(Node::helper_mut) {
+            h.scroll(by);
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
     fn add(&mut self, agent: Agent, window: &mut Window, cx: &mut Context<Self>) -> Option<u64> {
         let command = AGENTS.iter().position(|a| *a == agent);
         let command = command.and_then(|i| self.commands[i].clone());
@@ -388,7 +758,13 @@ impl Overkill {
         let latty = cx.try_global::<review::Folder>();
         let latty = latty.and_then(|_| std::env::current_exe().ok());
         let bell = config::get().avisos;
-        let command = command.map(|c| alerts::with_hooks(&c, bell, latty.as_deref()));
+        let id = self.next_id;
+        let notes = self.notes.as_ref().filter(|_| agent.has_helpers());
+        let notes = notes.map(|n| n.join(format!("{}-{id}", std::process::id())));
+        // antes de abrir: só interessa o que vier depois
+        let watcher = notes.clone().and_then(|n| agent.watcher(n));
+        let command =
+            command.map(|c| alerts::with_hooks(&c, bell, latty.as_deref(), notes.as_deref()));
         let session = match terminal::spawn(command.as_deref(), self.root.clone()) {
             Ok(session) => session,
             Err(e) => {
@@ -403,8 +779,15 @@ impl Overkill {
             t.put_on_map(COLS, ROWS, cell_w);
             t
         });
-        let id = self.next_id;
         self.next_id += 1;
+        if let (Some(watcher), Some(notes)) = (watcher, notes) {
+            let watch = Watch {
+                watcher: Arc::new(Mutex::new(watcher)),
+                notes,
+                hidden: HashSet::new(),
+            };
+            self.watches.insert(id, watch);
+        }
         cx.subscribe_in(&terminal, window, move |this, _, e, window, cx| match e {
             TerminalEvent::TitleChanged => cx.notify(),
             TerminalEvent::Bell => this.bell(id, window, cx),
@@ -413,14 +796,15 @@ impl Overkill {
         })
         .detach();
         let (w, h) = Self::node_size(window);
-        let near = self.current().or(self.nodes.last()).map(|n| n.place);
+        let last = self.nodes.iter().rfind(|n| n.terminal().is_some());
+        let near = self.main_node().or(last).map(|n| n.place);
         let used = self.nodes.iter().filter(|n| n.agent == agent);
         let number = used.map(|n| n.number).max().unwrap_or(0) + 1;
         self.nodes.push(Node {
             id,
             agent,
             number,
-            terminal,
+            body: Body::Terminal(terminal),
             place: board::free_spot(&self.places(), near, w, h),
             born: Instant::now(),
             failed: false,
@@ -456,11 +840,29 @@ impl Overkill {
         let Some(at) = self.nodes.iter().position(|n| n.id == id) else {
             return;
         };
+        if self.nodes[at].helper().is_some() {
+            let owner = self.hide(id);
+            if self.focused == Some(id) {
+                self.focused = owner;
+                self.follow();
+            }
+            self.arrange();
+            return self.sync(window, cx);
+        }
         let gone = self.nodes.remove(at);
+        self.watches.remove(&id);
+        // os subagentes vão junto
+        let was = self.focused;
+        let mut inside = was == Some(id);
+        self.nodes.retain(|n| {
+            let mine = n.helper().is_some_and(|h| h.owner == id);
+            inside |= mine && was == Some(n.id);
+            !mine
+        });
         if gone.calling {
             cx.dismiss_system_notification(&Self::tag(id)).detach();
         }
-        if self.focused == Some(id) {
+        if inside {
             // vai para o mais perto de onde a pessoa estava
             let (x, y) = gone.place.center();
             let far = |n: &&Node| {
@@ -472,6 +874,7 @@ impl Overkill {
             self.follow();
         }
         self.menu = self.nodes.is_empty();
+        self.arrange();
         self.sync(window, cx);
     }
 
@@ -486,7 +889,10 @@ impl Overkill {
     /// Fecha o que estiver por cima e devolve o teclado ao terminal em uso.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.help = None;
-        let focus = self.current().map(|n| n.terminal.focus_handle(cx));
+        let focus = self.current().map(|n| match &n.body {
+            Body::Terminal(t) => t.focus_handle(cx),
+            Body::Helper(h) => h.focus.clone(),
+        });
         focus
             .unwrap_or_else(|| self.focus.clone())
             .focus(window, cx);
@@ -516,7 +922,10 @@ impl Overkill {
             cx.show_system_notification(SystemNotification {
                 tag: Self::tag(id).into(),
                 title: format!("O {} espera você", node.name()).into(),
-                body: node.terminal.read(cx).title(),
+                body: node
+                    .terminal()
+                    .map(|t| t.read(cx).title())
+                    .unwrap_or_default(),
                 actions: Vec::new(),
             });
         }
@@ -552,6 +961,7 @@ impl Overkill {
     // ----------------------------------------------------- andar e zoom
 
     fn glide(&mut self, to: Camera) {
+        self.overview = false;
         self.camera = Glide {
             from: self.camera.now(),
             to,
@@ -597,8 +1007,8 @@ impl Overkill {
     fn push(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
         let focused = self.focused;
         if let Some(node) = self.nodes.iter_mut().find(|n| Some(n.id) == focused) {
-            node.place.x += x * PUSH;
-            node.place.y += y * PUSH;
+            node.shift(x * PUSH, y * PUSH);
+            self.settle();
             self.follow();
             cx.notify();
         }
@@ -619,6 +1029,7 @@ impl Overkill {
     fn show_all(&mut self, cx: &mut Context<Self>) {
         if let Some(to) = Camera::fit(&self.places(), self.view, MARGIN, 1.0) {
             self.glide(to);
+            self.overview = true;
             cx.notify();
         }
     }
@@ -643,6 +1054,7 @@ impl Overkill {
 
     fn zoom_mouse(&mut self, at: Point<Pixels>, by: f32, cx: &mut Context<Self>) {
         let now = self.camera.now();
+        self.overview = false;
         self.camera = Glide::still(now.zoom_at(Self::on_map(at), by, self.view));
         cx.notify();
     }
@@ -651,6 +1063,7 @@ impl Overkill {
         let mut at = self.camera.now();
         at.x -= f32::from(by.x) / at.zoom;
         at.y -= f32::from(by.y) / at.zoom;
+        self.overview = false;
         self.camera = Glide::still(at);
         cx.notify();
     }
@@ -675,6 +1088,12 @@ impl Overkill {
                 if self.panned.take().is_some() {
                     cx.notify();
                 }
+                let (focused, zoom) = (self.focused, self.camera.now().zoom);
+                let node = self.nodes.iter_mut().find(|n| Some(n.id) == focused);
+                if let Some(h) = node.and_then(Node::helper_mut) {
+                    h.scroll(f32::from(delta.y) / zoom);
+                    cx.notify();
+                }
                 return;
             }
         }
@@ -697,9 +1116,9 @@ impl Overkill {
             Drag::Node(id, _) => {
                 let zoom = self.camera.now().zoom;
                 if let Some(node) = self.nodes.iter_mut().find(|n| n.id == id) {
-                    node.place.x += f32::from(by.x) / zoom;
-                    node.place.y += f32::from(by.y) / zoom;
+                    node.shift(f32::from(by.x) / zoom, f32::from(by.y) / zoom);
                 }
+                self.settle();
                 cx.notify();
             }
         }
@@ -742,6 +1161,8 @@ impl Overkill {
     fn render_bar(&self) -> impl IntoElement + use<> {
         let p = theme::palette();
         let calls = self.nodes.iter().filter(|n| n.calling).count();
+        let helpers = self.nodes.iter().filter_map(Node::helper);
+        let working = helpers.filter(|h| !h.seen.done).count();
         let key = config::key_name();
         let right = match &self.notice {
             Some(text) => div().text_color(theme::c(p.peach)).child(text.clone()),
@@ -785,6 +1206,13 @@ impl Overkill {
                     .text_color(theme::c(p.subtext))
                     .child(self.folder_name()),
             )
+            .when(working > 0, |d| {
+                let text = match working {
+                    1 => "1 subagente trabalhando".to_string(),
+                    n => format!("{n} subagentes trabalhando"),
+                };
+                d.child(div().flex_none().text_color(theme::c(p.green)).child(text))
+            })
             .when(calls > 0, |d| {
                 d.child(
                     div()
@@ -968,6 +1396,140 @@ impl Overkill {
         .inset_0()
     }
 
+    /// As linhas entre cada agente e os subagentes dele, por baixo de todos.
+    fn render_links(&self, camera: Camera) -> impl IntoElement + use<> {
+        let p = theme::palette();
+        let by_key = |owner: u64, key: &str| {
+            let mut all = self.nodes.iter();
+            all.find(|n| {
+                n.helper()
+                    .is_some_and(|h| h.owner == owner && h.seen.id == key)
+            })
+        };
+        let mut links: Vec<_> = self
+            .nodes
+            .iter()
+            .filter_map(|n| {
+                let h = n.helper()?;
+                // se o painel de quem o chamou foi fechado, liga direto ao terminal
+                let parent = h.seen.parent.as_ref().and_then(|k| by_key(h.owner, k));
+                let from = parent.or_else(|| self.node(h.owner))?;
+                let show = |n: &Node| camera.show(&n.place, self.view);
+                let (from, to) = (show(from), show(n));
+                let color = match h.seen.done {
+                    true => theme::c(p.surface2),
+                    false => theme::c(n.agent.color()),
+                };
+                Some((!h.seen.done, board::link(&from, &to), color))
+            })
+            .collect();
+        // quem ainda trabalha fica por cima
+        links.sort_by_key(|(working, ..)| *working);
+        let wide = (2.5 * camera.zoom).max(1.0);
+        canvas(
+            |_, _, _| (),
+            move |bounds: Bounds<Pixels>, _, window, _| {
+                for (_, curve, color) in links {
+                    let [a, b, c, d] = curve.map(|(x, y)| bounds.origin + point(px(x), px(y)));
+                    let mut path = PathBuilder::stroke(px(wide));
+                    path.move_to(a);
+                    path.cubic_bezier_to(d, b, c);
+                    if let Ok(path) = path.build() {
+                        window.paint_path(path, color);
+                    }
+                    // uma bolinha em cada ponta
+                    let r = px(wide * 2.0);
+                    for at in [a, d] {
+                        let dot = Bounds::new(at - point(r, r), size(r * 2.0, r * 2.0));
+                        window.paint_quad(fill(dot, color).corner_radii(r));
+                    }
+                }
+            },
+        )
+        .absolute()
+        .inset_0()
+    }
+
+    /// O que o subagente fez, com o fim à vista; encolhido, só o começo da resposta.
+    fn render_work(&self, id: u64, h: &Helper, zoom: f32, cx: &mut Context<Self>) -> AnyElement {
+        let p = theme::palette();
+        let body = div()
+            .id(("trabalho", id as usize))
+            .key_context("Helper")
+            .track_focus(&h.focus)
+            .on_key_down(
+                cx.listener(move |this, e: &KeyDownEvent, _, cx| this.helper_key(id, e, cx)),
+            )
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .text_size(px(12.5 * zoom))
+            .line_height(px(18.0 * zoom));
+        // de longe só se vê o nome
+        if zoom < FAR {
+            return body.into_any_element();
+        }
+        if !h.open() {
+            let text = h
+                .seen
+                .answer()
+                .unwrap_or("Terminou sem dizer nada")
+                .to_string();
+            let text = div()
+                .text_color(theme::c(p.subtext))
+                .line_clamp(2)
+                .child(text);
+            return body.child(text).into_any_element();
+        }
+        let lines = &h.seen.lines;
+        let lines = lines[lines.len().saturating_sub(SHOWN)..].iter().map(|l| {
+            let color = match l.kind {
+                Kind::Asked => p.yellow,
+                Kind::Said => p.text,
+                Kind::Tool => p.blue,
+                Kind::Result => p.overlay0,
+                Kind::Failed => p.red,
+            };
+            let mark = match l.kind {
+                Kind::Asked => "❯ ",
+                Kind::Tool => "• ",
+                _ => "",
+            };
+            let aside = matches!(l.kind, Kind::Result | Kind::Failed);
+            div()
+                .w_full()
+                .pb(px(6.0 * zoom))
+                .when(aside, |d| d.pl(px(16.0 * zoom)))
+                .text_color(theme::c(color))
+                .child(format!("{mark}{}", l.text))
+        });
+        let (tall, this) = (h.tall.clone(), cx.entity());
+        let measure = canvas(
+            move |bounds: Bounds<Pixels>, window, cx| {
+                let now = f32::from(bounds.size.height) / zoom;
+                // mudou de tamanho: o lugar do texto depende disso, então desenha de novo
+                if (tall.replace(now) - now).abs() > 3.0 {
+                    window.defer(cx, move |_, cx| this.update(cx, |_, cx| cx.notify()));
+                }
+            },
+            |_, _, _, _| (),
+        )
+        .absolute()
+        .inset_0();
+        let fits = h.tall.get() <= OPEN_H - TITLE - PAD;
+        let text = div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .map(|d| match fits {
+                true => d.top_0(),
+                false => d.bottom(px(-h.scroll * zoom)),
+            })
+            .children(lines)
+            .child(measure);
+        body.child(text).into_any_element()
+    }
+
     fn render_node(&self, node: &Node, camera: Camera, cx: &mut Context<Self>) -> AnyElement {
         let p = theme::palette();
         let (id, zoom) = (node.id, camera.zoom);
@@ -982,8 +1544,33 @@ impl Overkill {
             theme::c(p.surface1)
         };
         let live = focused && !self.panning();
-        node.terminal.update(cx, |t, _| t.show_on_map(zoom, live));
-        let title = node.terminal.read(cx).title();
+        let title = match &node.body {
+            Body::Terminal(t) => t.update(cx, |t, _| {
+                t.show_on_map(zoom, live);
+                t.title()
+            }),
+            Body::Helper(h) if h.seen.done => "pronto".into(),
+            Body::Helper(_) => "trabalhando…".into(),
+        };
+        let content = match &node.body {
+            Body::Terminal(t) => t.clone().into_any_element(),
+            Body::Helper(h) => self.render_work(id, h, zoom, cx),
+        };
+        let toggle = node.helper().map(|h| {
+            div()
+                .id(("abrir", id as usize))
+                .flex_none()
+                .px(px(6.0 * zoom))
+                .cursor_pointer()
+                .child(if h.open() { "\u{f077}" } else { "\u{f078}" })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_helper(id, cx);
+                    }),
+                )
+        });
         let title = match (node.failed, title.is_empty()) {
             (true, _) => format!(
                 "{} · não abriu ({}+W fecha)",
@@ -1017,6 +1604,7 @@ impl Overkill {
             )
             .child(div().flex_none().child(node.agent.icon()))
             .child(div().flex_1().min_w_0().truncate().child(title))
+            .children(toggle)
             .when(node.calling, |d| {
                 let bell = div().flex_none().text_color(theme::c(p.peach));
                 d.child(bell.child("\u{f0f3}"))
@@ -1071,9 +1659,9 @@ impl Overkill {
                 window.activate_window();
                 this.focused = Some(id);
                 this.sync(window, cx);
-                if let Some(node) = this.node(id) {
+                if let Some(terminal) = this.node(id).and_then(Node::terminal).cloned() {
                     let paths = files.paths();
-                    node.terminal.update(cx, |t, cx| t.drop_files(paths, cx));
+                    terminal.update(cx, |t, cx| t.drop_files(paths, cx));
                 }
             }))
             .child(bar)
@@ -1085,7 +1673,7 @@ impl Overkill {
                     .overflow_hidden()
                     .px(px(PAD * zoom))
                     .pb(px(PAD * zoom))
-                    .child(node.terminal.clone()),
+                    .child(content),
             )
             .children(far)
             .into_any_element()
@@ -1096,6 +1684,7 @@ impl Overkill {
             && let Some(to) = Camera::fit(&self.places(), self.view, MARGIN, 1.0)
         {
             self.camera = Glide::still(to);
+            self.overview = true;
         }
         if self.camera.moving() {
             window.request_animation_frame();
@@ -1135,6 +1724,7 @@ impl Overkill {
                 this.zoom_mouse(e.position, (1.0 + e.delta).max(0.1), cx)
             }))
             .child(self.render_ground(camera, cx))
+            .child(self.render_links(camera))
             .children(nodes)
             .into_any_element()
     }
@@ -1214,6 +1804,7 @@ impl Render for Overkill {
                 Some(id) => this.close(id, window, cx),
                 None => window.remove_window(),
             },
+            CloseDone => |this, window, cx| this.close_done(window, cx),
             ToggleHelp => |this, window, cx| this.toggle_help(window, cx),
             Quit => |_this, window, _cx| window.remove_window(),
         )
@@ -1250,7 +1841,22 @@ impl Overkill {
     }
 
     pub fn terminal(&self, i: usize) -> Entity<Terminal> {
-        self.nodes[i].terminal.clone()
+        self.nodes[i].terminal().unwrap().clone()
+    }
+
+    /// O arquivo de anotações do terminal.
+    pub fn notes_of(&self, i: usize) -> PathBuf {
+        self.watches[&self.nodes[i].id].notes.clone()
+    }
+
+    pub fn place(&self, i: usize) -> Rect {
+        self.nodes[i].place
+    }
+
+    /// Todos ficam inteiros na tela?
+    pub fn sees_all(&self) -> bool {
+        let mut all = self.nodes.iter();
+        all.all(|n| self.camera.to.sees(&n.place, self.view))
     }
 
     pub fn camera(&self) -> Camera {

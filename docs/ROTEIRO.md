@@ -134,8 +134,10 @@
 ## Feito na v0.40.0
 - [x] Overkill, etapa 1: janela de agentes num mapa, com menu, setas, zoom e mouse
 
+## Feito na v0.41.0
+- [x] Overkill, etapa 2: os subagentes do Claude e do Gemini embaixo deles, ligados por linhas
+
 ## Próximo
-- [ ] Overkill, etapa 2: cada subagente do Claude num painel embaixo dele, só para ler, com uma linha curva. Ver se dá no Gemini
 - [ ] Overkill, etapa 3: ligar um agente a outro (chega escrito, a pessoa aperta Enter), e uma cópia do projeto para cada um
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)

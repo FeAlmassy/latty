@@ -4269,7 +4269,7 @@ fn open_overkill<'a>(
     let mut view = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
         let v = cx.new(|cx| {
-            let mut o = Overkill::new(root, window, cx);
+            let mut o = Overkill::new(root.clone(), Some(root.join(".anotacoes")), window, cx);
             o.pretend(command);
             o
         });
@@ -4434,6 +4434,100 @@ fn overkill_agente_que_nao_abre(cx: &mut TestAppContext) {
     assert!(o.read_with(cx, |o, _| o.in_menu()));
 }
 
+/// Finge o que o Claude grava: a anotação da conversa e um subagente com estas falas.
+fn fake_helper(notes: &Path, root: &Path, id: &str, name: &str, said: &[&str], done: bool) {
+    use std::io::Write;
+    let talk = root.join("conversa.jsonl");
+    std::fs::create_dir_all(notes.parent().unwrap()).unwrap();
+    std::fs::write(notes, format!("{}\n", talk.display())).unwrap();
+    let sub = root.join("conversa/subagents");
+    std::fs::create_dir_all(&sub).unwrap();
+    let file = sub.join(format!("agent-{id}.jsonl"));
+    let card = serde_json::json!({ "description": name, "finished": done });
+    std::fs::write(file.with_extension("meta.json"), card.to_string()).unwrap();
+    let mut file = std::fs::File::options()
+        .create(true)
+        .append(true)
+        .open(file)
+        .unwrap();
+    for text in said {
+        let block = match text.strip_prefix('$') {
+            Some(c) => {
+                serde_json::json!({ "type": "tool_use", "id": c, "name": "Bash", "input": { "command": c } })
+            }
+            None => serde_json::json!({ "type": "text", "text": text }),
+        };
+        let line = serde_json::json!({ "type": "assistant", "message": { "content": [block] } });
+        writeln!(file, "{line}").unwrap();
+    }
+}
+
+#[gpui::test]
+fn overkill_mostra_subagentes(cx: &mut TestAppContext) {
+    let dir = project();
+    let root = dir.path().canonicalize().unwrap();
+    let (o, cx) = open_overkill(&root, "sh -c 'echo sou NOME; exec cat'", cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let names = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_millis(600));
+        cx.run_until_parked();
+        o.read_with(cx, |o, _| o.names())
+    };
+    let notes = o.read_with(cx, |o, _| o.notes_of(0));
+    let terminal = o.read_with(cx, |o, _| o.terminal(0));
+    wait(&terminal, cx, "o Claude", |s| s.contains("sou Claude"));
+    assert_eq!(names(cx), ["[Claude 1]", "Gemini 1"]);
+
+    // chega um, embaixo do Claude; o teclado não sai do lugar, e continua tudo à vista
+    fake_helper(&notes, &root, "1", "contar", &["$ls", "são dois"], false);
+    assert_eq!(names(cx), ["[Claude 1]", "Gemini 1", "contar"]);
+    let place = |cx: &mut VisualTestContext, i| o.read_with(cx, |o, _| o.place(i));
+    let (main, one) = (place(cx, 0), place(cx, 2));
+    assert!(one.y > main.y + main.h && one.x == main.x && one.w < main.w / 2.0);
+    assert!(o.read_with(cx, |o, _| o.sees_all()));
+    // o segundo vai para a outra coluna
+    fake_helper(&notes, &root, "2", "testar", &["oi"], false);
+    assert_eq!(names(cx).len(), 4);
+    assert!(place(cx, 3).x > one.x + one.w && place(cx, 3).y == one.y);
+
+    // as setas chegam nele, e o que se digita ali não vai para terminal nenhum
+    cx.simulate_keystrokes("cmd-down");
+    assert_eq!(names(cx)[2], "[contar]");
+    cx.simulate_input("nada");
+    cx.simulate_keystrokes("cmd-up");
+    assert_eq!(names(cx)[0], "[Claude 1]");
+    cx.simulate_input("aqui");
+    let screen = wait(&terminal, cx, "o texto", |s| s.contains("aqui"));
+    assert!(!screen.contains("nada"));
+
+    // terminou: encolhe. Enter abre de novo
+    fake_helper(&notes, &root, "1", "contar", &[], true);
+    names(cx);
+    assert!(place(cx, 2).h < one.h / 2.0);
+    cx.simulate_keystrokes("cmd-down enter");
+    assert_eq!(place(cx, 2).h, one.h);
+    // empurrado pela pessoa, fica onde ela pôs
+    cx.simulate_keystrokes("cmd-shift-down");
+    let pushed = place(cx, 2).y;
+    fake_helper(&notes, &root, "2", "testar", &["fim"], true);
+    names(cx);
+    assert!(pushed > one.y && place(cx, 2).y == pushed);
+
+    // fechado, não volta, mesmo com novidade; os prontos saem todos juntos
+    cx.simulate_keystrokes("cmd-w");
+    fake_helper(&notes, &root, "1", "contar", &["mais"], true);
+    assert_eq!(names(cx), ["[Claude 1]", "Gemini 1", "testar"]);
+    cx.simulate_keystrokes("cmd-shift-w");
+    assert_eq!(names(cx), ["[Claude 1]", "Gemini 1"]);
+    // fechar o agente leva os dele, e a anotação
+    fake_helper(&notes, &root, "3", "outro", &["oi"], false);
+    assert_eq!(names(cx).len(), 3);
+    cx.simulate_keystrokes("cmd-w");
+    assert_eq!(names(cx), ["[Gemini 1]"]);
+    assert!(!notes.exists());
+}
+
 /// O overkill em fotos: `cargo test -p latty foto_overkill -- --ignored`
 #[cfg(target_os = "macos")]
 #[test]
@@ -4453,20 +4547,26 @@ fn foto_overkill() {
     let lines = "printf '\\033[35m╭──────────────────────────────╮\\n│ Oi, eu sou o %-15s │\\n╰──────────────────────────────╯\\033[0m\\n' \"$1\"\nprintf '\\033[42m  feito  \\033[0m src/main.rs\\n\\n'\nseq -f 'linha %g do que ele contou' 1 18\nprintf '\\n❯ '\nexec cat\n";
     std::fs::write(&script, lines).unwrap();
     let command = format!("sh {} NOME", script.display());
+    let mut overkill = None;
+    let folder = root.clone();
     let window = cx
         .open_window(size(px(1440.0), px(900.0)), |window, cx| {
             let view = cx.new(|cx| {
-                let mut o = Overkill::new(root, window, cx);
+                let mut o = Overkill::new(root.clone(), Some(root.join(".anotacoes")), window, cx);
                 o.pretend(&command);
                 o
             });
+            overkill = Some(view.clone());
             cx.new(|cx| crate::frame(view, window, cx))
         })
         .unwrap();
     for (name, keys) in [
         ("60-overkill-menu", ""),
         ("60-overkill-mapa", "enter"),
-        ("60-overkill-perto", "cmd-f"),
+        ("61-subagentes", ""),
+        ("61-subagentes-perto", "cmd-down cmd-f"),
+        ("61-subagentes-prontos", "cmd-0"),
+        ("60-overkill-perto", "cmd-shift-w cmd-left cmd-f"),
         (
             "60-overkill-mais",
             "cmd-f cmd-shift-c cmd-shift-g cmd-shift-down",
@@ -4475,6 +4575,22 @@ fn foto_overkill() {
         ("60-overkill-longe", "cmd-- cmd-- cmd--"),
         ("60-overkill-atalhos", "cmd-0 cmd-k"),
     ] {
+        if name.starts_with("61") {
+            let notes = overkill.as_ref().unwrap();
+            let notes = cx.update(|cx| notes.read(cx).notes_of(0));
+            let done = name.ends_with("prontos");
+            let long = "Olhei as três pastas. A tela de login já existe, mas falta avisar quando a senha está errada.";
+            let work = [
+                "Vou olhar as pastas primeiro.",
+                "$ls -la src",
+                "$grep -rn senha src",
+                long,
+            ];
+            let work = if done { &[] } else { &work[..] };
+            fake_helper(&notes, &folder, "1", "Procurar a tela de login", work, done);
+            fake_helper(&notes, &folder, "2", "Rodar os testes", work, false);
+            fake_helper(&notes, &folder, "3", "Ler a documentação", work, done);
+        }
         for key in keys.split_whitespace() {
             cx.update_window(window.into(), |_, window, cx| {
                 window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);

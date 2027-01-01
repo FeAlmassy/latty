@@ -121,9 +121,14 @@ Os terminais ficam soltos num mapa:
 | `Cmd + Shift + C` / `G` / `O` | mais um Claude / Gemini / GPT |
 | `Cmd + Enter` | um terminal comum |
 | `Cmd + W` / `Cmd + Q` | fechar o terminal / o overkill |
+| `Cmd + Shift + W` | tirar da tela os subagentes que terminaram |
 
 Com o mouse: arraste o fundo para andar, e o título para mudar um terminal de lugar. Dois dedos andam pelo mapa (em cima do
 terminal em uso, rolam o texto dele), e a pinça ou `Cmd` + rolagem dá zoom. Quem espera você fica com a borda laranja e um sino.
+
+**Subagentes:** quando o Claude ou o Gemini chama um subagente, aparece um painel embaixo dele, ligado por uma linha, com o que ele
+está fazendo. É para ler: não dá para escrever nele. Ao terminar, encolhe e mostra a resposta; `Enter` (ou a setinha no título)
+abre de novo, e `↑ ↓` rolam. `Cmd + setas` também andam por eles. Fechar um painel só o tira da tela: o trabalho continua.
 
 Todos trabalham na mesma pasta: cuidado ao pedir a dois que mexam no mesmo arquivo. Fechar a janela fecha os agentes, sem perguntar.
 

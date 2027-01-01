@@ -5,6 +5,7 @@ mod ansi;
 mod board;
 mod dropped;
 mod find;
+mod helpers;
 mod keys;
 mod links;
 #[cfg(target_os = "macos")]
@@ -176,6 +177,14 @@ fn main() {
     if arg.as_deref().is_some_and(|a| a == alerts::REQUEST) {
         return request();
     }
+    if arg.as_deref().is_some_and(|a| a == helpers::TALK) {
+        // como no `request`: nada na tela, e um erro aqui não atrapalha o Claude
+        let told = std::io::read_to_string(std::io::stdin()).unwrap_or_default();
+        if let Some(file) = std::env::args_os().nth(2) {
+            helpers::note_talk(&told, file.as_ref()).ok();
+        }
+        return;
+    }
     if arg.as_deref().is_some_and(|a| a == remote::OPEN) {
         std::process::exit(open_here());
     }
@@ -269,7 +278,8 @@ fn main() {
         if overkill {
             cx.open_window(options, |window, cx| {
                 workspace::set_background(window);
-                let view = cx.new(|cx| Overkill::new(root, window, cx));
+                let notes = state().map(|s| s.join("overkill"));
+                let view = cx.new(|cx| Overkill::new(root, notes, window, cx));
                 cx.new(|cx| frame(view, window, cx))
             })
             .detach_and_log_err(cx);

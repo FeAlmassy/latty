@@ -110,6 +110,32 @@ pub fn neighbor<I: Copy + PartialEq>(all: &[(I, Rect)], from: I, dir: Dir) -> Op
         .map(|(id, _)| id)
 }
 
+/// Uma ligação de um terminal até um subagente dele: início, dois pontos que puxam a curva, e fim.
+pub type Curve = [(f32, f32); 4];
+
+/// Sai do meio da borda de baixo (ou de cima) e chega pelo lado que estiver virado para lá, ou por
+/// cima, se estiver bem embaixo. Assim ela acompanha qualquer um dos dois que mude de lugar.
+pub fn link(from: &Rect, to: &Rect) -> Curve {
+    let ((fx, fy), (tx, ty)) = (from.center(), to.center());
+    let down = ty >= fy;
+    let start = (fx, if down { from.y + from.h } else { from.y });
+    let beside = (tx - fx).abs() > to.w / 4.0;
+    let end = match (beside, tx > fx, down) {
+        (true, true, _) => (to.x, to.y + to.h.min(60.0) / 2.0),
+        (true, false, _) => (to.x + to.w, to.y + to.h.min(60.0) / 2.0),
+        (false, _, true) => (tx, to.y),
+        (false, _, false) => (tx, to.y + to.h),
+    };
+    let tall = (end.1 - start.1).abs();
+    let pull = (tall * 0.6).max(30.0) * if down { 1.0 } else { -1.0 };
+    let side = (end.0 - start.0) * 0.8;
+    let last = match beside {
+        true => (end.0 - side, end.1),
+        false => (end.0, end.1 - pull),
+    };
+    [start, (start.0, start.1 + pull), last, end]
+}
+
 /// Lugar livre para mais um, à direita de `near`, sem encostar em ninguém.
 pub fn free_spot(all: &[Rect], near: Option<Rect>, w: f32, h: f32) -> Rect {
     let (x, y) = near.map_or((0.0, 0.0), |r| (r.x, r.y));
@@ -192,6 +218,26 @@ mod tests {
         assert_eq!(go(4, Dir::Up), Some(2));
         assert_eq!(go(4, Dir::Left), Some(1));
         assert_eq!(neighbor(&all, 9, Dir::Up), None);
+    }
+
+    #[test]
+    fn ligacoes() {
+        let from = at(0.0, 0.0);
+        let small = |x: f32, y: f32| Rect {
+            x,
+            y,
+            w: 400.0,
+            h: 300.0,
+        };
+        // as colunas embaixo: a linha desce pelo meio e entra por dentro
+        let left = link(&from, &small(0.0, 800.0));
+        assert_eq!((left[0], left[3]), ((450.0, 700.0), (400.0, 830.0)));
+        assert_eq!(link(&from, &small(500.0, 800.0))[3], (500.0, 830.0));
+        // bem embaixo, por cima; e levado para cima, sai pela borda de cima
+        assert_eq!(link(&from, &small(250.0, 900.0))[3], (450.0, 900.0));
+        let up = link(&from, &small(250.0, -900.0));
+        assert_eq!((up[0], up[3]), ((450.0, 0.0), (450.0, -600.0)));
+        assert!(up[1].1 < 0.0);
     }
 
     #[test]

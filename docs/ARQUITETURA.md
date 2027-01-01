@@ -17,6 +17,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/main.rs` | argumentos, cria a janela |
 | `src/workspace.rs` | junta tudo: tiles, barras, atalhos (`bind_keys`), `commands()`, o que abre por cima (`Overlay`) |
 | `src/overkill.rs` | o overkill: a janela dos agentes, o menu dela, mouse, teclas e desenho |
+| `src/helpers.rs` | os subagentes, lidos do que o Claude e o Antigravity gravam no disco, sem tela |
 | `src/board.rs` | o mapa do overkill, só matemática: câmera, zoom, vizinho, lugar livre |
 | `src/menu.rs` | menu iniciar, em três abas |
 | `src/dropped.rs` | arquivos arrastados para o terminal: o caminho escrito e a cópia dos prints provisórios |
@@ -83,6 +84,12 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   muda a escala do desenho (`show_on_map`): se mudasse o tamanho, cada programa refaria a tela a cada passo. Não atende
   `lacode`, `lagit` e `lanotes` (`LATTY_SOCKET` vazio): dali, eles abrem um latty. Agente que fecha em menos de 4 s fica na
   tela, com o erro.
+- **Subagentes no overkill:** cada terminal tem um `Watcher`, lido em segundo plano a cada 0,5 s, e um arquivo de anotações em
+  `~/.local/state/latty/overkill/<processo>-<terminal>`, apagado ao fechar. No Claude, o gancho `SessionStart` chama
+  `latty --conversa <arquivo>`, que anota a conversa; ao lado dela está `subagents/agent-*.jsonl`, com a ficha `.meta.json` (nome e
+  `finished`). No Antigravity o arquivo é o próprio registro (`--log-file`), que cita a conversa; nela, o resultado de
+  `invoke_subagent` traz a conversa de cada subagente. Não usamos os ganchos dele: só existem na configuração da pessoa.
+  Os painéis são `Node` também (`Body::Helper`), para andar, arrastar e zoom valerem igual.
 - **Sobra de espaço:** vai para o último editor, menos se ele for a coluna focada que o
   usuário redimensionou (senão `Cmd =` não faria nada).
 - **Terminal:** uma thread lê o shell e manda avisos por um canal. A interface junta os
@@ -222,6 +229,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   arquivos vazios. Acha erro de código, não de funcionamento.
 
 ## Armadilhas
+- **Os registros dos subagentes não são um formato prometido:** uma atualização do Claude ou do Antigravity pode mudá-los, e os
+  painéis param de aparecer, sem erro. Para conferir, `registros_de_verdade` em `helpers.rs`, com um registro que já exista.
 - **Terminal com zoom:** use `Terminal::cell()` e `font_size()`, nunca `theme::line_height()` direto, senão o mouse e o desenho
   saem do lugar no overkill. O tamanho da letra anda de 1/4 em 1/4 de ponto, para não encher a placa de vídeo.
 - **Rodar o programa de testes sem o `cargo`** pede `DYLD_LIBRARY_PATH` com a pasta do DuckDB (em `target/duckdb-download`).

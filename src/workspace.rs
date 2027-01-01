@@ -1624,7 +1624,7 @@ impl Workspace {
         let latty = cx.try_global::<review::Folder>();
         let latty = latty.and_then(|_| std::env::current_exe().ok());
         let bell = config::get().avisos;
-        let command = command.map(|c| alerts::with_hooks(c, bell, latty.as_deref()));
+        let command = command.map(|c| alerts::with_hooks(c, bell, latty.as_deref(), None));
         // liga o shell antes de mexer na fita: se ele falhar, nada muda na tela
         let session = match terminal::spawn(command.as_deref(), folder) {
             Ok(session) => session,
