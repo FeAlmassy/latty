@@ -228,6 +228,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   com `window.on_mouse_event` no `paint` (veja o terminal).
 - **Depois de digitar, o GPUI ignora arquivos soltos na janela** até o mouse se mexer, e arrastar não conta como mexer.
   `Workspace::wake_mouse` contorna isso; o teste `arrastar_arquivos` cobre.
+- **Modo leitura (`lacode/src/reading.rs`):** é o mesmo tile e o mesmo `FileEditor`, só que o teclado fica com o texto formatado
+  (`focus_handle` muda). O `intercept` da janela segura as teclas, para nenhuma escrever. Pôr o cursor no editor rouba o foco:
+  depois disso, `show_reading_place` o devolve.
 - **Texto antigo no meio do arquivo (`lacode/src/before.rs`):** o editor só abre linhas vazias (`SpacerProvider`); o texto é
   pintado por cima. Qualquer mudança no texto ou no commit fecha, senão o `Enter` trocaria o trecho errado.
 - **Marcas ao lado da linha (`lacode/src/changes.rs`):** para saber de um commit feito por fora, o editor olha a data de

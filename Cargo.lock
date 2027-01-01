@@ -3585,7 +3585,7 @@ dependencies = [
 
 [[package]]
 name = "lacode"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3639,7 +3639,7 @@ dependencies = [
 
 [[package]]
 name = "latty"
-version = "0.35.0"
+version = "0.36.0"
 dependencies = [
  "alacritty_terminal",
  "futures",

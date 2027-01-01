@@ -3568,6 +3568,105 @@ fn foto_inicio() {
     latty_base::config::set(before);
 }
 
+/// O modo leitura do Markdown: nada escreve, o disco continua valendo, e um link leva a outro texto.
+#[gpui::test]
+fn ler_markdown(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (a, b) = (root.join("a.md"), root.join("b.md"));
+    std::fs::write(&a, "# Um\n\ntexto [outro](b.md)\n").unwrap();
+    std::fs::write(&b, "# Dois\n").unwrap();
+    let (w, cx) = open(&root, Start::File(a.clone()), cx);
+    let see = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        let text = editor_text(&w, cx);
+        (text, w.read_with(cx, |w, cx| w.edit_mode_name(cx)))
+    };
+    let first = std::fs::read_to_string(&a).unwrap();
+    assert_eq!(see(cx), (first.clone(), "NORMAL"));
+    cx.simulate_keystrokes("f5");
+    assert_eq!(see(cx), (first.clone(), "LENDO"));
+    // nenhuma tecla muda o arquivo
+    cx.simulate_keystrokes("x enter backspace down space shift-space end home tab delete");
+    assert_eq!(see(cx), (first, "LENDO"));
+    // mudou no disco enquanto lia
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(&a, "novo\n").unwrap();
+    cx.executor().advance_clock(Duration::from_secs(1));
+    assert_eq!(see(cx), ("novo\n".into(), "LENDO"));
+    // sair pelo Esc ou pelo F5, e escrever de novo
+    cx.simulate_keystrokes("escape");
+    assert_eq!(see(cx).1, "NORMAL");
+    cx.simulate_keystrokes("f5 f5 x");
+    assert_eq!(see(cx), ("xnovo\n".into(), "INSERÇÃO"));
+    // um link leva a outro arquivo, que também abre para ler; o voltar traz de volta
+    cx.simulate_keystrokes("f5");
+    let editor = w.read_with(cx, |w, _| w.focused_editor()).unwrap();
+    editor.update(cx, |_, cx| cx.emit(lacode::editor::Follow(b.clone())));
+    assert_eq!(see(cx), ("# Dois\n".into(), "LENDO"));
+    cx.simulate_keystrokes("cmd-b");
+    assert_eq!(see(cx), ("xnovo\n".into(), "LENDO"));
+    // código não tem o que formatar: o F5 dele continua sendo rodar
+    let other = root.join("c.txt");
+    std::fs::write(&other, "oi").unwrap();
+    w.update_in(cx, |w, window, cx| w.open_path(&other, window, cx));
+    cx.simulate_keystrokes("f5");
+    assert_eq!(see(cx), ("oi".into(), "NORMAL"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; rode quando mexer no visual"]
+fn foto_leitura() {
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    let before = (*latty_base::config::get()).clone();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
+    for theme in ["mocha", "papel"] {
+        let mut c = before.clone();
+        c.tema = theme.into();
+        latty_base::config::set(c);
+        cx.update(latty_base::theme::init);
+        let window = cx
+            .open_window(size(px(1100.0), px(750.0)), |window, cx| {
+                let start = Start::File(root.join("README.md"));
+                let w = cx.new(|cx| new_workspace(root.clone(), start, window, cx));
+                cx.new(|cx| crate::frame(w, window, cx))
+            })
+            .unwrap();
+        for (name, keys) in [("topo", "f5"), ("meio", "space space"), ("fim", "end")] {
+            for key in keys.split(' ') {
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+            }
+            for _ in 0..12 {
+                cx.advance_clock(Duration::from_millis(25));
+                cx.run_until_parked();
+                std::thread::sleep(Duration::from_millis(20));
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .unwrap();
+            }
+            cx.capture_screenshot(window.into())
+                .unwrap()
+                .save(out.join(format!("52-leitura-{name}-{theme}.png")))
+                .unwrap();
+        }
+    }
+    latty_base::config::set(before);
+}
+
 /// O PDF do começo ao fim, pelo teclado: ler, marcar, ver só as marcadas, fechar e voltar.
 #[gpui::test]
 fn pdf_pelo_teclado(cx: &mut TestAppContext) {

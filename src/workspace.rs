@@ -22,11 +22,11 @@ use gpui::{
 use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
 use gpui_component::input;
 use lacode::{
-    editor::{Changed, FileEditor, Found, Jump, Say, language},
+    editor::{Changed, FileEditor, Follow, Found, Jump, Say, language},
     explorer::{Explorer, ExplorerEvent},
     files,
     notebook::{self, Notebook},
-    run,
+    reading, run,
     search::{self, Hit},
 };
 use lagit::{GitView, git::Status, review, view::Worked};
@@ -440,6 +440,7 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
             Box::new(input::Search),
         ),
         ("Rodar o código", "F5", Box::new(Run)),
+        ("Ler o Markdown formatado", "F5", Box::new(Run)),
         ("Sugestões", "Ctrl espaço", Box::new(input::ShowCompletions)),
         (
             "Explicar o nome no cursor",
@@ -1219,6 +1220,18 @@ impl Workspace {
             this.jump(from, to, window, cx);
         })
         .detach();
+        cx.subscribe_in(&view, window, |this, view, to: &Follow, window, cx| {
+            this.trail.push(view.read(cx).here(cx));
+            this.open_file(to.0.clone(), None, window, cx);
+            // quem estava lendo continua lendo
+            if let Some((_, e)) = this.editor()
+                && e.read(cx).can_read(cx)
+                && !e.read(cx).reading()
+            {
+                e.update(cx, |e, cx| e.toggle_reading(window, cx));
+            }
+        })
+        .detach();
         cx.subscribe_in(&view, window, |this, view, found: &Found, window, cx| {
             let from = view.read(cx).here(cx);
             this.show_found(from, &found.0, window, cx);
@@ -1341,6 +1354,9 @@ impl Workspace {
         let Some((id, editor)) = self.editor() else {
             return self.say("Abra um arquivo de código para rodar.", cx);
         };
+        if editor.read(cx).can_read(cx) {
+            return editor.update(cx, |e, cx| e.toggle_reading(window, cx));
+        }
         let e = editor.read(cx);
         let (path, dirty) = (e.path().to_path_buf(), e.dirty());
         let Some(run) = run::command(&path, language(&path)) else {
@@ -1849,6 +1865,13 @@ impl Workspace {
         };
         let m = key.modifiers;
         let plain = !m.platform && !m.control && !m.alt;
+        if editor.read(cx).reading() {
+            if m.platform || m.control || m.alt {
+                return false;
+            }
+            editor.update(cx, |e, cx| e.reading_key(&key.key, m.shift, window, cx));
+            return true;
+        }
         if editor.read(cx).seeing_before() {
             cx.notify();
             match key.key.as_str() {
@@ -1946,6 +1969,7 @@ impl Workspace {
         }
         let id = self.strip.focused();
         let at = match id.and_then(|id| self.tiles.get(&id)) {
+            Some(Tile::Editor(e)) if e.read(cx).reading() => 12,
             Some(Tile::Editor(_)) => 0,
             Some(Tile::Explorer(_)) => 3,
             Some(Tile::Git(_)) => 4,
@@ -1967,7 +1991,7 @@ impl Workspace {
                 .map(|t| (t.key.into(), t.what.into()))
                 .collect(),
         };
-        let code = tips::editor();
+        let code = tips::editor(false);
         let in_code = |action: &dyn Action| {
             code.iter()
                 .any(|t| matches!(&t.act, Act::Run(a) if a.name() == action.name()))
@@ -1978,7 +2002,7 @@ impl Workspace {
             .map(|(what, key, _)| (full_key(key), what.to_string()))
             .collect();
         let pages = vec![
-            page("Código", tips::editor()),
+            page("Código", tips::editor(false)),
             Page {
                 name: "Andar",
                 keys: walk::list(),
@@ -1996,6 +2020,7 @@ impl Workspace {
             page("Notebook", notebook::tips()),
             page("Notas", tips::notes()),
             page("PDF", lapdf::view::tips()),
+            page("Leitura", reading::tips()),
         ];
         let keys = cx.new(|cx| Keys::new(pages, at, cx));
         keys.focus_handle(cx).focus(window, cx);
@@ -2213,7 +2238,8 @@ impl Workspace {
         let id = self.strip.focused();
         match id.and_then(|id| self.tiles.get(&id)) {
             Some(Tile::Explorer(_)) => lacode::explorer_tips(),
-            Some(Tile::Editor(_)) => tips::editor(),
+            Some(Tile::Editor(e)) if e.read(cx).reading() => reading::tips(),
+            Some(Tile::Editor(e)) => tips::editor(e.read(cx).can_read(cx)),
             Some(Tile::Notebook(_)) => notebook::tips(),
             Some(Tile::Git(g)) => g.read(cx).tips(),
             Some(Tile::Pdf(_)) => lapdf::view::tips(),
@@ -2737,7 +2763,9 @@ impl Workspace {
         }
         let (_, e) = self.editor()?;
         let e = e.read(cx);
-        Some(if e.seeing_before() {
+        Some(if e.reading() {
+            ("LENDO", p.teal)
+        } else if e.seeing_before() {
             ("ANTES", p.red)
         } else if e.hopping().is_some() {
             ("PULAR", p.peach)

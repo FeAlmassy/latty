@@ -100,7 +100,7 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + R` | o que o Claude mudou desde o seu último pedido |
 | `Cmd + S` | salvar |
 | `Cmd + Shift + F` | buscar no arquivo, ou no que já passou no terminal |
-| `F5` ou `Shift + Enter` | salvar e rodar o arquivo aberto |
+| `F5` ou `Shift + Enter` | salvar e rodar o arquivo aberto; num `.md`, ler formatado |
 | `Ctrl + espaço` | abrir as sugestões |
 | `F1` | explicar o nome no cursor |
 | `F12` / `Shift + F12` | ir para a definição / onde é usado |
@@ -237,6 +237,10 @@ direto da miniatura do Mac ganha uma cópia em `~/.cache/latty/arrastados`, porq
 vermelho = havia linhas ali e foram apagadas. Aparecem enquanto você digita ou o Claude mexe, e somem com o commit. Um arquivo
 que ainda não entrou em nenhum commit fica sem marcas. `F6` abre o texto antigo em vermelho, logo acima da mudança: `Enter` volta só
 aquele trecho (sem salvar, e `Cmd + Z` se arrepende), `F7` leva à próxima ainda mostrando o antigo, e qualquer outra tecla fecha.
+
+**Modo leitura (`F5` num arquivo `.md`):** mostra o texto formatado, com tabelas, imagens e código colorido, e nenhuma tecla
+escreve. `↑ ↓` rolam, `espaço` e `Shift + espaço` passam a página, `Home` e `End` vão às pontas. Um clique num link abre a página,
+a parte do texto ou o outro arquivo (`Cmd + B` volta). `F5` ou `Esc` voltam a escrever. Se o Claude mudar o arquivo, o texto se atualiza.
 
 **Arquivo `main.rs` novo ou vazio:** já vem com o `fn main()`, e o cursor dentro dele.
 

@@ -119,6 +119,9 @@
 ## Feito na v0.35.0
 - [x] `F6`: ver como o trecho era no último commit e desfazer só ele
 
+## Feito na v0.36.0
+- [x] `F5` num arquivo `.md`: ler formatado
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)

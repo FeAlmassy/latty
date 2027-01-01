@@ -119,7 +119,8 @@ pub fn notes() -> Vec<Tip> {
     all
 }
 
-pub fn editor() -> Vec<Tip> {
+/// `text`: um Markdown, que o F5 mostra formatado em vez de rodar.
+pub fn editor(text: bool) -> Vec<Tip> {
     // desfazer, copiar e colar são do sistema, não da tecla principal
     let sys = |mac_key, other| {
         if cfg!(target_os = "macos") {
@@ -139,7 +140,11 @@ pub fn editor() -> Vec<Tip> {
             "buscar no arquivo",
             input::Search,
         ),
-        Tip::run("F5", "rodar", crate::workspace::Run),
+        Tip::run(
+            "F5",
+            if text { "ler formatado" } else { "rodar" },
+            crate::workspace::Run,
+        ),
         Tip::run("F12", "ir para a definição", input::GoToDefinition),
         Tip::run(
             main("Cmd B", "Alt B", "Ctrl B"),
