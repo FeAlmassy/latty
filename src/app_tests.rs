@@ -905,6 +905,11 @@ fn terminal_novo_abre_onde_estou(cx: &mut TestAppContext) {
         assert_eq!(folder(cx).as_ref(), Some(&sub), "{keys}");
     }
     assert_eq!(summary(&w, cx).matches("terminal").count(), 3);
+    // o Claude também (aqui, o `cat` no lugar dele)
+    w.update_in(cx, |w, window, cx| {
+        w.new_terminal(Some("cat"), false, window, cx)
+    });
+    assert_eq!(folder(cx).as_ref(), Some(&sub));
     // a pasta foi apagada: abre na do projeto
     std::fs::remove_dir_all(&sub).unwrap();
     cx.simulate_keystrokes("cmd-enter");

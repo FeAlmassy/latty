@@ -62,7 +62,7 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + K` | menu de atalhos |
 | `Cmd + Q` | sair |
 
-**Terminal novo:** abre na pasta em que você está: a do terminal em uso (acompanha o `cd`) ou a do
+**Terminal novo e Claude Code:** abrem na pasta em que você está: a do terminal em uso (acompanha o `cd`) ou a do
 arquivo aberto.
 
 **Barra de baixo:** mostra onde o teclado está (TERMINAL, IDE, EXPLORADOR, GIT, CLAUDE...), a

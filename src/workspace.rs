@@ -787,7 +787,7 @@ impl Workspace {
         id
     }
 
-    fn new_terminal(
+    pub(crate) fn new_terminal(
         &mut self,
         command: Option<&str>,
         stack: bool,
@@ -801,11 +801,8 @@ impl Workspace {
             },
             str::to_string,
         );
-        // o terminal abre onde a pessoa está; o Claude, na pasta do projeto
-        let folder = match command {
-            None => Some(self.folder(cx)).filter(|f| f.is_dir()),
-            Some(_) => None,
-        };
+        // abre onde a pessoa está, se a pasta ainda existir
+        let folder = Some(self.folder(cx)).filter(|f| f.is_dir());
         let folder = folder.unwrap_or_else(|| self.root.clone());
         // liga o shell antes de mexer na fita: se ele falhar, nada muda na tela
         let session = match terminal::spawn(command, folder) {
