@@ -3205,6 +3205,7 @@ fn foto_repos() {
     let dir = tempfile::tempdir().unwrap();
     for d in [
         "fotos",
+        "fechado/.git",
         "latty/.git",
         "latty/docs/imagens",
         "latty/src",
