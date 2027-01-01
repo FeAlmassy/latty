@@ -214,6 +214,10 @@ Starship volta desligando "Prompt minimalista" no menu iniciar. `Shift+PageUp/Pa
 uma imagem vira `[Image #1]`, e é só escrever o pedido. Nos outros tiles, soltar abre o arquivo ou a pasta. O print arrastado
 direto da miniatura do Mac ganha uma cópia em `~/.cache/latty/arrastados`, porque o original some; cópias com mais de 7 dias são apagadas.
 
+**Marcas ao lado da linha:** mostram o que mudou no arquivo desde o último commit. Verde = linha nova, amarelo = linha mudada,
+vermelho = havia linhas ali e foram apagadas. Aparecem enquanto você digita ou o Claude mexe, e somem com o commit. Um arquivo
+que ainda não entrou em nenhum commit fica sem marcas.
+
 **Arquivo `main.rs` novo ou vazio:** já vem com o `fn main()`, e o cursor dentro dele.
 
 **Buscar no terminal (`Cmd + Shift + F`):** procura nas últimas 10 mil linhas, sem ligar para acentos e maiúsculas, a

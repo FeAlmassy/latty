@@ -106,6 +106,9 @@
 - [x] Arrastar prints e arquivos para dentro do latty
 - [x] `main.rs` novo já vem com o `fn main()`
 
+## Feito na v0.32.0
+- [x] Marcas ao lado da linha: o que mudou desde o último commit
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)
@@ -114,6 +117,8 @@
 - [ ] Usar no dia a dia e corrigir o que incomodar
 
 ## Depois
+- [ ] Marcas ao lado da linha: atalho para a próxima, ver como era, desfazer só aquele trecho
+- [ ] Trocar em todo o projeto, lista de erros e índice do arquivo (o usuário ainda não escolheu)
 - [ ] Explorador: um pontinho no repositório com mudança sem commit ou commit sem enviar, se fizer falta
 - [ ] Auxílios do terminal embutidos, para funcionar em computador sem os plugins
       (hoje vêm do `~/.zshrc`)

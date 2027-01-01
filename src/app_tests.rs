@@ -356,6 +356,98 @@ fn clicar_no_link_abre_o_navegador(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn marcas_do_que_mudou(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let git = |args: &[&str]| lagit::git::run(&root, args).unwrap();
+    repository(&root);
+    let file = root.join("marcas.txt");
+    std::fs::write(&file, "um\ndois\ntres\n").unwrap();
+    let (w, cx) = open(&root, Start::File(file.clone()), cx);
+    let marks = |cx: &mut VisualTestContext| {
+        // o bastante para a pausa da digitação e para olhar o disco
+        cx.executor().advance_clock(Duration::from_millis(800));
+        cx.run_until_parked();
+        let all = w.read_with(cx, |w, cx| w.focused_editor().unwrap().read(cx).changes(cx));
+        all.iter().map(|r| (r.start, r.end)).collect::<Vec<_>>()
+    };
+    // fora do git ainda: nenhuma marca, nem ao digitar
+    assert!(marks(cx).is_empty());
+    // um commit feito por fora passa a valer sozinho
+    git(&["add", "."]);
+    git(&["commit", "-qm", "marcas"]);
+    assert!(marks(cx).is_empty());
+    cx.simulate_input("x");
+    assert_eq!(marks(cx), [(0, 4)]);
+    // desfazer tira a marca
+    cx.simulate_keystrokes("cmd-z");
+    assert!(marks(cx).is_empty());
+    // o Claude mexe no arquivo por fora: muda uma linha e apaga a última
+    std::fs::write(&file, "um\nDOIS\n").unwrap();
+    assert_eq!(marks(cx), [(3, 8)]);
+    std::fs::write(&file, "um\ndois\n").unwrap();
+    assert_eq!(marks(cx), [(8, 8)]);
+    git(&["commit", "-qam", "apaga"]);
+    assert!(marks(cx).is_empty());
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+#[ignore = "gera imagens; rode quando mexer no visual"]
+fn foto_marcas() {
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    repository(&root);
+    let file = root.join("conta.rs");
+    let old = "fn main() {\n    let nome = \"Ana\";\n    println!(\"oi\");\n    println!(\"{nome}\");\n}\n\nfn soma(a: i32, b: i32) -> i32 {\n    // some os dois\n    a + b\n}\n";
+    std::fs::write(&file, old).unwrap();
+    lagit::git::run(&root, &["add", "."]).unwrap();
+    lagit::git::run(&root, &["commit", "-qm", "conta"]).unwrap();
+    let new = old
+        .replace("Ana", "Bia")
+        .replace("{nome}\");\n", "{nome}\");\n\n    println!(\"tchau\");\n")
+        .replace("    // some os dois\n", "");
+    std::fs::write(&file, new).unwrap();
+    let before = (*latty_base::config::get()).clone();
+    for theme in ["mocha", "papel"] {
+        let mut c = before.clone();
+        c.tema = theme.into();
+        latty_base::config::set(c);
+        cx.update(latty_base::theme::init);
+        let window = cx
+            .open_window(size(px(900.0), px(500.0)), |window, cx| {
+                let start = Start::File(file.clone());
+                let w = cx.new(|cx| new_workspace(root.clone(), start, window, cx));
+                cx.new(|cx| crate::frame(w, window, cx))
+            })
+            .unwrap();
+        for _ in 0..40 {
+            cx.advance_clock(Duration::from_millis(25));
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(25));
+            cx.update_window(window.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+        }
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(out.join(format!("49-marcas-{theme}.png")))
+            .unwrap();
+    }
+    latty_base::config::set(before);
+}
+
+#[gpui::test]
 fn arrastar_arquivos(cx: &mut TestAppContext) {
     let dir = project();
     let root = dir.path().canonicalize().unwrap();

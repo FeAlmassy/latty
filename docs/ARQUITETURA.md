@@ -210,6 +210,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   com `window.on_mouse_event` no `paint` (veja o terminal).
 - **Depois de digitar, o GPUI ignora arquivos soltos na janela** até o mouse se mexer, e arrastar não conta como mexer.
   `Workspace::wake_mouse` contorna isso; o teste `arrastar_arquivos` cobre.
+- **Marcas ao lado da linha (`lacode/src/changes.rs`):** para saber de um commit feito por fora, o editor olha a data de
+  `.git/logs/HEAD` a cada 700 ms. Uma linha marcada inclui a quebra dela: trecho vazio quer dizer "apagaram aqui".
 - **`cfg!(test)` só vale na parte que está sendo testada:** a `base` não sabe que o latty está em teste.
 - **Notebook: as letras são comandos só com o contexto `Notebook`.** Dentro da célula ele vira
   `NotebookEdit`. `notebook::bind_keys` vem por último, senão o `Shift+Enter` seria o do editor.
