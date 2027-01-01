@@ -158,12 +158,9 @@ impl Overkill {
 
     /// Os dois mexeram no mesmo lugar: quem escolhe é a pessoa, na tela do lagit.
     fn resolve(&self, project: &Path) -> SharedString {
-        #[cfg(not(test))]
         if let Err(e) = remote::launch(&[remote::NEW_GIT.into()], project) {
             return format!("Conflito, e não consegui abrir o Git: {e}").into();
         }
-        #[cfg(test)]
-        let _ = project;
         "Os dois mexeram no mesmo lugar: escolha na janela do Git que abriu".into()
     }
 

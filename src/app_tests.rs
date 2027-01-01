@@ -3947,6 +3947,11 @@ fn foto_imagem() {
 /// Abre um arquivo, aperta as teclas e fotografa a janela depois de cada grupo delas.
 #[cfg(target_os = "macos")]
 fn tile_photos(prefix: &str, root: &Path, file: PathBuf, shots: &[(&str, &'static str)]) {
+    start_photos(prefix, root, Start::File(file), shots);
+}
+
+#[cfg(target_os = "macos")]
+fn start_photos(prefix: &str, root: &Path, start: Start, shots: &[(&str, &'static str)]) {
     let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
     let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
         gpui_platform::current_headless_renderer()
@@ -3957,7 +3962,6 @@ fn tile_photos(prefix: &str, root: &Path, file: PathBuf, shots: &[(&str, &'stati
     std::fs::create_dir_all(&out).unwrap();
     let window = cx
         .open_window(size(px(1300.0), px(850.0)), |window, cx| {
-            let start = Start::File(file);
             let w = cx.new(|cx| new_workspace(root.into(), start, window, cx));
             cx.new(|cx| crate::frame(w, window, cx))
         })
@@ -4980,6 +4984,75 @@ fn overkill_de_verdade_copias(cx: &mut TestAppContext) {
     for name in ["loja-claude-1", "loja-gemini-1"] {
         assert!(!side(name).exists(), "{name} ficou");
     }
+}
+
+/// O conflito: os dois mudam a mesma linha, cada um na sua cópia. O primeiro entra no projeto, e o
+/// segundo abre o lagit **na tela**. Dois pedidos. Deixa o projeto em conflito em `PASTA/conflito`,
+/// para `foto_conflito_do_overkill`. Roda como os de cima.
+#[gpui::test]
+#[ignore = "usa os agentes de verdade, gasta a cota e abre uma janela"]
+fn overkill_de_verdade_conflito(cx: &mut TestAppContext) {
+    let folder = PathBuf::from(std::env::var("PASTA").unwrap()).join("conflito");
+    // sempre uma pasta nova: apagar a de antes fica com quem roda
+    std::fs::create_dir(&folder).unwrap();
+    let root = git_project(&folder);
+    std::fs::write(
+        root.join("a.txt"),
+        "Lista de compras\nfruta: nenhuma\nfim\n",
+    )
+    .unwrap();
+    lagit::git::run(&root, &["commit", "-qam", "lista"]).unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let (real, cx) = Real::open(&root, state.path(), "up space enter", cx);
+    let side = |n: &str| std::fs::read_to_string(root.with_file_name(n).join("a.txt")).unwrap();
+    for (key, fruit) in [("cmd-left", "mirtilo"), ("cmd-right", "banana")] {
+        cx.simulate_keystrokes(key);
+        let ask = format!(
+            "No arquivo a.txt desta pasta, troque a linha 'fruta: nenhuma' por 'fruta: {fruit}'. Não faça commit. Depois responda só: pronto."
+        );
+        Real::ask(cx, &ask);
+    }
+    real.until(cx, "os dois mudarem a linha", 180, |_, _, _| {
+        side("loja-claude-1").contains("mirtilo") && side("loja-gemini-1").contains("banana")
+    });
+    std::thread::sleep(Duration::from_secs(5));
+
+    let mut said = Vec::new();
+    for key in ["cmd-left", "cmd-right"] {
+        cx.simulate_keystrokes(key);
+        cx.simulate_keystrokes("cmd-j");
+        real.until(cx, "a lista do que mudou", 20, |_, _, o| o.can_bring());
+        cx.simulate_keystrokes("enter");
+        real.until(cx, "o aviso", 20, |_, _, o| !o.notice().is_empty());
+        said.push(real.o.read_with(cx, |o, _| o.notice()));
+    }
+    println!("--- avisos {said:?}");
+    assert!(said[0].contains("já está no projeto"));
+    assert!(said[1].contains("abriu"));
+    let text = std::fs::read_to_string(root.join("a.txt")).unwrap();
+    println!("--- a.txt\n{text}");
+    assert!(text.contains("<<<<<<<") && text.contains("mirtilo") && text.contains("banana"));
+    // o trabalho do segundo continua inteiro na cópia dele
+    assert!(side("loja-gemini-1").contains("banana"));
+}
+
+/// A tela do conflito de `overkill_de_verdade_conflito`, e a pessoa resolvendo.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "precisa do projeto que o teste de verdade deixa"]
+fn foto_conflito_do_overkill() {
+    let root = PathBuf::from(std::env::var("PASTA").unwrap()).join("conflito/loja");
+    let shots = [
+        ("aberto", ""),
+        ("trecho", "t"),
+        ("escolhido", "o"),
+        ("terminado", "c enter"),
+    ];
+    start_photos("64-conflito", &root, Start::Git, &shots);
+    let text = std::fs::read_to_string(root.join("a.txt")).unwrap();
+    assert_eq!(text, "Lista de compras\nfruta: banana\nfim\n");
+    let status = lagit::git::status(&root).unwrap();
+    assert!(status.merging.is_none(), "a junção não terminou");
 }
 
 /// Fotografa o overkill depois de cada grupo de teclas. `before` prepara o que os agentes de

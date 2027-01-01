@@ -119,9 +119,18 @@ pub fn listen(path: &Path) -> io::Result<UnboundedReceiver<Asked>> {
     Ok(rx)
 }
 
+/// O latty. Nos testes, só se alguém disser qual: eles não abrem janelas na tela de ninguém.
+pub fn program() -> io::Result<PathBuf> {
+    if cfg!(test) {
+        let found = std::env::var_os("LATTY").map(PathBuf::from);
+        return found.ok_or_else(|| io::Error::other("sem LATTY, os testes não abrem janelas"));
+    }
+    std::env::current_exe()
+}
+
 /// Abre outro latty, que continua vivo se este fechar.
 pub fn launch(args: &[OsString], folder: &Path) -> io::Result<()> {
-    let mut child = Command::new(std::env::current_exe()?)
+    let mut child = Command::new(program()?)
         .args(args)
         .current_dir(folder)
         .stdin(Stdio::null())

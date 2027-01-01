@@ -900,11 +900,7 @@ impl Overkill {
         let command = command.and_then(|i| self.commands[i].clone());
         // só o programa de verdade guarda os pedidos, e só ele sabe responder
         let latty = cx.try_global::<review::Folder>();
-        let latty = latty.and_then(|_| match cfg!(test) {
-            // o programa de testes não entende os ganchos
-            true => std::env::var_os("LATTY").map(PathBuf::from),
-            false => std::env::current_exe().ok(),
-        });
+        let latty = latty.and_then(|_| remote::program().ok());
         let bell = config::get().avisos;
         let id = self.next_id;
         let notes = self.notes.as_ref().filter(|_| agent.has_helpers());
