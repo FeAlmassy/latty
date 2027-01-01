@@ -1,14 +1,14 @@
 [package]
 name = "lagit"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
-description = "lagit: o Git do tpp, no teclado"
+description = "lagit: o Git do latty, no teclado"
 publish = false
-# compila junto com o tpp, que precisa estar na pasta ao lado
-workspace = "../tpp"
+# compila junto com o latty, que precisa estar na pasta ao lado
+workspace = "../latty"
 
 [dependencies]
-tpp-base.workspace = true
+latty-base.workspace = true
 gpui.workspace = true
 
 [dev-dependencies]

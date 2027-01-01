@@ -1,8 +1,8 @@
 # lagit
 
-O Git do [tpp](https://github.com/FeAlmassy/tpp), no teclado. A ideia é a do lazygit, mas próprio.
+O Git do [latty](https://github.com/FeAlmassy/latty), no teclado. A ideia é a do lazygit, mas próprio.
 
-Não abre sozinho: é uma parte do tpp, aberta com `Cmd + G`.
+Não abre sozinho: é uma parte do latty, aberta com `Cmd + G`.
 
 São três abas: `1` mudanças, `2` branches, `3` histórico. `← →` também muda de aba.
 
@@ -31,8 +31,8 @@ Verde = marcado, vermelho = ainda não.
 - `src/git.rs`: conversa com o programa `git`, sem tela
 - `src/view.rs`: a tela
 
-Precisa do tpp na pasta ao lado (`../tpp`). `cargo test` aqui roda só os testes do lagit.
-As regras do projeto, as decisões e o diário ficam em `~/tpp/CLAUDE.md` e `~/tpp/docs/`.
+Precisa do latty na pasta ao lado (`../latty`). `cargo test` aqui roda só os testes do lagit.
+As regras do projeto, as decisões e o diário ficam em `~/latty/CLAUDE.md` e `~/latty/docs/`.
 
 ## Falta
 - [ ] Stash

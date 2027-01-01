@@ -9,7 +9,7 @@ use gpui::{
     prelude::*, px, relative, uniform_list,
 };
 
-use tpp_base::{
+use latty_base::{
     OpenFile, Tip,
     ask::{Answer, Ask},
     theme,

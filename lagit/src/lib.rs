@@ -1,4 +1,4 @@
-//! lagit: o Git do tpp. `git` conversa com o programa, `view` é a tela.
+//! lagit: o Git do latty. `git` conversa com o programa, `view` é a tela.
 
 pub mod git;
 pub mod view;
