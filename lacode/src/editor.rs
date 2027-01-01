@@ -25,7 +25,9 @@ use crate::{
     assist::{self, Assist},
     before::Before,
     changes::{self, Base},
-    edits, hop, lsp, servers,
+    edits, hop, lsp,
+    reading::{self, Reading, Target},
+    servers,
 };
 
 /// Avisa que o título mudou (salvou, editou ou o arquivo mudou no disco).
@@ -41,6 +43,9 @@ pub struct Jump {
 
 /// Onde um nome é usado: o lugar e a linha.
 pub struct Found(pub Vec<(Jump, String)>);
+
+/// Um link do modo leitura para outro arquivo.
+pub struct Follow(pub PathBuf);
 
 /// Algo para contar à pessoa.
 pub struct Say(pub String);
@@ -84,6 +89,8 @@ pub struct FileEditor {
     changes: GutterDecorationCollection,
     /// A mudança aberta para ver como era antes.
     before: Option<Before>,
+    /// No modo leitura: o texto formatado, no lugar do editor.
+    reading: Option<Reading>,
     /// Tema com que as marcas foram pintadas.
     changes_theme: &'static str,
     basing: Task<()>,
@@ -98,6 +105,7 @@ impl EventEmitter<Changed> for FileEditor {}
 impl EventEmitter<Jump> for FileEditor {}
 impl EventEmitter<Found> for FileEditor {}
 impl EventEmitter<Say> for FileEditor {}
+impl EventEmitter<Follow> for FileEditor {}
 
 fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
@@ -260,6 +268,7 @@ impl FileEditor {
                     this.sync_soon(cx);
                     this.close_before(cx);
                     this.compare_soon(cx);
+                    this.refresh_reading(cx);
                 }
             })
             .detach();
@@ -300,6 +309,7 @@ impl FileEditor {
                 base: Base::default(),
                 changes,
                 before: None,
+                reading: None,
                 changes_theme: theme::palette().id,
                 basing: Task::ready(()),
                 comparing: Task::ready(()),
@@ -904,6 +914,85 @@ impl FileEditor {
         self.state.update(cx, |s, cx| {
             s.set_cursor_position(Position::new(line, column), window, cx)
         });
+        self.show_reading_place(window, cx);
+    }
+
+    /// Só os arquivos Markdown têm o que formatar.
+    pub fn can_read(&self, cx: &App) -> bool {
+        language(&self.path) == "markdown" && self.state.read(cx).text().len() <= MAX_ANALYSIS
+    }
+
+    pub fn reading(&self) -> bool {
+        self.reading.is_some()
+    }
+
+    /// Troca entre escrever e ler. O cursor fica onde estava.
+    pub fn toggle_reading(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_before(cx);
+        self.hop = None;
+        self.writing = false;
+        if self.reading.take().is_none() {
+            self.reading = Some(Reading::new(&self.text(cx), cx));
+            self.show_reading_place(window, cx);
+        } else {
+            self.focus_handle(cx).focus(window, cx);
+        }
+        cx.emit(Changed);
+        cx.notify();
+    }
+
+    /// No modo leitura, rola até o cursor do editor e fica com o teclado.
+    fn show_reading_place(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(reading) = &self.reading else {
+            return;
+        };
+        let s = self.state.read(cx);
+        let row = s.cursor_position().line as usize;
+        let start = s.text().line_start_offset(row);
+        let end = start + s.text().slice_line(row).len();
+        if row > 0 {
+            reading.reveal(start..end, cx);
+        }
+        reading.focus_handle(cx).focus(window, cx);
+    }
+
+    fn refresh_reading(&mut self, cx: &mut Context<Self>) {
+        if let Some(reading) = &self.reading {
+            reading.set_text(&self.text(cx), cx);
+        }
+    }
+
+    /// Uma tecla no modo leitura, onde nada escreve.
+    pub fn reading_key(
+        &mut self,
+        key: &str,
+        shift: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(reading) = &self.reading else {
+            return;
+        };
+        if matches!(key, "f5" | "escape") {
+            self.toggle_reading(window, cx);
+        } else if !reading.scroll(key, shift, cx) {
+            cx.emit(Say("Modo leitura. Para escrever, F5.".into()));
+        }
+    }
+
+    fn follow(&mut self, target: Target, cx: &mut Context<Self>) {
+        match target {
+            Target::Web => {}
+            Target::Title(name) => {
+                let at = reading::title(&self.text(cx), &name);
+                match (at, &self.reading) {
+                    (Some(at), Some(reading)) => reading.reveal(at..at + 1, cx),
+                    _ => cx.emit(Say(format!("Não achei a parte \u{201c}{name}\u{201d}."))),
+                }
+            }
+            Target::File(path) if path.is_file() => cx.emit(Follow(path)),
+            Target::File(path) => cx.emit(Say(format!("Não achei {}.", path.display()))),
+        }
     }
 
     /// Onde o cursor está, para poder voltar.
@@ -921,10 +1010,14 @@ impl FileEditor {
         self.state.update(cx, |s, cx| {
             s.set_cursor_position(Position::new(line.saturating_sub(1), 0), window, cx)
         });
+        self.show_reading_place(window, cx);
     }
 
     /// Para a barra de baixo: "rust  12:5  30%".
     pub fn place(&self, cx: &App) -> String {
+        if self.reading() {
+            return language(&self.path).into();
+        }
         let s = self.state.read(cx);
         let at = s.cursor_position();
         let total = s.text().lines_len().max(1);
@@ -982,6 +1075,7 @@ impl FileEditor {
                 s.set_cursor_position(at, window, cx);
             });
             self.compare(Duration::ZERO, cx);
+            self.refresh_reading(cx);
             // esta troca não avisa ninguém: conta ao programa da linguagem
             if let Some(doc) = &self.doc {
                 doc.sync(self.state.read(cx).text());
@@ -1036,7 +1130,10 @@ impl FileEditor {
 
 impl Focusable for FileEditor {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.state.focus_handle(cx)
+        match &self.reading {
+            Some(reading) => reading.focus_handle(cx),
+            None => self.state.focus_handle(cx),
+        }
     }
 }
 
@@ -1044,6 +1141,11 @@ impl Render for FileEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.changes_theme != theme::palette().id {
             self.compare(Duration::ZERO, cx);
+        }
+        if let Some(reading) = &self.reading {
+            let folder = self.path.parent().unwrap_or(Path::new("/"));
+            let view = reading.view(folder, Self::follow, cx);
+            return div().size_full().child(view);
         }
         let s = self.state.read(cx);
         let p = theme::palette();
