@@ -82,7 +82,7 @@ impl Doc {
         let (w, h) = (drawn.width().into(), drawn.height().into());
         let mut dots = drawn.data_as_u8_slice().to_vec();
         // o gpui guarda as cores na ordem contrária
-        for dot in dots.chunks_exact_mut(4) {
+        for dot in dots.as_chunks_mut::<4>().0 {
             dot.swap(0, 2);
         }
         let image = image::RgbaImage::from_raw(w, h, dots)?;
