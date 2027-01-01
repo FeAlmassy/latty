@@ -12,7 +12,7 @@ Ela abre dentro do latty: num terminal dele, `lacode .` abre o explorador já ne
 - `src/before.rs`: como um trecho era no último commit, aberto acima dele
 - `src/reading.rs`: o modo leitura dos arquivos Markdown
 - `src/changes.rs`: as marcas ao lado da linha, com o que mudou desde o último commit
-- `src/explorer.rs`: o explorador de arquivos (ícone laranja e símbolo do git depois do nome = raiz de um repositório git; metade laranja e símbolo de branch = pasta dentro dele)
+- `src/explorer.rs`: o explorador de arquivos (símbolo do git no lugar da pasta = raiz de um repositório; as linhas à esquerda ligam o que há dentro dele, uma cor por pasta aberta)
 - `src/search.rs`: a busca de texto no projeto (`Cmd + T`)
 - `src/files.rs`: a lista de arquivos da busca (`Cmd + P`)
 - `src/lsp.rs`: a conversa com o programa que entende cada linguagem

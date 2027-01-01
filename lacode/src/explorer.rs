@@ -104,17 +104,8 @@ pub struct Entry {
     pub path: PathBuf,
     pub depth: usize,
     pub dir: bool,
-    pub git: Git,
-}
-
-/// O que uma pasta tem a ver com o git.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Git {
-    No,
-    /// Dentro de um repositório.
-    Inside,
-    /// Raiz de um repositório.
-    Root,
+    /// Raiz de um repositório git.
+    pub repo: bool,
 }
 
 /// Em worktrees e submódulos, o .git é um arquivo.
@@ -195,12 +186,11 @@ impl Tree {
     /// Pastas primeiro, depois arquivos, em ordem alfabética.
     fn list(&self) -> Vec<Entry> {
         let mut out = Vec::new();
-        let inside = self.top.ancestors().any(is_repo);
-        self.walk(&self.top, 0, inside, &mut out);
+        self.walk(&self.top, 0, &mut out);
         out
     }
 
-    fn walk(&self, dir: &Path, depth: usize, inside: bool, out: &mut Vec<Entry>) {
+    fn walk(&self, dir: &Path, depth: usize, out: &mut Vec<Entry>) {
         let Ok(read) = std::fs::read_dir(dir) else {
             return;
         };
@@ -215,14 +205,10 @@ impl Tree {
             .map(|path| {
                 let dir = path.is_dir();
                 let look = dir && (self.open.contains(&path) || !self.guarded.contains(&path));
-                let git = match inside {
-                    _ if look && is_repo(&path) => Git::Root,
-                    true => Git::Inside,
-                    false => Git::No,
-                };
+                let repo = look && is_repo(&path);
                 Entry {
                     dir,
-                    git,
+                    repo,
                     path,
                     depth,
                 }
@@ -230,11 +216,10 @@ impl Tree {
             .collect();
         entries.sort_by_cached_key(|e| (!e.dir, e.name().to_lowercase()));
         for e in entries {
-            let inside = e.git != Git::No;
             let open = (e.dir && self.open.contains(&e.path)).then(|| e.path.clone());
             out.push(e);
             if let Some(path) = open {
-                self.walk(&path, depth + 1, inside, out);
+                self.walk(&path, depth + 1, out);
             }
         }
     }
@@ -248,8 +233,69 @@ fn home(cx: &App) -> PathBuf {
     }
 }
 
-/// Metade da largura do ícone de pasta.
-const HALF_ICON: f32 = 8.0;
+/// As linhas à esquerda de uma fileira que está num repositório.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+struct Lanes {
+    /// Profundidade do repositório; o de fora, se houver um dentro do outro.
+    repo: Option<usize>,
+    /// Bit `n`: a linha da profundidade `n` continua abaixo desta fileira.
+    next: u64,
+}
+
+fn lanes(entries: &[Entry]) -> Vec<Lanes> {
+    let mut out = vec![Lanes::default(); entries.len()];
+    let mut repo = None;
+    for (e, lane) in entries.iter().zip(&mut out) {
+        repo = repo.filter(|r| *r < e.depth).or(e.repo.then_some(e.depth));
+        lane.repo = repo;
+    }
+    let mut next = 0u64;
+    for (e, lane) in entries.iter().zip(&mut out).rev() {
+        let bit = 1 << e.depth.min(62);
+        lane.next = next;
+        // acima desta fileira, as linhas mais fundas são de outra pasta
+        next = next & (bit - 1) | bit;
+    }
+    out
+}
+
+/// Desenha as linhas, como no histórico do lagit: uma cor para cada pasta aberta.
+fn rails(lane: Lanes, depth: usize) -> Vec<gpui::Div> {
+    let Some(repo) = lane.repo else {
+        return Vec::new();
+    };
+    let p = theme::palette();
+    let colors = [p.blue, p.mauve, p.teal, p.pink, p.yellow, p.green];
+    let mid = |d: usize| 8.0 + 16.0 * d as f32 + 5.5;
+    let bar = |x: f32, y: f32, w: f32, h: f32, color| {
+        div()
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(w))
+            .h(px(h))
+            .bg(theme::c(color))
+    };
+    let dot = |x: f32, color| bar(x - 3.5, 9.5, 7.0, 7.0, color).rounded_full();
+    let mut out = Vec::new();
+    let goes_on = |d: usize| lane.next & (1 << d.min(62)) != 0;
+    if depth == repo && goes_on(depth + 1) {
+        // a linha nasce no símbolo do git
+        out.push(bar(mid(repo) - 1.0, 21.0, 2.0, 5.0, colors[0]));
+    }
+    for d in repo..depth {
+        let color = colors[(d - repo) % colors.len()];
+        let own = d + 1 == depth;
+        if own || goes_on(d + 1) {
+            let h = if goes_on(d + 1) { 26.0 } else { 13.0 };
+            out.push(bar(mid(d) - 1.0, 0.0, 2.0, h, color));
+        }
+        if own {
+            out.push(dot(mid(d), color));
+        }
+    }
+    out
+}
 
 pub struct Explorer {
     tree: Tree,
@@ -506,22 +552,17 @@ impl Render for Explorer {
         let focused = self.focus.is_focused(window);
         let rows = cx.processor(
             move |this: &mut Self, range: std::ops::Range<usize>, _, cx| {
+                let lanes = lanes(&this.entries);
                 range
                     .filter_map(|i| Some((i, this.entries.get(i)?)))
                     .map(|(i, e)| {
                         let p = theme::palette();
                         let selected = i == this.selected;
-                        let folder = if e.git == Git::Root { p.peach } else { p.blue };
-                        let half = e.dir && e.git == Git::Inside;
-                        let mark = match e.git {
-                            Git::Root => Some(("\u{e702}", p.peach)),
-                            Git::Inside if e.dir => Some(("\u{e0a0}", p.overlay0)),
-                            _ => None,
-                        };
                         let project = e.path == this.tree.project;
                         let (icon, color) = match e.dir {
-                            true if this.tree.open.contains(&e.path) => ("\u{f07c}", folder),
-                            true => ("\u{f07b}", folder),
+                            _ if e.repo => ("\u{e702}", p.peach),
+                            true if this.tree.open.contains(&e.path) => ("\u{f07c}", p.blue),
+                            true => ("\u{f07b}", p.blue),
                             false => ("\u{f15b}", p.overlay0),
                         };
                         div()
@@ -535,29 +576,17 @@ impl Render for Explorer {
                             .pl(px(8.0 + 16.0 * e.depth as f32))
                             .pr_2()
                             .group("linha")
+                            .relative()
+                            .children(rails(lanes[i], e.depth))
                             .when(selected, |d| {
                                 d.bg(theme::c(if focused { p.surface1 } else { p.surface0 }))
                             })
                             .child(
                                 div()
-                                    .relative()
                                     .w(px(18.0))
                                     .flex_none()
                                     .text_color(theme::c(color))
-                                    .child(icon)
-                                    // o mesmo ícone por cima, cortado no meio
-                                    .when(half, |d| {
-                                        d.child(
-                                            div()
-                                                .absolute()
-                                                .top_0()
-                                                .left_0()
-                                                .w(px(HALF_ICON))
-                                                .overflow_hidden()
-                                                .text_color(theme::c(p.peach))
-                                                .child(icon),
-                                        )
-                                    }),
+                                    .child(icon),
                             )
                             .child(
                                 div()
@@ -572,11 +601,7 @@ impl Render for Explorer {
                                             .truncate()
                                             .when(project, |d| d.font_weight(FontWeight::BOLD))
                                             .child(e.name()),
-                                    )
-                                    // o símbolo do git na raiz do repositório, e o de branch nas subpastas
-                                    .children(mark.map(|(icon, color)| {
-                                        div().flex_none().text_color(theme::c(color)).child(icon)
-                                    })),
+                                    ),
                             )
                             // abre um terminal ali: na linha escolhida, ou na do mouse
                             .child(
@@ -700,7 +725,7 @@ mod tests {
     }
 
     #[test]
-    fn raiz_do_repositorio_e_o_que_ha_dentro() {
+    fn raiz_do_repositorio() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         for d in ["comum/a", "projeto/.git", "projeto/src/b", "worktree"] {
@@ -709,29 +734,57 @@ mod tests {
         std::fs::create_dir_all(root.join("Documents/.git")).unwrap();
         std::fs::write(root.join("worktree/.git"), "gitdir: /x").unwrap();
         let mut tree = Tree::new(root, root.join("projeto/src"));
-        tree.open.insert(root.join("comum"));
-        let git = |tree: &Tree, name: &str| {
+        let repo = |tree: &Tree, name: &str| {
             let list = tree.list();
-            list.iter().find(|e| e.name() == name).unwrap().git
+            list.iter().find(|e| e.name() == name).unwrap().repo
         };
         for (name, want) in [
-            ("projeto", Git::Root),
-            ("src", Git::Inside),
-            ("b", Git::Inside),
-            ("worktree", Git::Root),
-            ("comum", Git::No),
-            ("a", Git::No),
+            ("projeto", true),
+            ("src", false),
+            ("b", false),
+            ("worktree", true),
+            ("comum", false),
             // protegida pelo macOS: só se sabe depois de abrir
-            ("Documents", Git::No),
+            ("Documents", false),
         ] {
-            assert_eq!(git(&tree, name), want, "{name}");
+            assert_eq!(repo(&tree, name), want, "{name}");
         }
         tree.open.insert(root.join("Documents"));
-        assert_eq!(git(&tree, "Documents"), Git::Root);
+        assert!(repo(&tree, "Documents"));
         // um git init feito depois aparece na próxima leitura
         std::fs::create_dir(root.join("comum/.git")).unwrap();
-        assert_eq!(git(&tree, "comum"), Git::Root);
-        assert_eq!(git(&tree, "a"), Git::Inside);
+        assert!(repo(&tree, "comum"));
+    }
+
+    #[test]
+    fn linhas_do_repositorio() {
+        let entry = |depth, repo| Entry {
+            path: PathBuf::new(),
+            depth,
+            dir: true,
+            repo,
+        };
+        let list = [
+            entry(0, false), // comum
+            entry(1, false), //   dentro
+            entry(0, true),  // projeto
+            entry(1, false), //   docs
+            entry(2, false), //     a
+            entry(2, true),  //     outro repositório
+            entry(3, false), //       b
+            entry(1, false), //   src
+            entry(0, false), // depois
+        ];
+        let lanes = lanes(&list);
+        let repos: Vec<_> = lanes.iter().map(|l| l.repo).collect();
+        let p = Some(0);
+        assert_eq!(repos, [None, None, p, p, p, p, p, p, None]);
+        let on = |i: usize, d: usize| lanes[i].next & (1 << d) != 0;
+        // a linha do projeto passa por tudo e acaba no último item, src
+        assert!((2..7).all(|i| on(i, 1)) && !on(7, 1));
+        // a da docs vai de "a" até o outro repositório
+        assert!(on(4, 2) && !on(5, 2) && !on(6, 2));
+        assert!(on(5, 3) && !on(6, 3));
     }
 
     #[test]
