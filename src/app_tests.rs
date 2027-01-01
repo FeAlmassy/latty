@@ -3994,6 +3994,75 @@ fn pdf_pelo_teclado(cx: &mut TestAppContext) {
     assert_eq!(see(cx), at("página 25 de 25 · 1 marcada", false));
 }
 
+/// A barra de cima do PDF: a página escrita à mão, pelo número direto e pelo mouse.
+#[gpui::test]
+fn pdf_pagina_na_mao(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("livro.pdf");
+    std::fs::write(&path, lapdf::doc::sample(30)).unwrap();
+    let (w, cx) = open(dir.path(), Start::File(path), cx);
+    let see = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        let pdf = w.read_with(cx, |w, _| w.focused_pdf()).unwrap();
+        pdf.read_with(cx, |v, _| v.status())
+    };
+    see(cx);
+
+    // o número apertado já é o começo da página
+    cx.simulate_keystrokes("1");
+    cx.simulate_input("2");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(see(cx), "página 12 de 30");
+    // e o teclado volta para o livro
+    cx.simulate_keystrokes("right");
+    assert_eq!(see(cx), "página 13 de 30");
+    // desistir não muda nada, e letras não entram
+    cx.simulate_keystrokes("2 escape right");
+    assert_eq!(see(cx), "página 14 de 30");
+    cx.simulate_keystrokes("2");
+    cx.simulate_input("x");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(see(cx), "página 2 de 30");
+    // página que não existe: o campo continua, e o próximo número entra no lugar
+    cx.simulate_keystrokes("9");
+    cx.simulate_input("9");
+    let wrong = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        let pdf = w.read_with(cx, |w, _| w.focused_pdf()).unwrap();
+        pdf.read_with(cx, |v, cx| v.wrong_page(cx))
+    };
+    assert!(!wrong(cx));
+    cx.simulate_keystrokes("enter");
+    assert!(wrong(cx));
+    cx.simulate_input("7");
+    assert!(!wrong(cx));
+    cx.simulate_keystrokes("enter");
+    assert_eq!(see(cx), "página 7 de 30");
+
+    // com o mouse
+    let click = |name: &'static str, cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        let at = cx.debug_bounds(name).unwrap().center();
+        cx.simulate_click(at, Modifiers::default());
+        cx.run_until_parked();
+    };
+    click("pdf-proxima", cx);
+    assert_eq!(see(cx), "página 8 de 30");
+    click("pdf-pagina", cx);
+    cx.simulate_input("21");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(see(cx), "página 21 de 30");
+    // clicar nas páginas com o campo aberto fecha o campo, e as teclas voltam a valer
+    click("pdf-pagina", cx);
+    click("pdf-paginas", cx);
+    cx.simulate_keystrokes("right m");
+    assert_eq!(see(cx), "\u{f02e} página 22 de 30 · 1 marcada");
+    click("pdf-marcadas", cx);
+    assert_eq!(w.read_with(cx, |w, cx| w.edit_mode_name(cx)), "MARCADAS");
+    click("pdf-livro", cx);
+    assert_ne!(w.read_with(cx, |w, cx| w.edit_mode_name(cx)), "MARCADAS");
+}
+
 /// Um arquivo que não é PDF, com nome de PDF, só dá o aviso.
 #[gpui::test]
 fn pdf_com_defeito(cx: &mut TestAppContext) {
@@ -4034,6 +4103,7 @@ fn foto_pdf() {
         ("duas", "- - - -"),
         ("zoom", "escape 0 = = = ="),
         ("pergunta", "0 g"),
+        ("errada", "9 9 9 9 9 enter"),
         ("atalhos", "escape cmd-k"),
     ] {
         for key in keys.split_whitespace() {

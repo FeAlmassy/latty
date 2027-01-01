@@ -250,7 +250,7 @@ lista, `n` cria, `Enter` escreve, `/` busca e `d` apaga. Na nota, `Cmd + D` faz 
 e `Esc` volta à lista. São arquivos de texto em `~/Notas`, então o Claude também pode ler e marcar. Mais no
 [README da lanotes](https://github.com/FeAlmassy/lanotes).
 
-**PDFs:** abrem num tile, pelo explorador, pelo `Cmd + P` ou com `lapdf livro.pdf`, sempre na página em que você parou. `m`
+**PDFs:** abrem num tile, pelo explorador, pelo `Cmd + P` ou com `lapdf livro.pdf`, sempre na página em que você parou. Para ir a uma página, digite o número e `Enter`. `m`
 marca a página, `v` mostra só as marcadas, e `g` vai para uma página. Mais no
 [README do lapdf](https://github.com/FeAlmassy/lapdf).
 

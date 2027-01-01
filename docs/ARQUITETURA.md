@@ -76,7 +76,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `~/lapdf/src/doc.rs` | lê o PDF e desenha uma página numa imagem, com o `hayro` |
 | `~/lapdf/src/memory.rs` | onde a pessoa parou e o que marcou, um arquivo por livro |
 | `~/lapdf/src/pages.rs` | as contas da rolagem, sem tela |
-| `~/lapdf/src/view.rs` | tile de PDF |
+| `~/lapdf/src/view.rs` | tile de PDF; as barras de cima e de baixo são em `view/bars.rs` |
 | `~/lapdf/src/picture.rs`, `picture_view.rs` | as imagens: abrir, e o tile |
 
 ## Como as coisas acontecem
