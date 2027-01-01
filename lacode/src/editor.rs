@@ -109,7 +109,7 @@ fn read(path: &Path) -> io::Result<(String, bool)> {
     Ok((unix, crlf))
 }
 
-fn mtime(path: &Path) -> Option<SystemTime> {
+pub(crate) fn mtime(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 

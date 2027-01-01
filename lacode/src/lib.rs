@@ -7,6 +7,7 @@ pub mod explorer;
 pub mod files;
 mod hop;
 pub mod lsp;
+pub mod notebook;
 pub mod run;
 pub mod search;
 mod servers;

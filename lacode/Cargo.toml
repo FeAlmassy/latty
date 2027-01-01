@@ -1,6 +1,6 @@
 [package]
 name = "lide"
-version = "0.7.1"
+version = "0.8.0"
 edition = "2024"
 description = "Lide: a IDE do tpp (editor, explorador e busca de arquivos)"
 publish = false
@@ -12,6 +12,8 @@ tpp-base.workspace = true
 gpui.workspace = true
 ignore = "0.4"
 anyhow = "1"
+base64 = "0.22"
+libc = "0.2"
 futures = "0.3"
 serde.workspace = true
 serde_json.workspace = true

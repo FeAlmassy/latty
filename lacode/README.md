@@ -3,7 +3,7 @@
 **L**azy **IDE**. E "lide", em português, é luta, trabalho pesado.
 
 É a parte de IDE do [tpp](https://github.com/FeAlmassy/tpp): editor sem modos, explorador de
-arquivos, buscas e ajuda no código (Rust, Python e C/C++). Feita em Rust.
+arquivos, buscas, notebooks Python e ajuda no código (Rust, Python e C/C++). Feita em Rust.
 
 Ela não abre sozinha: abra com `tpp <pasta>`. Os atalhos estão no README do tpp.
 
@@ -16,6 +16,8 @@ Ela não abre sozinha: abra com `tpp <pasta>`. Os atalhos estão no README do tp
 - `src/servers.rs`: qual programa usar, em que pasta e onde achá-lo
 - `src/assist.rs`: sugestões, definição, renomear e consertos no editor
 - `src/edits.rs`: posições e mudanças no texto
+- `src/notebook/`: notebooks Python (`.ipynb`). `mod.rs` é o tile, `ipynb.rs` o arquivo, `output.rs` os
+  resultados na tela, `kernel.rs` liga o Python, e `kernel.py` é o que roda as células dentro dele
 - `src/run.rs`: como rodar cada tipo de arquivo
 - `neovim/`: a [Lide antiga](neovim/README.md), em Neovim
 
