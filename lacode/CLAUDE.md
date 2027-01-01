@@ -1,4 +1,4 @@
-# Lide
+# lacode
 
 Duas coisas no mesmo repositório:
 - **Nova, em Rust** (`Cargo.toml`, `src/`): a IDE do latty. É aqui que o trabalho continua.

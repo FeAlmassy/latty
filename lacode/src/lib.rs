@@ -1,4 +1,4 @@
-//! Lide: a parte de IDE do latty. Editor, explorador e busca de arquivos.
+//! lacode: a parte de IDE do latty. Editor, explorador e busca de arquivos.
 
 mod assist;
 pub mod editor;

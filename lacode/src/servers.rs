@@ -96,7 +96,7 @@ impl Kind {
     }
 }
 
-/// O pacote pode dizer que faz parte de um conjunto em outra pasta, como a Lide
+/// O pacote pode dizer que faz parte de um conjunto em outra pasta, como a lacode
 /// faz com o latty: um programa só cuida de todos.
 fn cargo_root(folder: &Path) -> Option<PathBuf> {
     let manifest = |d: &Path| std::fs::read_to_string(d.join("Cargo.toml")).ok();

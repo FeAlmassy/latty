@@ -427,7 +427,7 @@ mod tests {
         assert!(Book::read("{}").is_err() && Book::read("{\"nbformat\": 3}").is_err());
     }
 
-    /// Notebooks de verdade, se houver: `NOTEBOOKS=pasta cargo test -p lide`
+    /// Notebooks de verdade, se houver: `NOTEBOOKS=pasta cargo test -p lacode`
     #[test]
     fn salva_igual_os_de_verdade() {
         let Some(folder) = std::env::var_os("NOTEBOOKS") else {

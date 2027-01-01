@@ -1,8 +1,8 @@
 [package]
-name = "lide"
-version = "0.8.1"
+name = "lacode"
+version = "0.9.0"
 edition = "2024"
-description = "Lide: a IDE do latty (editor, explorador e busca de arquivos)"
+description = "lacode: a IDE do latty (editor, explorador e busca de arquivos)"
 publish = false
 # compila junto com o latty, que precisa estar na pasta ao lado
 workspace = "../latty"

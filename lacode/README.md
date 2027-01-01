@@ -1,6 +1,6 @@
-# Lide
+# lacode
 
-**L**azy **IDE**. E "lide", em português, é luta, trabalho pesado.
+**La**zy + **code**. Até a v0.8.1 se chamava Lide (lazy IDE), nome que continua na versão antiga, em Neovim.
 
 É a parte de IDE do [latty](https://github.com/FeAlmassy/latty): editor sem modos, explorador de
 arquivos, buscas, notebooks Python e ajuda no código (Rust, Python e C/C++). Feita em Rust.
@@ -21,5 +21,5 @@ Ela não abre sozinha: abra com `latty <pasta>`. Os atalhos estão no README do 
 - `src/run.rs`: como rodar cada tipo de arquivo
 - `neovim/`: a [Lide antiga](neovim/README.md), em Neovim
 
-Precisa do latty na pasta ao lado (`../latty`). `cargo test` aqui roda só os testes da Lide.
+Precisa do latty na pasta ao lado (`../latty`). `cargo test` aqui roda só os testes da lacode.
 As regras do projeto, as decisões e o diário ficam em `~/latty/CLAUDE.md` e `~/latty/docs/`.
