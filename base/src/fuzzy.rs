@@ -1,8 +1,7 @@
 //! Busca que aceita pedaços e ignora acentos: "wrks" acha "src/workspace.rs".
 
-/// Minúsculas e sem acento.
-pub fn fold(text: &str) -> String {
-    let plain = |c: char| match c {
+fn unaccent(c: char) -> char {
+    match c {
         'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
         'é' | 'è' | 'ê' | 'ë' => 'e',
         'í' | 'ì' | 'î' | 'ï' => 'i',
@@ -13,10 +12,23 @@ pub fn fold(text: &str) -> String {
         // o Mac pode guardar o acento como um caractere separado
         '\u{300}'..='\u{36f}' => '\0',
         c => c,
-    };
+    }
+}
+
+/// Uma letra só, minúscula e sem acento. `None` se ela for só o acento.
+pub fn plain(c: char) -> Option<char> {
+    if c.is_ascii() {
+        return Some(c.to_ascii_lowercase());
+    }
+    let c = unaccent(c.to_lowercase().next().unwrap_or(c));
+    (c != '\0').then_some(c)
+}
+
+/// Minúsculas e sem acento.
+pub fn fold(text: &str) -> String {
     text.chars()
         .flat_map(char::to_lowercase)
-        .map(plain)
+        .map(unaccent)
         .filter(|c| *c != '\0')
         .collect()
 }

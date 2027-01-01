@@ -6,7 +6,7 @@ use alacritty_terminal::{
     event::{Event, EventListener, WindowSize},
     event_loop::{EventLoop, EventLoopSender, Msg},
     grid::{Dimensions, Scroll},
-    index::{Column, Point as GridPoint, Side},
+    index::{Column, Line, Point as GridPoint, Side},
     selection::{Selection, SelectionType},
     sync::FairMutex,
     term::{Config, Term, TermMode, cell::Flags, viewport_to_point},
@@ -24,15 +24,27 @@ use gpui::{
     fill, point, prelude::*, px, quad, relative, size,
 };
 
+use gpui_component::{
+    Sizable,
+    input::{Input, InputEvent, InputState, Search},
+};
 use latty_base::{config, theme};
 
 use crate::{
-    alerts, ansi, keys,
+    alerts, ansi,
+    find::{self, Hit},
+    keys,
     links::{self, Link, Target},
     remote,
 };
 
-gpui::actions!(terminal, [Copy, Paste, PageUp, PageDown]);
+gpui::actions!(
+    terminal,
+    [Copy, Paste, PageUp, PageDown, FindUp, FindDown, FindClose]
+);
+
+/// De quanto em quanto tempo a busca conta de novo, com texto novo chegando.
+const RECOUNT: std::time::Duration = std::time::Duration::from_millis(300);
 
 pub enum TerminalEvent {
     /// Clicaram num arquivo, talvez numa linha (a partir de 1).
@@ -83,7 +95,40 @@ impl Dimensions for GridSize {
     }
 }
 
+/// A busca aberta num terminal.
+struct Find {
+    input: Entity<InputState>,
+    query: Vec<char>,
+    hits: Vec<Hit>,
+    /// O achado em que a pessoa está.
+    at: Option<usize>,
+    /// Quantas linhas já tinham subido quando `hits` foi feito: com texto novo, tudo sobe.
+    history: usize,
+    /// De onde a busca começou, para voltar a partir dali a cada letra.
+    from: GridPoint,
+    /// Já há uma recontagem marcada.
+    waiting: bool,
+}
+
+impl Find {
+    /// As linhas que subiram desde a última contagem mudam o lugar de tudo.
+    fn follow(&mut self, history: usize) {
+        let up = history as i32 - self.history as i32;
+        self.history = history;
+        self.from.line -= up;
+        for hit in &mut self.hits {
+            hit.start.line -= up;
+            hit.end.line -= up;
+        }
+    }
+
+    fn current(&self) -> Option<Hit> {
+        Some(self.hits[self.at?])
+    }
+}
+
 pub struct Terminal {
+    find: Option<Find>,
     term: Arc<FairMutex<Term<Listener>>>,
     pty: EventLoopSender,
     focus: FocusHandle,
@@ -273,6 +318,7 @@ impl Terminal {
         .detach();
 
         Self {
+            find: None,
             term,
             pty,
             focus: cx.focus_handle(),
@@ -326,6 +372,7 @@ impl Terminal {
             Event::TextAreaSizeRequest(format) => {
                 self.write(format(self.size.window_size()).into_bytes())
             }
+            Event::Wakeup => self.recount_soon(cx),
             Event::Exit | Event::ChildExit(_) => cx.emit(TerminalEvent::Exited),
             // ClipboardLoad fica sem resposta de propósito: um programa não
             // deve ler o que você copiou sem você colar.
@@ -343,6 +390,8 @@ impl Terminal {
     /// Digitação do usuário: volta para o fim da rolagem e limpa a seleção.
     fn input(&mut self, bytes: impl Into<Cow<'static, [u8]>>, cx: &mut Context<Self>) {
         self.used = true;
+        // voltou a escrever: a busca acabou
+        self.find = None;
         let mut term = self.term.lock();
         term.scroll_display(Scroll::Bottom);
         term.selection = None;
@@ -418,6 +467,230 @@ impl Terminal {
     fn page_down(&mut self, _: &PageDown, _: &mut Window, cx: &mut Context<Self>) {
         self.term.lock().scroll_display(Scroll::PageDown);
         cx.notify();
+    }
+
+    /// Abre a busca, ou volta para ela.
+    fn open_find(&mut self, _: &Search, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(find) = &self.find {
+            find.input.update(cx, |input, cx| {
+                input.select_all(window, cx);
+                input.focus(window, cx);
+            });
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Buscar no terminal"));
+        input.update(cx, |input, cx| input.focus(window, cx));
+        cx.subscribe(&input, |this, input, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::Change) {
+                let query = find::query(&input.read(cx).value());
+                if let Some(find) = &mut this.find {
+                    find.query = query;
+                    find.at = None;
+                }
+                this.recount();
+                this.step(true, cx);
+            }
+        })
+        .detach();
+        let term = self.term.lock();
+        let bottom = term.bottommost_line() - term.grid().display_offset();
+        let from = GridPoint::new(bottom, Column(term.columns() - 1));
+        let history = term.history_size();
+        drop(term);
+        self.find = Some(Find {
+            input,
+            query: Vec::new(),
+            hits: Vec::new(),
+            at: None,
+            history,
+            from,
+            waiting: false,
+        });
+        cx.notify();
+    }
+
+    fn close_find(&mut self, _: &FindClose, window: &mut Window, cx: &mut Context<Self>) {
+        // a tela fica onde está: a pessoa achou o que queria ler
+        self.find = None;
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Procura de novo em tudo, sem sair do achado em que a pessoa está.
+    fn recount(&mut self) {
+        let Some(find) = &mut self.find else {
+            return;
+        };
+        let term = self.term.lock();
+        find.follow(term.history_size());
+        let was = find.current();
+        find.hits = find::hits(
+            &term,
+            &find.query,
+            term.topmost_line(),
+            term.bottommost_line(),
+        );
+        find.at = was.and_then(|was| find.hits.iter().position(|h| *h == was));
+        // perdeu o lugar (o terminal encheu e apagou linhas antigas): continua dali perto
+        if let (Some(was), None) = (was, find.at) {
+            find.from = was.start;
+        }
+    }
+
+    /// Chegou texto: conta de novo daqui a pouco, e uma vez só se vier muito.
+    fn recount_soon(&mut self, cx: &mut Context<Self>) {
+        let Some(find) = &mut self.find else {
+            return;
+        };
+        if find.query.is_empty() || std::mem::replace(&mut find.waiting, true) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(RECOUNT).await;
+            this.update(cx, |this, cx| {
+                if let Some(find) = &mut this.find {
+                    find.waiting = false;
+                }
+                this.recount();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Vai para o achado de cima (o mais antigo) ou de baixo, dando a volta no fim.
+    fn step(&mut self, up: bool, cx: &mut Context<Self>) {
+        let rows = self.size.rows as i32;
+        let Some(find) = &mut self.find else {
+            return;
+        };
+        cx.notify();
+        let n = find.hits.len();
+        if n == 0 {
+            find.at = None;
+            return;
+        }
+        // os achados estão em ordem, de cima para baixo
+        let before = find.hits.partition_point(|h| h.start <= find.from);
+        let at = match (find.at, up) {
+            (Some(at), true) => (at + n - 1) % n,
+            (Some(at), false) => (at + 1) % n,
+            (None, true) => (before + n - 1) % n,
+            (None, false) => before % n,
+        };
+        find.at = Some(at);
+        let line = find.hits[at].start.line.0;
+        let mut term = self.term.lock();
+        let offset = term.grid().display_offset() as i32;
+        // as duas linhas de cima ficam atrás da barra da busca
+        if !(2..rows).contains(&(line + offset)) {
+            let middle = (rows / 2 - line).clamp(0, term.history_size() as i32);
+            term.scroll_display(Scroll::Delta(middle - offset));
+        }
+    }
+
+    fn find_up(&mut self, _: &FindUp, _: &mut Window, cx: &mut Context<Self>) {
+        self.recount();
+        self.step(true, cx);
+    }
+
+    fn find_down(&mut self, _: &FindDown, _: &mut Window, cx: &mut Context<Self>) {
+        self.recount();
+        self.step(false, cx);
+    }
+
+    /// Os achados que estão na tela, e qual é o atual.
+    fn marks(&self) -> Marks {
+        let Some(find) = self.find.as_ref().filter(|f| !f.query.is_empty()) else {
+            return Marks::default();
+        };
+        let term = self.term.lock();
+        let top = Line(-(term.grid().display_offset() as i32));
+        let bottom = top + (term.screen_lines() - 1);
+        // o texto pode ter andado desde a última contagem
+        let up = term.history_size() as i32 - find.history as i32;
+        let now = find.current().map(|mut h| {
+            h.start.line -= up;
+            h.end.line -= up;
+            h
+        });
+        Marks {
+            all: find::hits(&term, &find.query, top, bottom),
+            now,
+        }
+    }
+
+    /// Quantos achou, e em qual está. De baixo para cima, como a busca anda.
+    fn count(&self) -> String {
+        match &self.find {
+            Some(f) if f.query.is_empty() => String::new(),
+            Some(f) if f.hits.is_empty() => "nada".into(),
+            Some(f) => match f.at {
+                Some(at) => format!("{} de {}", f.hits.len() - at, f.hits.len()),
+                None => f.hits.len().to_string(),
+            },
+            None => String::new(),
+        }
+    }
+
+    fn render_find(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let find = self.find.as_ref()?;
+        let p = theme::palette();
+        let count = self.count();
+        let color = if count == "nada" { p.red } else { p.subtext };
+        let bar = div()
+            .key_context("Find")
+            .debug_selector(|| "busca-terminal".into())
+            .on_action(cx.listener(Self::find_up))
+            .on_action(cx.listener(Self::find_down))
+            .on_action(cx.listener(Self::close_find))
+            .occlude()
+            .absolute()
+            .top_0()
+            .right_0()
+            .w(px(340.0))
+            .max_w_full()
+            .p_1()
+            .pr_3()
+            .flex()
+            .items_center()
+            .gap_2()
+            .rounded(theme::small_radius())
+            .border_1()
+            .border_color(theme::c(p.surface1))
+            .bg(theme::c(p.mantle))
+            .text_size(px(12.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&find.input).appearance(false).small()),
+            )
+            .child(div().flex_none().text_color(theme::c(color)).child(count))
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(theme::c(p.overlay0))
+                    .child("↑↓"),
+            );
+        Some(bar)
+    }
+
+    #[cfg(test)]
+    pub fn finding(&self) -> Option<String> {
+        self.find.as_ref().map(|_| self.count())
+    }
+
+    /// O texto do achado atual, do jeito que aparece na tela. Vazio se estiver fora dela.
+    #[cfg(test)]
+    pub fn found(&self) -> String {
+        let marks = self.marks();
+        let Some(now) = marks.now.filter(|n| marks.all.contains(n)) else {
+            return String::new();
+        };
+        let term = self.term.lock();
+        term.bounds_to_string(now.start, GridPoint::new(now.end.line, term.last_column()))
     }
 
     /// Célula embaixo do mouse: coluna, linha da tela e lado da célula.
@@ -591,7 +864,8 @@ impl Focusable for Terminal {
 
 impl Render for Terminal {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+        let find = self.render_find(cx);
+        let screen = div()
             .size_full()
             .key_context("Terminal")
             .track_focus(&self.focus)
@@ -604,7 +878,14 @@ impl Render for Terminal {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_scroll(cx.listener(Self::scroll))
-            .child(Screen(cx.entity()))
+            .child(Screen(cx.entity()));
+        // a barra fica ao lado, e não dentro: o que se digita nela não vai para o shell
+        div()
+            .relative()
+            .size_full()
+            .on_action(cx.listener(Self::open_find))
+            .child(screen)
+            .children(find)
     }
 }
 
@@ -705,6 +986,13 @@ struct Run {
     flags: Flags,
 }
 
+/// O que a busca pinta na tela.
+#[derive(Default)]
+struct Marks {
+    all: Vec<Hit>,
+    now: Option<Hit>,
+}
+
 struct Frame {
     backgrounds: Vec<(usize, usize, usize, Hsla)>, // linha, coluna, células, cor
     lines: Vec<(usize, usize, ShapedLine)>,
@@ -768,7 +1056,10 @@ impl Element for Screen {
         });
 
         let terminal = self.0.read(cx);
-        let (runs, mut frame) = snapshot(&terminal.term.lock(), cell_w);
+        let (runs, mut frame) = {
+            let marks = terminal.marks();
+            snapshot(&terminal.term.lock(), &marks, cell_w)
+        };
         for run in runs {
             let mut font = theme::mono();
             if run.flags.contains(Flags::BOLD) {
@@ -935,7 +1226,7 @@ impl Element for Screen {
 }
 
 /// Copia o que está na tela, juntando células vizinhas de mesmo estilo.
-fn snapshot<T: EventListener>(term: &Term<T>, cell_w: Pixels) -> (Vec<Run>, Frame) {
+fn snapshot<T: EventListener>(term: &Term<T>, marks: &Marks, cell_w: Pixels) -> (Vec<Run>, Frame) {
     let p = theme::palette();
     let content = term.renderable_content();
     let offset = content.display_offset as i32;
@@ -943,6 +1234,7 @@ fn snapshot<T: EventListener>(term: &Term<T>, cell_w: Pixels) -> (Vec<Run>, Fram
     let mut runs: Vec<Run> = Vec::new();
     let mut backgrounds: Vec<(usize, usize, usize, Hsla)> = Vec::new();
     let mut boxes = Vec::new();
+    let mut hits = marks.all.iter().peekable();
 
     for cell in content.display_iter {
         let row = (cell.point.line.0 + offset) as usize;
@@ -957,8 +1249,18 @@ fn snapshot<T: EventListener>(term: &Term<T>, cell_w: Pixels) -> (Vec<Run>, Fram
         if selected {
             bg = p.surface1;
         }
-        if bg != p.base {
-            let color = theme::c(bg);
+        // os dois vêm na mesma ordem, então basta olhar o próximo
+        while hits.next_if(|h| h.end < cell.point).is_some() {}
+        let hit = hits.peek().filter(|h| h.contains(cell.point));
+        let now = hit.is_some() && hit.copied() == marks.now.as_ref();
+        if now {
+            (fg, bg) = (p.on_accent, p.peach);
+        }
+        if bg != p.base || hit.is_some() {
+            let color = match hit {
+                Some(_) if !now => theme::c(p.yellow).opacity(0.3),
+                _ => theme::c(bg),
+            };
             match backgrounds.last_mut() {
                 Some((r, c, n, k)) if *r == row && *c + *n == col && *k == color => *n += 1,
                 _ => backgrounds.push((row, col, 1, color)),

@@ -17,6 +17,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/main.rs` | argumentos, cria a janela |
 | `src/workspace.rs` | junta tudo: tiles, barras, atalhos (`bind_keys`), `commands()`, o que abre por cima (`Overlay`) |
 | `src/menu.rs` | menu iniciar, em três abas |
+| `src/find.rs` | achar um texto no que já passou no terminal |
 | `src/tutorial.rs` | o tutorial: os passos e como saber que foram feitos |
 | `src/session.rs` | o que estava aberto, guardado em `~/.local/state/latty/sessao.json` |
 | `src/strip.rs` | a fita de tiles, só matemática, sem tela |
@@ -145,6 +146,10 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Menu iniciar:** três abas (`tabs`), com a altura da maior, para não pular. Nunca passa do tamanho da janela; a lista
   rola até a linha escolhida. Linha nova: `ACTIONS`, `LOOK` ou `BEHAVIOR`, em `menu.rs`. `HIDDEN` são letras que
   funcionam sem aparecer; na tela de início, o mesmo com `Row::hidden`.
+- **Busca no terminal:** `find::hits` lê as células direto, juntando as linhas quebradas. Para pintar, procura só no que
+  está na tela, a cada desenho; a lista inteira é refeita quando o texto da busca muda, ao andar e, com texto chegando,
+  a cada 0,3 s. Os números das linhas mudam quando o texto sobe: `Find::follow` acerta. A barra fica fora do contexto
+  `Terminal`, senão as teclas iriam para o shell.
 - **Tutorial:** `Tutorial::look` compara a janela (`Seen`) do começo do passo com a de agora, a cada `notify`. Não olha a
   tecla, e sim o resultado: vale também pelo mouse ou pela lista de comandos. Passo novo: `STEPS`. O cartão ocupa um
   espaço próprio (`HEIGHT`) embaixo dos tiles, sem pegar o teclado.

@@ -148,11 +148,13 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(with_mod("/"), input::ToggleComments, code),
         KeyBinding::new(with_mod("."), input::ToggleCodeActions, code),
     ]);
-    keys.push(KeyBinding::new(
-        with_mod("shift-f"),
-        input::Search,
-        Some("Latty > Input"),
-    ));
+    for context in ["Latty > Input", "Terminal"] {
+        keys.push(KeyBinding::new(
+            with_mod("shift-f"),
+            input::Search,
+            Some(context),
+        ));
+    }
 
     let (copy, paste) = if cfg!(target_os = "macos") {
         ("cmd-c", "cmd-v")
@@ -164,6 +166,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(paste, terminal::Paste, Some("Terminal")),
         KeyBinding::new("shift-pageup", terminal::PageUp, Some("Terminal")),
         KeyBinding::new("shift-pagedown", terminal::PageDown, Some("Terminal")),
+        KeyBinding::new("enter", terminal::FindUp, Some("Find > Input")),
+        KeyBinding::new("up", terminal::FindUp, Some("Find > Input")),
+        KeyBinding::new("shift-enter", terminal::FindDown, Some("Find > Input")),
+        KeyBinding::new("down", terminal::FindDown, Some("Find > Input")),
+        KeyBinding::new("escape", terminal::FindClose, Some("Find > Input")),
         KeyBinding::new("escape", ToggleHelp, Some("Help")),
         KeyBinding::new("right", shortcuts::Next, Some("Help")),
         KeyBinding::new("left", shortcuts::Previous, Some("Help")),
@@ -397,7 +404,11 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Git", "G", Box::new(ToggleGit)),
         ("O que o Claude mudou", "R", Box::new(ReviewClaude)),
         ("Salvar", "S", Box::new(Save)),
-        ("Buscar no arquivo", "Shift F", Box::new(input::Search)),
+        (
+            "Buscar no arquivo ou terminal",
+            "Shift F",
+            Box::new(input::Search),
+        ),
         ("Rodar o código", "F5", Box::new(Run)),
         ("Sugestões", "Ctrl espaço", Box::new(input::ShowCompletions)),
         (

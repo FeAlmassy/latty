@@ -356,6 +356,120 @@ fn clicar_no_link_abre_o_navegador(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn buscar_no_terminal(cx: &mut TestAppContext) {
+    let dir = project();
+    let (w, cx) = open(dir.path(), Start::Terminal, cx);
+    cx.simulate_keystrokes("escape");
+    w.update_in(cx, |w, window, cx| {
+        let command =
+            "sh -c 'for i in $(seq 1 300); do echo \"linha $i ação\"; done; echo fim; exec cat'";
+        w.new_terminal(Some(command), false, window, cx)
+    });
+    let t = w.read_with(cx, |w, _| w.focused_terminal().unwrap());
+    wait(&t, cx, "o texto", |s| s.contains("fim"));
+    let state = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        t.read_with(cx, |t, _| (t.finding(), t.found().trim_end().to_string()))
+    };
+    let at = |count: &str, text: &str| (Some(count.to_string()), text.to_string());
+    assert_eq!(state(cx).0, None);
+    cx.simulate_keystrokes("cmd-shift-f");
+    assert_eq!(state(cx), at("", ""));
+    // começa pelo mais recente; sem acento também acha
+    cx.simulate_input("ACAO");
+    assert_eq!(state(cx), at("1 de 300", "ação"));
+    cx.simulate_keystrokes("cmd-a");
+    // o que passou há muito tempo aparece na tela
+    cx.simulate_input("linha 7 ");
+    assert_eq!(state(cx), at("1 de 1", "linha 7 ação"));
+    assert!(t.read_with(cx, |t, _| t.screen()).contains("linha 7 ação"));
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("linha 29");
+    assert_eq!(state(cx), at("1 de 11", "linha 299 ação"));
+    cx.simulate_keystrokes("enter up");
+    assert_eq!(state(cx), at("3 de 11", "linha 297 ação"));
+    cx.simulate_keystrokes("shift-enter down down");
+    // deu a volta: do mais novo para o mais antigo
+    assert_eq!(state(cx), at("11 de 11", "linha 29 ação"));
+    cx.simulate_input("x");
+    assert_eq!(state(cx), at("nada", ""));
+    // nada do que se digitou foi para o programa, e Esc não sai do lugar
+    cx.simulate_keystrokes("backspace down escape");
+    assert_eq!(state(cx).0, None);
+    let screen = t.read_with(cx, |t, _| t.screen());
+    assert!(
+        !screen.contains("ACAO") && !screen.contains("fim"),
+        "{screen}"
+    );
+    // texto novo chegando com a busca aberta: conta de novo
+    cx.simulate_input("linha 29 nova");
+    wait(&t, cx, "o que digitei", |s| s.contains("linha 29 nova"));
+    cx.simulate_keystrokes("cmd-shift-f");
+    cx.simulate_input("linha 29 nova");
+    assert_eq!(state(cx).0.as_deref(), Some("1 de 1"));
+    // o teclado volta ao terminal: digitar fecha a busca
+    cx.simulate_keystrokes("cmd-left cmd-right");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(state(cx).0, None);
+}
+
+/// A busca em fotos: `cargo test -p latty foto_busca -- --ignored`
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; rode quando mexer no visual"]
+fn foto_busca() {
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = project();
+    let before = (*latty_base::config::get()).clone();
+    for theme in ["mocha", "papel"] {
+        let mut c = before.clone();
+        c.tema = theme.into();
+        latty_base::config::set(c);
+        cx.update(latty_base::theme::init);
+        let window = cx
+            .open_window(size(px(1000.0), px(600.0)), |window, cx| {
+                let root = dir.path().into();
+                let w = cx.new(|cx| {
+                    let mut w = new_workspace(root, Start::Folder, window, cx);
+                    let command = "sh -c 'for i in $(seq 1 90); do echo \"[$i] compilando: erro na ação $i, erro de novo\"; done; exec cat'";
+                    w.new_terminal(Some(command), false, window, cx);
+                    w
+                });
+                cx.new(|cx| crate::frame(w, window, cx))
+            })
+            .unwrap();
+        let mut keys = "cmd-shift-f e r r o enter enter enter enter enter".split(' ');
+        for i in 0..110 {
+            cx.advance_clock(Duration::from_millis(25));
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(25));
+            cx.update_window(window.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+                if i >= 80
+                    && let Some(key) = keys.next()
+                {
+                    window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+                }
+            })
+            .unwrap();
+        }
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(out.join(format!("48-busca-terminal-{theme}.png")))
+            .unwrap();
+    }
+    latty_base::config::set(before);
+}
+
+#[gpui::test]
 fn clicar_no_arquivo_abre_na_linha(cx: &mut TestAppContext) {
     let dir = project();
     std::fs::write(dir.path().join("c.txt"), "1\n2\n3\n4\n").unwrap();

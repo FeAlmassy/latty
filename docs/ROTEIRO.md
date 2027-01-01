@@ -99,10 +99,12 @@
 - [x] Menu iniciar em três abas e tela de início mais enxuta
 - [x] Tutorial dos tiles e dos atalhos, praticando na janela
 
+## Feito na v0.30.0
+- [x] Buscar no que já passou no terminal
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)
-- [ ] Buscar no que já passou no terminal
 - [ ] Notebooks: sugestões e erros dentro das células, busca, fórmulas
 - [ ] Usar no dia a dia e corrigir o que incomodar
 

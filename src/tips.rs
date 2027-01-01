@@ -11,6 +11,23 @@ fn open_it() -> Tip {
     }
 }
 
+/// O nome do atalho com a tecla principal que está nas preferências.
+fn main(cmd: &'static str, alt: &'static str, ctrl: &'static str) -> &'static str {
+    match config::get().tecla.as_str() {
+        "cmd" => cmd,
+        "ctrl" => ctrl,
+        _ => alt,
+    }
+}
+
+fn search() -> Tip {
+    Tip::run(
+        main("Cmd Shift F", "Alt Shift F", "Ctrl Shift F"),
+        "buscar no que já passou",
+        input::Search,
+    )
+}
+
 /// Comandos do terminal. Escolher um só escreve; quem aperta Enter é a pessoa.
 pub fn terminal() -> Vec<Tip> {
     let cmd = |key: &'static str, what, text| Tip {
@@ -34,6 +51,7 @@ pub fn terminal() -> Vec<Tip> {
         cmd("clear", "limpar a tela", "clear"),
         Tip::show("Tab", "completar"),
         Tip::show("↑", "comando anterior"),
+        search(),
         Tip::show("Ctrl R", "buscar no histórico"),
         Tip::show("Ctrl C", "parar o programa"),
         open_it(),
@@ -50,6 +68,7 @@ pub fn claude() -> Vec<Tip> {
         Tip::show("Shift Enter", "pular linha"),
         Tip::show("Esc", "interromper"),
         Tip::show("Cmd R", "ver o que ele mudou"),
+        search(),
         open_it(),
         cmd("/clear", "conversa nova"),
         cmd("/resume", "voltar a uma conversa"),
@@ -101,11 +120,6 @@ pub fn editor() -> Vec<Tip> {
         } else {
             other
         }
-    };
-    let main = |cmd, alt, ctrl| match config::get().tecla.as_str() {
-        "cmd" => cmd,
-        "ctrl" => ctrl,
-        _ => alt,
     };
     vec![
         Tip::run(

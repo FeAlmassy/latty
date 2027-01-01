@@ -2,6 +2,7 @@
 
 mod alerts;
 mod ansi;
+mod find;
 mod keys;
 mod links;
 #[cfg(target_os = "macos")]

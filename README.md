@@ -91,7 +91,7 @@ No Linux, troque `Cmd` por `Alt`.
 | `Cmd + G` | Git (mostra, foca, esconde) |
 | `Cmd + R` | o que o Claude mudou desde o seu último pedido |
 | `Cmd + S` | salvar |
-| `Cmd + Shift + F` | buscar no arquivo |
+| `Cmd + Shift + F` | buscar no arquivo, ou no que já passou no terminal |
 | `F5` ou `Shift + Enter` | salvar e rodar o arquivo aberto |
 | `Ctrl + espaço` | abrir as sugestões |
 | `F1` | explicar o nome no cursor |
@@ -209,6 +209,10 @@ depois. Mais no [README do lagit](https://github.com/FeAlmassy/lagit).
 **Terminal:** é o seu zsh de sempre, com tudo do `~/.zshrc` (menu no Tab, sugestões,
 cores). O prompt é só um `❯`: verde se deu certo, vermelho se deu erro. O do seu
 Starship volta desligando "Prompt minimalista" no menu iniciar. `Shift+PageUp/PageDown` rola, `Cmd+C/V` copia e cola.
+
+**Buscar no terminal (`Cmd + Shift + F`):** procura nas últimas 10 mil linhas, sem ligar para acentos e maiúsculas, a
+partir do mais recente. `Enter` ou `↑` vai para o anterior, `Shift + Enter` ou `↓` para o seguinte. `Esc` fecha e deixa a tela
+onde está; voltar a escrever no terminal leva ao fim. Em programas de tela cheia (`vim`, `htop`), procura só no que está à vista.
 
 **Links:** segure o `Cmd` e clique para abrir no navegador. Com o `Cmd` segurado, o link embaixo
 do mouse fica sublinhado. Vale nos terminais (também no Claude, no Gemini e no GPT), no editor e nos
