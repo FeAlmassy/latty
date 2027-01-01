@@ -121,6 +121,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   `Worked` quando termina um comando.
 - **Aparência:** `config::set` + `theme::init` + redesenhar. Só o programa de verdade chama
   `config::load`; sem isso (nos testes) nada é lido nem gravado na pasta do usuário.
+- **Menu iniciar:** `two_columns` decide se cabem duas colunas. O menu nunca passa do tamanho da janela; cada coluna
+  rola até a linha escolhida (`reveal`). Linha nova: `ACTIONS`, `LOOK` ou `BEHAVIOR`, em `menu.rs`.
 - **Prompt:** o latty grava `~/.cache/latty/prompt.toml` e aponta `STARSHIP_CONFIG` para ele. Os
   dotfiles do usuário não são tocados. Vale para terminais abertos depois da mudança.
 - **Git:** a cada 2 s, com a janela ativa, o tile lê o estado de novo. Comandos rodam em segundo

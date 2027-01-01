@@ -165,6 +165,8 @@ pub fn bind_keys(cx: &mut App) {
     for key in ["tab", "shift-tab", "ctrl-c", "ctrl-shift-i", "shift-f10"] {
         keys.push(KeyBinding::new(key, NoAction, Some("Terminal")));
     }
+    // no menu iniciar, o Tab troca de coluna
+    keys.push(KeyBinding::new("tab", NoAction, Some("Menu")));
     cx.bind_keys(keys);
     // por último: nas células, Shift+Enter não é o "rodar" do editor
     notebook::bind_keys(cx);

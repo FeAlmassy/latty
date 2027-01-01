@@ -1933,6 +1933,12 @@ fn menu_iniciar(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("left");
     assert_eq!(latty_base::config::get().cantos, before);
 
+    // o Tab troca de lado e volta
+    cx.simulate_keystrokes("escape cmd-, tab tab tab right");
+    assert_eq!(latty_base::config::get().tema, "tokyo");
+    cx.simulate_keystrokes("left");
+    assert_eq!(latty_base::config::get().tema, "mocha");
+
     // Gemini (aqui, o `cat` no lugar dele): abre, volta para ele e não abre outro.
     // Fica neste teste porque as preferências valem para todos ao mesmo tempo.
     let original = (*latty_base::config::get()).clone();
@@ -2030,6 +2036,32 @@ fn auxilios_do_zsh(cx: &mut TestAppContext) {
     assert!(!dir.path().join("nova").exists());
 }
 
+/// O menu iniciar cabe em qualquer janela, e a linha escolhida está sempre à vista.
+#[gpui::test]
+fn menu_iniciar_cabe(cx: &mut TestAppContext) {
+    let dir = project();
+    let (_w, cx) = open(dir.path(), Start::File(dir.path().join("a.txt")), cx);
+    for (width, height) in [(1440.0, 900.0), (1000.0, 500.0), (700.0, 400.0)] {
+        cx.simulate_resize(size(px(width), px(height)));
+        cx.simulate_keystrokes("cmd-,");
+        for _ in 0..22 {
+            cx.simulate_keystrokes("down");
+            cx.run_until_parked();
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            let menu = cx.debug_bounds("menu").unwrap();
+            let line = cx.debug_bounds("menu-linha").unwrap();
+            assert!(menu.top() >= px(0.0) && menu.bottom() <= px(height));
+            assert!(menu.left() >= px(0.0) && menu.right() <= px(width));
+            assert!(
+                line.top() >= menu.top() && line.bottom() <= menu.bottom(),
+                "linha escondida em {width}x{height}: {line:?} fora de {menu:?}"
+            );
+        }
+        cx.simulate_keystrokes("escape");
+    }
+}
+
 /// O menu iniciar como aparece ao abrir, com uma sessão para continuar.
 #[cfg(target_os = "macos")]
 #[test]
@@ -2057,25 +2089,31 @@ fn foto_menu() {
     };
     session.write(&file).unwrap();
     cx.update(|cx| cx.set_global(SessionFile(file)));
-    let window = cx
-        .open_window(size(px(1440.0), px(900.0)), |window, cx| {
-            let root = dir.path().into();
-            let w = cx.new(|cx| Workspace::new(root, Start::Terminal, window, cx));
-            cx.new(|cx| Root::new(w, window, cx))
+    for (name, width, height) in [
+        ("35-menu-continuar", 1440.0, 900.0),
+        ("35-menu-baixo", 1000.0, 450.0),
+        ("35-menu-estreito", 700.0, 600.0),
+    ] {
+        let window = cx
+            .open_window(size(px(width), px(height)), |window, cx| {
+                let root = dir.path().into();
+                let w = cx.new(|cx| Workspace::new(root, Start::Terminal, window, cx));
+                cx.new(|cx| Root::new(w, window, cx))
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
         })
         .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window.into(), |_, window, cx| {
-        window.refresh();
-        window.draw(cx).clear(cx);
-    })
-    .unwrap();
-    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
-    std::fs::create_dir_all(&out).unwrap();
-    cx.capture_screenshot(window.into())
-        .unwrap()
-        .save(out.join("35-menu-continuar.png"))
-        .unwrap();
+        let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+        std::fs::create_dir_all(&out).unwrap();
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(out.join(format!("{name}.png")))
+            .unwrap();
+    }
 }
 
 /// Um notebook de verdade em fotos: `NOTEBOOK=arquivo cargo test foto_notebook -- --ignored`
