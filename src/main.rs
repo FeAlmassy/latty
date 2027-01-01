@@ -1,7 +1,6 @@
 //! tpp (terminal plus plus): terminal, IDE (a Lide) e Git em tiles, tudo no teclado. Leia docs/ARQUITETURA.md.
 
 mod ansi;
-mod caps;
 mod keys;
 #[cfg(target_os = "macos")]
 mod mac;
@@ -10,6 +9,7 @@ mod shortcuts;
 mod strip;
 mod terminal;
 mod tips;
+mod walk;
 mod workspace;
 
 #[cfg(test)]

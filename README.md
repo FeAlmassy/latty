@@ -67,27 +67,27 @@ branch, quantos arquivos mudaram e o que falta enviar ou baixar. Acompanha o `cd
 avisa quando a pasta não é um repositório.
 
 No editor, ao lado de IDE, aparece o que as teclas estão fazendo: **INSERÇÃO** (escrevendo), **NORMAL**
-(depois do `Esc` ou de soltar o Caps), **ANDAR** (Caps segurado) e **PULAR**. É só informação: no
+(depois do `Esc` ou de andar), **ANDAR** (Shift segurado) e **PULAR**. É só informação: no
 NORMAL, digitar escreve do mesmo jeito.
 
 **Menu de atalhos (`Cmd + K`):** uma aba para cada parte do tpp, e abre na do tile em uso. `←` `→`
 trocam de aba. O `Cmd + J` lista só os do tile em uso, para escolher: no terminal ele **escreve** o
 comando (`ls`, `cd`, `mkdir`...), e o `Enter` é sempre seu.
 
-**Caps Lock segurado, no editor** (um toque só continua sendo `Esc`):
+**Shift segurado, no editor** (as maiúsculas ficam com o Caps Lock; símbolos como `(` e `?` seguem normais):
 
 | Tecla | Ação |
 |---|---|
 | `W` `A` `S` `D` | andar |
 | `Q` / `E` | palavra anterior / próxima |
-| `Shift` + essas | selecionar |
+| `Option` + essas | selecionar (no Linux, `Ctrl`) |
 | `R` / `F` | mover a linha para cima / para baixo |
 | `C` / `X` | duplicar / apagar a linha |
 | `V` | selecionar o próximo igual, para mudar todos juntos |
-| `espaço` | pular: digite as primeiras letras do lugar e depois a letra laranja |
+| `G` | pular: digite as primeiras letras do lugar e depois a letra laranja |
 
-As teclas mudam na parte `[caps]` do `config.toml`. No Mac, o Caps Lock precisa estar como Esc em
-Ajustes → Teclado → Atalhos de Teclado → Teclas Modificadoras.
+As teclas mudam na parte `[andar]` do `config.toml`. Vale só no texto do editor: nas buscas, no
+terminal e no Git, o Shift continua fazendo maiúsculas.
 
 **Copiar com o mouse:** o que você seleciona já fica copiado, no terminal e no editor. Para
 limitar ao terminal ou desligar, use o menu iniciar.

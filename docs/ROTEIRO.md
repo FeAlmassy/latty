@@ -45,6 +45,9 @@
 ## Feito na v0.10.0
 - [x] NORMAL, INSERÇÃO e ANDAR ao lado de IDE, na barra de baixo
 
+## Feito na v0.11.0
+- [x] Andar segurando o Shift, no lugar do Caps Lock
+
 ## Próximo
 - [ ] Usar no dia a dia e corrigir o que incomodar
 - [ ] Git, parte 4: tela para resolver conflitos, stash

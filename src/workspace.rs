@@ -14,8 +14,8 @@ use std::{
 
 use gpui::{
     Action, AnyElement, App, Context, Div, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
-    KeyUpEvent, Keystroke, MouseButton, NoAction, PromptLevel, SharedString, Window, div,
-    prelude::*, px,
+    Keystroke, ModifiersChangedEvent, MouseButton, NoAction, PromptLevel, SharedString, Window,
+    div, prelude::*, px,
 };
 
 use gpui_component::input;
@@ -34,12 +34,11 @@ use tpp_base::{
 };
 
 use crate::{
-    caps,
     menu::{self, Menu, MenuEvent},
     shortcuts::{self, Keys, Page},
     strip::{Dir, Rect, Strip, TileId},
     terminal::{self, Terminal, TerminalEvent},
-    tips,
+    tips, walk,
 };
 
 gpui::actions!(
@@ -336,10 +335,8 @@ pub struct Workspace {
     runner: Option<(TileId, TileId)>,
     /// Lugares de onde se pulou para uma definição.
     trail: Vec<Jump>,
-    /// O Caps Lock (ou Esc) está segurado no editor; `true` se já serviu para algo.
-    caps: Option<bool>,
-    /// O Esc que estamos apertando no lugar da pessoa não conta.
-    replaying: bool,
+    /// O Shift está segurado: no editor, as letras andam.
+    shift: bool,
     overlay: Overlay,
     notice: Option<SharedString>,
     notice_n: usize,
@@ -364,8 +361,7 @@ impl Workspace {
             git: None,
             runner: None,
             trail: Vec::new(),
-            caps: None,
-            replaying: false,
+            shift: false,
             overlay: Overlay::None,
             notice: None,
             notice_n: 0,
@@ -382,7 +378,7 @@ impl Workspace {
         .detach();
         // quem solta a tecla em outro programa não avisa aqui
         cx.observe_window_activation(window, |this, _, cx| {
-            this.caps = None;
+            this.shift = false;
             cx.notify();
         })
         .detach();
@@ -971,77 +967,67 @@ impl Workspace {
     /// Vê cada tecla antes de todos. Devolve se ela para por aqui.
     fn intercept(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // vazia: um acento que ainda espera a letra
-        if self.replaying || key.key.is_empty() {
+        if key.key.is_empty() {
             return false;
         }
         let editor = self.editor().map(|(_, e)| e.clone());
         let Some(editor) = editor.filter(|e| e.focus_handle(cx).is_focused(window)) else {
-            self.caps = None;
             return false;
         };
         let m = key.modifiers;
-        if m.platform || m.control || m.alt {
-            self.caps = None;
-            editor.update(cx, |e, cx| e.stop_hop(cx));
-            return false;
-        }
-        if key.key == "escape" && !m.shift {
-            // segurado, o sistema repete a tecla: só a primeira conta
-            let hopping = editor.update(cx, |e, cx| {
+        let plain = !m.platform && !m.control && !m.alt;
+        if key.key == "escape" && plain {
+            cx.notify();
+            return editor.update(cx, |e, cx| {
                 e.set_writing(false);
                 e.stop_hop(cx)
             });
-            self.caps.get_or_insert(hopping);
-            cx.notify();
-            return true;
         }
         if editor.read(cx).hopping().is_some() {
+            cx.notify();
+            if !plain {
+                editor.update(cx, |e, cx| e.stop_hop(cx));
+                return false;
+            }
             let text = match key.key.as_str() {
                 "space" => Some(" "),
                 k if k.chars().count() == 1 => Some(key.key_char.as_deref().unwrap_or(k)),
                 _ => None,
             };
-            cx.notify();
             return editor.update(cx, |e, cx| e.hop_key(&key.key, text, cx));
         }
-        let Some(used) = &mut self.caps else {
-            let writes = key.key.chars().count() == 1
-                || matches!(
-                    key.key.as_str(),
-                    "space" | "enter" | "tab" | "backspace" | "delete"
-                );
-            if writes && editor.update(cx, |e, _| e.set_writing(true)) {
+        if let Some(select) = walk::on(&m) {
+            let action = walk::find(&key.key, select);
+            // letra sem função não escreve nada; símbolos, setas e Enter seguem normais
+            let mut chars = key.key.chars();
+            let letter =
+                matches!((chars.next(), chars.next()), (Some(c), None) if c.is_alphabetic());
+            if action.is_some() || letter {
+                self.shift = true;
                 cx.notify();
+                match action {
+                    Some(walk::Do::Act(action)) => {
+                        editor.update(cx, |e, _| e.set_writing(false));
+                        window.dispatch_action(action, cx);
+                    }
+                    Some(walk::Do::Hop) => editor.update(cx, |e, cx| {
+                        e.set_writing(false);
+                        e.start_hop(cx)
+                    }),
+                    None => {}
+                }
+                return true;
             }
-            return false;
-        };
-        *used = true;
-        match caps::find(&key.key, m.shift) {
-            Some(caps::Do::Act(action)) => window.dispatch_action(action, cx),
-            Some(caps::Do::Hop) => editor.update(cx, |e, cx| e.start_hop(cx)),
-            // letra sem função não escreve nada; setas, Enter etc. seguem normais
-            None => return key.key.chars().count() == 1 || key.key == "space",
         }
-        true
-    }
-
-    /// Soltou uma tecla. Um toque no Caps, sem mais nada, é um Esc.
-    fn key_up(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
-        if key.key != "escape" {
-            return;
+        let writes = key.key.chars().count() == 1
+            || matches!(
+                key.key.as_str(),
+                "space" | "enter" | "tab" | "backspace" | "delete"
+            );
+        if plain && writes && editor.update(cx, |e, _| e.set_writing(true)) {
+            cx.notify();
         }
-        let used = self.caps.take();
-        cx.notify();
-        let editor = self.editor().map(|(_, e)| e.focus_handle(cx));
-        if used != Some(false) || !editor.is_some_and(|f| f.is_focused(window)) {
-            return;
-        }
-        let (weak, key) = (cx.weak_entity(), key.clone());
-        window.defer(cx, move |window, cx| {
-            weak.update(cx, |this, _| this.replaying = true).ok();
-            window.dispatch_keystroke(key, cx);
-            weak.update(cx, |this, _| this.replaying = false).ok();
-        });
+        false
     }
 
     /// O menu de atalhos, na aba do tile em uso.
@@ -1078,8 +1064,8 @@ impl Workspace {
         let pages = vec![
             page("Código", tips::editor()),
             Page {
-                name: "Caps Lock",
-                keys: caps::list(),
+                name: "Andar",
+                keys: walk::list(),
             },
             Page {
                 name: "Geral",
@@ -1622,7 +1608,7 @@ impl Workspace {
         let e = e.read(cx);
         Some(if e.hopping().is_some() {
             ("PULAR", theme::PEACH)
-        } else if self.caps.is_some() {
+        } else if self.shift {
             ("ANDAR", theme::MAUVE)
         } else if e.writing() {
             ("INSERÇÃO", theme::GREEN)
@@ -1891,19 +1877,22 @@ impl Render for Workspace {
                 $d$(.on_action(cx.listener(|$this, _: &$action, $window, $cx| { $body; })))*
             };
         }
-        let root =
-            div()
-                .size_full()
-                .key_context("Tpp")
-                .capture_key_up(cx.listener(|this, e: &KeyUpEvent, window, cx| {
-                    this.key_up(&e.keystroke, window, cx)
-                }))
-                .flex()
-                .flex_col()
-                .bg(theme::c(theme::BASE).opacity(config::get().opacidade))
-                .font(theme::mono())
-                .text_size(px(14.0))
-                .text_color(theme::c(theme::TEXT));
+        let root = div()
+            .size_full()
+            .key_context("Tpp")
+            .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, cx| {
+                let on = walk::on(&e.modifiers).is_some();
+                if this.shift != on {
+                    this.shift = on;
+                    cx.notify();
+                }
+            }))
+            .flex()
+            .flex_col()
+            .bg(theme::c(theme::BASE).opacity(config::get().opacidade))
+            .font(theme::mono())
+            .text_size(px(14.0))
+            .text_color(theme::c(theme::TEXT));
         on!(root,
             FocusLeft => |this, window, cx| { this.strip.move_focus(Dir::Left); this.sync(window, cx) },
             FocusRight => |this, window, cx| { this.strip.move_focus(Dir::Right); this.sync(window, cx) },

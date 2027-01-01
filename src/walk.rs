@@ -1,14 +1,14 @@
-//! Segurar o Caps Lock no editor: as teclas da mão esquerda andam e mexem em
-//! linhas. No Mac do usuário o Caps já chega como Esc, então vale para os dois.
+//! Segurar o Shift no editor: as letras da mão esquerda andam e mexem em linhas.
+//! As maiúsculas ficam com o Caps Lock. Símbolos com Shift escrevem normalmente.
 
-use gpui::Action;
+use gpui::{Action, Modifiers};
 use gpui_base::actions::{SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_component::input::{
     CopyLineDown, DeleteLine, MoveDown, MoveLeft, MoveLineDown, MoveLineUp, MoveRight,
     MoveToNextWord, MoveToPreviousWord, MoveUp, SelectNextOccurrence, SelectToNextWordEnd,
     SelectToPreviousWordStart,
 };
-use tpp_base::config::{self, Caps};
+use tpp_base::config::{self, Walk};
 
 pub enum Do {
     Act(Box<dyn Action>),
@@ -16,12 +16,29 @@ pub enum Do {
     Hop,
 }
 
-/// O que a tecla faz com o Caps segurado.
-pub fn find(key: &str, shift: bool) -> Option<Do> {
-    let c = &config::get().caps;
+/// A tecla que, junto com o Shift, seleciona. No Linux o Alt já é dos tiles.
+const SELECT: &str = if cfg!(target_os = "macos") {
+    "Option"
+} else {
+    "Ctrl"
+};
+
+/// Com estes modificadores as letras andam? `Some(true)` se também selecionam.
+pub fn on(m: &Modifiers) -> Option<bool> {
+    let (select, other) = if cfg!(target_os = "macos") {
+        (m.alt, m.control)
+    } else {
+        (m.control, m.alt)
+    };
+    (m.shift && !m.platform && !other).then_some(select)
+}
+
+/// O que a tecla faz com o Shift segurado.
+pub fn find(key: &str, select: bool) -> Option<Do> {
+    let c = &config::get().andar;
     let key = if key == "space" { "espaco" } else { key };
-    let pick = |plain: Box<dyn Action>, select: Box<dyn Action>| {
-        Some(Do::Act(if shift { select } else { plain }))
+    let pick = |plain: Box<dyn Action>, selecting: Box<dyn Action>| {
+        Some(Do::Act(if select { selecting } else { plain }))
     };
     let act = |a: Box<dyn Action>| Some(Do::Act(a));
     match key {
@@ -48,7 +65,7 @@ pub fn find(key: &str, shift: bool) -> Option<Do> {
 
 /// Para o menu de atalhos.
 pub fn list() -> Vec<(String, String)> {
-    let Caps {
+    let Walk {
         cima,
         baixo,
         esquerda,
@@ -61,7 +78,7 @@ pub fn list() -> Vec<(String, String)> {
         apagar,
         proximo_igual,
         pular,
-    } = &config::get().caps;
+    } = &config::get().andar;
     let name = |k: &str| {
         if k == "espaco" {
             "espaço".to_string()
@@ -83,9 +100,9 @@ pub fn list() -> Vec<(String, String)> {
         (proximo_igual, "selecionar o próximo igual"),
         (pular, "pular para um ponto da tela"),
     ]
-    .map(|(k, what)| (format!("Caps {}", name(k)), what.to_string()))
+    .map(|(k, what)| (format!("Shift {}", name(k)), what.to_string()))
     .into();
-    all.push(("Caps Shift".into(), "andando, seleciona".into()));
-    all.push(("Caps (toque)".into(), "Esc".into()));
+    all.push((format!("Shift {SELECT}"), "andando, seleciona".into()));
+    all.push(("Caps Lock".into(), "letras maiúsculas".into()));
     all
 }

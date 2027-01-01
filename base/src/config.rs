@@ -8,10 +8,10 @@ use std::{
 
 use serde::Deserialize;
 
-/// Teclas que valem com o Caps Lock segurado: uma letra, ou "espaco".
+/// Teclas que valem com o Shift segurado: uma letra, ou "espaco".
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct Caps {
+pub struct Walk {
     pub cima: String,
     pub baixo: String,
     pub esquerda: String,
@@ -26,7 +26,7 @@ pub struct Caps {
     pub pular: String,
 }
 
-impl Default for Caps {
+impl Default for Walk {
     fn default() -> Self {
         Self {
             cima: "w".into(),
@@ -40,12 +40,12 @@ impl Default for Caps {
             duplicar: "c".into(),
             apagar: "x".into(),
             proximo_igual: "v".into(),
-            pular: "espaco".into(),
+            pular: "g".into(),
         }
     }
 }
 
-impl Caps {
+impl Walk {
     fn check(&self) -> Result<(), String> {
         let all = [
             &self.cima,
@@ -65,11 +65,11 @@ impl Caps {
             let one = key.chars().count() == 1 && key.to_lowercase() == **key && *key != " ";
             if !one && *key != "espaco" {
                 return Err(format!(
-                    "em [caps], use uma letra minúscula ou espaco, não \"{key}\""
+                    "em [andar], use uma letra minúscula ou espaco, não \"{key}\""
                 ));
             }
             if all[..i].contains(key) {
-                return Err(format!("em [caps], a tecla \"{key}\" aparece duas vezes"));
+                return Err(format!("em [andar], a tecla \"{key}\" aparece duas vezes"));
             }
         }
         Ok(())
@@ -108,7 +108,9 @@ pub struct Config {
     pub formatar_ao_salvar: bool,
     /// Mostra o menu iniciar quando o tpp abre sem arquivo nem pasta.
     pub menu_ao_abrir: bool,
-    pub caps: Caps,
+    /// O nome antigo, [caps], ainda vale.
+    #[serde(alias = "caps")]
+    pub andar: Walk,
 }
 
 impl Default for Config {
@@ -138,7 +140,7 @@ impl Default for Config {
             inteligencia: true,
             formatar_ao_salvar: true,
             menu_ao_abrir: true,
-            caps: Caps::default(),
+            andar: Walk::default(),
         }
     }
 }
@@ -170,7 +172,7 @@ fn parse(text: &str) -> Result<Config, String> {
     if fractions.iter().any(|f| !(0.01..=1.0).contains(f)) {
         return Err("passo e larguras devem ficar entre 0.01 e 1".into());
     }
-    c.caps.check()?;
+    c.andar.check()?;
     Ok(c)
 }
 
@@ -317,11 +319,14 @@ mod tests {
         assert!(parse("tecla = \"x\"").is_err());
         assert!(parse("opacidade = 3.0").is_err());
         assert!(parse("palavra_errada = 1").is_err());
-        assert_eq!(parse("[caps]\ncima = \"i\"").unwrap().caps.cima, "i");
+        for name in ["andar", "caps"] {
+            let c = parse(&format!("[{name}]\ncima = \"i\"")).unwrap();
+            assert_eq!(c.andar.cima, "i");
+        }
         // repetida, comprida ou maiúscula
-        assert!(parse("[caps]\ncima = \"s\"").is_err());
-        assert!(parse("[caps]\ncima = \"up\"").is_err());
-        assert!(parse("[caps]\ncima = \"I\"").is_err());
+        assert!(parse("[andar]\ncima = \"s\"").is_err());
+        assert!(parse("[andar]\ncima = \"up\"").is_err());
+        assert!(parse("[andar]\ncima = \"I\"").is_err());
     }
 
     #[test]

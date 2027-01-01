@@ -818,7 +818,7 @@ fn ide_em_python(cx: &mut TestAppContext) {
         "{}",
         editor_text(&w, cx)
     );
-    caps(cx, "");
+    cx.simulate_keystrokes("escape");
     cx.simulate_keystrokes("end enter");
     cx.simulate_input("x   =  1");
     cx.simulate_keystrokes("cmd-s");
@@ -886,18 +886,25 @@ fn roda_o_codigo(cx: &mut TestAppContext) {
     assert!(!summary(&w, cx).contains("rodar"));
 }
 
-/// Aperta as teclas com o Caps (que chega como Esc) segurado.
-fn caps(cx: &mut VisualTestContext, keys: &str) {
-    cx.simulate_keystrokes("escape escape");
-    if !keys.is_empty() {
-        cx.simulate_keystrokes(keys);
+/// Aperta as letras com o Shift segurado; "+" na frente seleciona.
+fn walk(cx: &mut VisualTestContext, keys: &str) {
+    let select = if cfg!(target_os = "macos") {
+        "alt-shift-"
+    } else {
+        "ctrl-shift-"
+    };
+    cx.simulate_modifiers_change(gpui::Modifiers::shift());
+    for k in keys.split_whitespace() {
+        match k.strip_prefix('+') {
+            Some(k) => cx.simulate_keystrokes(&format!("{select}{k}")),
+            None => cx.simulate_keystrokes(&format!("shift-{k}")),
+        }
     }
-    let keystroke = Keystroke::parse("escape").unwrap();
-    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+    cx.simulate_modifiers_change(gpui::Modifiers::none());
 }
 
 #[gpui::test]
-fn caps_segurado(cx: &mut TestAppContext) {
+fn shift_segurado(cx: &mut TestAppContext) {
     let dir = project();
     let root = dir.path();
     std::fs::write(root.join("c.txt"), "um dois\ntres\num fim\n").unwrap();
@@ -905,40 +912,40 @@ fn caps_segurado(cx: &mut TestAppContext) {
     let text = |cx: &mut VisualTestContext| editor_text(&w, cx);
 
     // andar e escrever logo depois de soltar
-    caps(cx, "s d d");
+    walk(cx, "s d d");
     assert_eq!(place(&w, cx), "c.txt:2:3");
-    caps(cx, "w a a e d");
+    walk(cx, "w a a e d");
     assert_eq!(place(&w, cx), "c.txt:1:4");
     cx.simulate_input("x");
     assert_eq!(text(cx), "um xdois\ntres\num fim\n");
     // selecionar com Shift e trocar
-    caps(cx, "a shift-e");
+    walk(cx, "a +e");
     cx.simulate_input("y");
     assert_eq!(text(cx), "um y\ntres\num fim\n");
 
     // linhas: descer, duplicar, apagar
-    caps(cx, "f");
+    walk(cx, "f");
     assert_eq!(text(cx), "tres\num y\num fim\n");
-    caps(cx, "r c");
+    walk(cx, "r c");
     assert_eq!(text(cx), "um y\num y\ntres\num fim\n");
-    caps(cx, "x");
+    walk(cx, "x");
     assert_eq!(text(cx), "um y\ntres\num fim\n");
     // letra sem função não escreve
-    caps(cx, "h");
+    walk(cx, "h");
     assert_eq!(text(cx), "um y\ntres\num fim\n");
 
     // mudar os iguais de uma vez; o toque desfaz os cursores extras
     cx.simulate_keystrokes("cmd-a left");
-    caps(cx, "v v");
+    walk(cx, "v v");
     cx.simulate_input("ola");
     assert_eq!(text(cx), "ola y\ntres\nola fim\n");
-    caps(cx, "");
+    cx.simulate_keystrokes("escape");
     cx.simulate_input("!");
     assert_eq!(text(cx).matches('!').count(), 1);
 
     // pular: as letras, depois a marca do lugar
     let mode = |cx: &mut VisualTestContext| w.read_with(cx, |w, cx| w.edit_mode_name(cx));
-    caps(cx, "space");
+    walk(cx, "g");
     assert_eq!(mode(cx), "PULAR");
     cx.simulate_input("fi");
     cx.simulate_input("a");
@@ -953,29 +960,43 @@ fn caps_segurado(cx: &mut TestAppContext) {
     assert!(text(cx).ends_with(" -fim\n"), "{}", text(cx));
     // desistir não escreve nem mexe
     let before = text(cx);
-    caps(cx, "space");
+    walk(cx, "g");
     cx.simulate_input("tr");
-    caps(cx, "");
+    cx.simulate_keystrokes("escape");
     assert_eq!((mode(cx), text(cx)), ("NORMAL", before));
 
-    // com Cmd no meio, o Caps não fica preso
+    // o menu de atalhos tem a aba dele
     cx.simulate_keystrokes("escape cmd-k");
     assert_eq!(w.read_with(cx, |w, cx| w.help_page(cx)), Some("Código"));
     cx.simulate_keystrokes("right");
-    assert_eq!(w.read_with(cx, |w, cx| w.help_page(cx)), Some("Caps Lock"));
+    assert_eq!(w.read_with(cx, |w, cx| w.help_page(cx)), Some("Andar"));
     cx.simulate_keystrokes("left left escape");
     assert_eq!(mode(cx), "NORMAL");
     cx.simulate_input("w");
     assert!(text(cx).ends_with(" -wfim\n"), "{}", text(cx));
 
-    // o modo, ao lado de IDE: escrevendo, com o Caps, e depois de soltar
+    // o modo, ao lado de IDE: escrevendo, com o Shift, e depois de soltar
     assert_eq!(mode(cx), "INSERÇÃO");
     assert_eq!(w.read_with(cx, |w, _| w.mode_name()), "IDE");
     cx.simulate_keystrokes("left");
     assert_eq!(mode(cx), "INSERÇÃO");
-    cx.simulate_keystrokes("escape");
+    cx.simulate_modifiers_change(gpui::Modifiers::shift());
     assert_eq!(mode(cx), "ANDAR");
-    caps(cx, "a");
+    // só segurar e soltar, como num símbolo, não muda o modo
+    cx.simulate_modifiers_change(gpui::Modifiers::none());
+    assert_eq!(mode(cx), "INSERÇÃO");
+    walk(cx, "a");
+    assert_eq!(mode(cx), "NORMAL");
+    // símbolo e espaço com o Shift ainda apertado escrevem: "( {"
+    cx.simulate_keystrokes("cmd-a right ( shift-space {");
+    assert!(text(cx).contains("( {"), "{}", text(cx));
+    assert_eq!(mode(cx), "INSERÇÃO");
+    // maiúscula com o Caps Lock: chega sem o Shift
+    let mut key = Keystroke::parse("b").unwrap();
+    key.key_char = Some("B".into());
+    cx.update(|window, cx| window.dispatch_keystroke(key, cx));
+    assert!(text(cx).contains("( {B"), "{}", text(cx));
+    cx.simulate_keystrokes("escape");
     assert_eq!(mode(cx), "NORMAL");
     // fora do editor não aparece
     cx.simulate_keystrokes("cmd-e");
@@ -1189,11 +1210,11 @@ fn foto_codigo() {
     shot("23-renomear", "escape f2");
     shot("24-sugestoes", "escape cmd-a right c o n t a .");
     shot("25-assinatura", "d e p enter");
-    shot("27-andar", "escape");
-    shot("28-pular", "space");
+    shot("27-andar", "escape shift-a");
+    shot("28-pular", "shift-g");
     shot("29-letras", "s a");
     shot("30-atalhos", "cmd-k");
-    shot("31-caps", "right");
+    shot("31-menu-andar", "right");
     shot("32-geral", "right");
     shot("26-rodar", "escape cmd-z cmd-z cmd-z cmd-z f5");
 }

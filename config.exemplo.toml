@@ -21,9 +21,9 @@
 # formatar_ao_salvar = true
 # menu_ao_abrir = true
 
-# Teclas que valem no editor com o Caps Lock segurado: uma letra, ou "espaco".
-# Ao mudar alguma, tire o "# " do [caps] também, e deixe esta parte no fim do arquivo.
-# [caps]
+# Teclas que valem no editor com o Shift segurado: uma letra, ou "espaco".
+# Ao mudar alguma, tire o "# " do [andar] também, e deixe esta parte no fim do arquivo.
+# [andar]
 # cima = "w"
 # baixo = "s"
 # esquerda = "a"
@@ -35,4 +35,4 @@
 # duplicar = "c"
 # apagar = "x"
 # proximo_igual = "v"
-# pular = "espaco"
+# pular = "g"
