@@ -16,7 +16,7 @@ tempfile = "3"
 
 [package]
 name = "latty"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2024"
 description = "latty (lazy tty): terminal, IDE (Lide) e Git (lagit) em tiles, no teclado"
 publish = false
@@ -28,6 +28,8 @@ lagit = { path = "../lagit" }
 alacritty_terminal = "0.26.0"
 futures = "0.3"
 libc = "0.2"
+serde.workspace = true
+serde_json.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
 # só para os comandos de selecionar, que o gpui-component não mostra

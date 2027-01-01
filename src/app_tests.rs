@@ -891,6 +891,59 @@ fn roda_o_codigo(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn continua_de_onde_parou(cx: &mut TestAppContext) {
+    use crate::session::{Saved, Session, SessionFile};
+    let dir = project();
+    let state = tempfile::tempdir().unwrap();
+    let file = state.path().join("sessao.json");
+    let sub = dir.path().join("dentro");
+    std::fs::create_dir(&sub).unwrap();
+    std::fs::write(sub.join("c.txt"), "oi\n").unwrap();
+    let sub = sub.canonicalize().unwrap();
+    cx.update(|cx| cx.set_global(SessionFile(file.clone())));
+    let before = {
+        let (w, cx) = open(dir.path(), Start::File(sub.join("c.txt")), cx);
+        // dois terminais empilhados, com a largura mudada, e o foco no arquivo
+        cx.simulate_keystrokes("cmd-enter cmd-shift-enter cmd-= cmd-g cmd-left cmd-left");
+        let before = summary(&w, cx);
+        assert!(before.contains("[c.txt]"), "{before}");
+        assert!(w.update_in(cx, |w, window, cx| w.should_close(window, cx)));
+        let saved = w.read_with(cx, |w, cx| w.session_now(cx));
+        assert_eq!(Session::read(&file), Some(saved));
+        before
+    };
+    let saved = Session::read(&file).unwrap();
+
+    // abre como sempre, sem apagar a guardada; o R do menu traz tudo de volta
+    let (w, cx) = open(dir.path(), Start::Terminal, cx);
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(Session::read(&file).as_ref(), Some(&saved));
+    cx.simulate_keystrokes("r");
+    assert_eq!(summary(&w, cx), before);
+    assert_eq!(w.read_with(cx, |w, cx| w.session_now(cx)), saved);
+    let folder = Saved::Terminal(sub.clone());
+    assert_eq!(saved.columns[2].tiles, [folder.clone(), folder]);
+    assert!(saved.columns[2].sized);
+    // já com trabalho aberto, o R do menu não faz nada
+    cx.simulate_keystrokes("cmd-, r escape");
+    assert_eq!(summary(&w, cx), before);
+
+    // o que sumiu fica de fora, sem criar arquivo vazio; terminal usado não fecha
+    std::fs::remove_dir_all(&sub).unwrap();
+    let (w, cx) = open(dir.path(), Start::Terminal, cx);
+    cx.simulate_keystrokes("escape");
+    cx.simulate_input("x");
+    cx.simulate_keystrokes("cmd-, r");
+    let now = summary(&w, cx);
+    assert!(!now.contains("c.txt") && !sub.exists(), "{now}");
+    let kinds = w.read_with(cx, |w, cx| w.session_now(cx)).columns;
+    let terminals = kinds.iter().flat_map(|c| &c.tiles);
+    let terminals = terminals.filter(|t| matches!(t, Saved::Terminal(_)));
+    assert_eq!(terminals.count(), 3);
+}
+
+#[gpui::test]
 fn terminal_novo_abre_onde_estou(cx: &mut TestAppContext) {
     let dir = project();
     let sub = dir.path().join("dentro");
@@ -1289,6 +1342,54 @@ fn auxilios_do_zsh(cx: &mut TestAppContext) {
     cx.simulate_input("nova");
     wait(&t, cx, "o comando escrito", |s| s.contains("❯ mkdir nova"));
     assert!(!dir.path().join("nova").exists());
+}
+
+/// O menu iniciar como aparece ao abrir, com uma sessão para continuar.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera imagens; rode quando mexer no visual"]
+fn foto_menu() {
+    use crate::session::{Column, Saved, Session, SessionFile};
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("sessao.json");
+    let tiles = vec![Saved::Explorer, Saved::Terminal("/".into())];
+    let column = Column {
+        tiles,
+        width: 0.3,
+        sized: false,
+    };
+    let session = Session {
+        root: "/".into(),
+        columns: vec![column],
+        focus: (0, 0),
+    };
+    session.write(&file).unwrap();
+    cx.update(|cx| cx.set_global(SessionFile(file)));
+    let window = cx
+        .open_window(size(px(1440.0), px(900.0)), |window, cx| {
+            let root = dir.path().into();
+            let w = cx.new(|cx| Workspace::new(root, Start::Terminal, window, cx));
+            cx.new(|cx| Root::new(w, window, cx))
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fotos");
+    std::fs::create_dir_all(&out).unwrap();
+    cx.capture_screenshot(window.into())
+        .unwrap()
+        .save(out.join("35-menu-continuar.png"))
+        .unwrap();
 }
 
 /// Um notebook de verdade em fotos: `NOTEBOOK=arquivo cargo test foto_notebook -- --ignored`

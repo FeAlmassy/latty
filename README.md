@@ -67,6 +67,10 @@ No Linux, troque `Cmd` por `Alt`.
 **Terminal novo, Claude Code e Gemini:** abrem na pasta em que você está: a do terminal em uso (acompanha o `cd`) ou a do
 arquivo aberto.
 
+**Continuar de onde parei:** primeiro item do menu iniciar (letra `r`). Traz de volta os tiles da última
+vez, com as larguras, a pasta de cada terminal, os arquivos, o Git e o Claude na última conversa. Não
+voltam os programas que estavam rodando, o texto dos terminais nem as variáveis dos notebooks.
+
 **Gemini:** usa o Antigravity CLI (comando `agy`), o programa do Google que substituiu o Gemini CLI.
 Instalar: `brew install --cask antigravity-cli`. Na primeira vez ele pede para entrar com a conta Google.
 Para usar outro programa, mude `gemini` nas preferências.

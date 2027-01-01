@@ -33,9 +33,17 @@ func line(_ points: [(CGFloat, CGFloat)], _ hex: Int, _ width: CGFloat) {
     path.stroke()
 }
 
-// ❯ do prompt, e o cursor esperando
-line([(296, 672), (456, 512), (296, 352)], 0xa6e3a1, 76)
-line([(548, 352), (728, 352)], 0x89b4fa, 76)
+
+// um z, com o canto de baixo à esquerda em (x, y)
+func z(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ hex: Int, _ width: CGFloat) {
+    line([(x, y + w), (x + w, y + w), (x, y), (x + w, y)], hex, width)
+}
+
+// a seta do prompt tombou de sono, com o cursor ao lado
+line([(214, 520), (374, 360), (534, 520)], 0xa6e3a1, 76)
+line([(632, 360), (796, 360)], 0x89b4fa, 76)
+z(552, 604, 104, 0xcba6f7, 44)
+z(708, 740, 72, 0xcba6f7, 34)
 
 try! rep.representation(using: .png, properties: [:])!
     .write(to: URL(fileURLWithPath: CommandLine.arguments[1]))

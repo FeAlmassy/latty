@@ -36,7 +36,8 @@ use lide::{
 };
 
 use crate::{
-    menu::{self, Menu, MenuEvent},
+    menu::{Menu, MenuEvent},
+    session::{self, Saved, Session, SessionFile},
     shortcuts::{self, Keys, Page},
     strip::{Dir, Rect, Strip, TileId},
     terminal::{self, Terminal, TerminalEvent},
@@ -60,6 +61,7 @@ gpui::actions!(
         ToggleZoom,
         CloseTile,
         NewTerminal,
+        RestoreSession,
         StackTerminal,
         OpenClaude,
         OpenGemini,
@@ -388,6 +390,10 @@ pub struct Workspace {
     /// Pasta em uso e o que o git diz dela (`None` = não é um repositório).
     git_info: Option<(PathBuf, Option<Status>)>,
     git_reading: bool,
+    /// A sessão de antes de abrir, para continuar dela.
+    last: Option<Session>,
+    /// O que já está guardado desta.
+    remembered: Session,
 }
 
 impl Workspace {
@@ -413,6 +419,10 @@ impl Workspace {
             notice_n: 0,
             git_info: None,
             git_reading: false,
+            last: cx
+                .try_global::<SessionFile>()
+                .and_then(|f| Session::read(&f.0)),
+            remembered: Session::default(),
         };
         let weak = cx.weak_entity();
         cx.intercept_keystrokes(move |e, window, cx| {
@@ -433,6 +443,7 @@ impl Workspace {
             loop {
                 cx.background_executor().timer(Duration::from_secs(2)).await;
                 let alive = this.update_in(cx, |this, window, cx| {
+                    this.remember(cx);
                     if window.is_window_active() {
                         this.read_git(cx);
                     }
@@ -447,7 +458,7 @@ impl Workspace {
             Start::Terminal => {
                 this.new_terminal(None, false, window, cx);
                 if config::get().menu_ao_abrir && !this.strip.is_empty() {
-                    this.open_menu(0, window, cx);
+                    this.open_menu(false, window, cx);
                 }
             }
             Start::Folder => this.toggle_explorer(window, cx),
@@ -880,6 +891,20 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<TileId> {
+        // abre onde a pessoa está
+        let folder = self.folder(cx);
+        self.terminal_in(folder, command, stack, window, cx)
+    }
+
+    /// Se a pasta não existir mais, abre na do projeto.
+    fn terminal_in(
+        &mut self,
+        folder: PathBuf,
+        command: Option<&str>,
+        stack: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<TileId> {
         let title = command.map_or_else(
             || {
                 self.terminals += 1;
@@ -887,8 +912,7 @@ impl Workspace {
             },
             str::to_string,
         );
-        // abre onde a pessoa está, se a pasta ainda existir
-        let folder = Some(self.folder(cx)).filter(|f| f.is_dir());
+        let folder = Some(folder).filter(|f| f.is_dir());
         let folder = folder.unwrap_or_else(|| self.root.clone());
         // liga o shell antes de mexer na fita: se ele falhar, nada muda na tela
         let session = match terminal::spawn(command, folder) {
@@ -899,6 +923,157 @@ impl Workspace {
             }
         };
         Some(self.add_terminal(title, session, stack, window, cx))
+    }
+
+    /// O que está aberto agora, para guardar.
+    fn session(&self, cx: &App) -> Session {
+        let saved = |id: &TileId| {
+            let folder = |t: &Entity<Terminal>| t.read(cx).folder().unwrap_or(self.root.clone());
+            Some(match self.tiles.get(id)? {
+                // o programa que estava rodando não volta
+                _ if self.runner.is_some_and(|(run, _)| run == *id) => return None,
+                Tile::Explorer(_) => Saved::Explorer,
+                Tile::Git(g) => Saved::Git(g.read(cx).dir().into()),
+                Tile::Terminal(t) if self.claude == Some(*id) => Saved::Claude(folder(t)),
+                Tile::Terminal(t) if self.gemini == Some(*id) => Saved::Gemini(folder(t)),
+                Tile::Terminal(t) => Saved::Terminal(folder(t)),
+                tile => Saved::File(tile.file(cx)?.path),
+            })
+        };
+        let mut session = Session {
+            root: self.root.clone(),
+            ..Default::default()
+        };
+        for (ids, (width, sized)) in self.strip.columns().zip(self.strip.widths()) {
+            let mut tiles = Vec::new();
+            for id in ids {
+                let Some(tile) = saved(id) else { continue };
+                if self.strip.focused() == Some(*id) {
+                    session.focus = (session.columns.len(), tiles.len());
+                }
+                tiles.push(tile);
+            }
+            if !tiles.is_empty() {
+                session.columns.push(session::Column {
+                    tiles,
+                    width,
+                    sized,
+                });
+            }
+        }
+        session
+    }
+
+    /// Guarda o que está aberto, se mudou. Se não der, tenta de novo na próxima vez.
+    fn remember(&mut self, cx: &App) {
+        let Some(SessionFile(file)) = cx.try_global::<SessionFile>() else {
+            return;
+        };
+        let now = self.session(cx);
+        if !now.trivial() && now != self.remembered && now.write(file).is_ok() {
+            self.remembered = now;
+        }
+    }
+
+    /// Abre um tile guardado. `None`: não deu (o motivo já foi dito).
+    fn reopen(
+        &mut self,
+        tile: Saved,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<TileId> {
+        match tile {
+            Saved::Explorer => {
+                self.toggle_explorer(window, cx);
+                self.explorer
+            }
+            Saved::Git(dir) => {
+                self.toggle_git(window, cx);
+                let id = self.git?;
+                if let Some(Tile::Git(g)) = self.tiles.get(&id)
+                    && dir.is_dir()
+                {
+                    g.update(cx, |g, cx| g.set_dir(dir, cx));
+                }
+                Some(id)
+            }
+            Saved::Terminal(dir) => self.terminal_in(dir, None, false, window, cx),
+            Saved::Claude(dir) => {
+                let mut command = config::get().claude.clone();
+                let home = std::env::home_dir().unwrap_or_default();
+                if command.starts_with("claude") && session::has_conversation(&home, &dir) {
+                    command += " --continue";
+                }
+                self.claude = self.terminal_in(dir, Some(&command), false, window, cx);
+                self.claude
+            }
+            Saved::Gemini(dir) => {
+                let command = config::get().gemini.clone();
+                self.gemini = self.terminal_in(dir, Some(&command), false, window, cx);
+                self.gemini
+            }
+            Saved::File(path) => {
+                let next = self.next_id;
+                self.open_file(path, None, window, cx);
+                (self.next_id > next).then_some(next)
+            }
+        }
+    }
+
+    /// Abre de novo o que estava aberto da última vez.
+    fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(last) = self.last.take() else {
+            return self.say("Não há sessão guardada.", cx);
+        };
+        // o que o latty abriu sozinho sai no final, a menos que já tenha sido usado
+        let fresh = |id: &TileId| match self.tiles.get(id) {
+            Some(Tile::Terminal(t)) => !t.read(cx).used(),
+            Some(Tile::Explorer(_)) => true,
+            _ => false,
+        };
+        let old: Vec<_> = self.strip.ids().filter(fresh).collect();
+        self.explorer = None;
+        self.terminals = 0;
+        if last.root.is_dir() {
+            self.root = last.root.clone();
+        }
+        let mut missing = 0;
+        let mut columns = Vec::new();
+        let mut focus = None;
+        for (c, column) in last.columns.into_iter().enumerate() {
+            let mut ids = Vec::new();
+            for (i, tile) in column.tiles.into_iter().enumerate() {
+                if matches!(&tile, Saved::File(path) if !path.is_file()) {
+                    missing += 1;
+                    continue;
+                }
+                let Some(id) = self.reopen(tile, window, cx) else {
+                    continue;
+                };
+                if last.focus == (c, i) {
+                    focus = Some(id);
+                }
+                ids.push(id);
+            }
+            columns.push((ids, column.width, column.sized));
+        }
+        // nada voltou: fica o que já estava aberto
+        if columns.iter().any(|(ids, ..)| !ids.is_empty()) {
+            for id in old {
+                self.remove(id, window, cx);
+            }
+        }
+        self.strip.arrange(columns);
+        if let Some(id) = focus {
+            self.strip.focus_id(id);
+        }
+        self.snap = true;
+        self.sync(window, cx);
+        match missing {
+            0 => {}
+            1 => self.say("Um arquivo da sessão não existe mais.", cx),
+            n => self.say(format!("{n} arquivos da sessão não existem mais."), cx),
+        }
     }
 
     /// Vai para o Claude Code, ou abre se ainda não estiver aberto.
@@ -1053,6 +1228,7 @@ impl Workspace {
 
     /// Pode fechar a janela? Se houver algo não salvo, pergunta antes.
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.remember(cx);
         let names: Vec<String> = self
             .strip
             .ids()
@@ -1236,12 +1412,14 @@ impl Workspace {
         if matches!(self.overlay, Overlay::Menu(_)) {
             self.sync(window, cx);
         } else {
-            self.open_menu(0, window, cx);
+            self.open_menu(false, window, cx);
         }
     }
 
-    fn open_menu(&mut self, selected: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let menu = cx.new(|cx| Menu::new(selected, cx));
+    fn open_menu(&mut self, font: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // com trabalho aberto, continuar misturaria as duas sessões
+        let session = self.last.is_some() && self.session(cx).trivial();
+        let menu = cx.new(|cx| Menu::new(session, font, cx));
         cx.subscribe_in(
             &menu,
             window,
@@ -1312,7 +1490,7 @@ impl Workspace {
                     }
                     PickerEvent::Canceled => this.apply(before.clone(), window, cx),
                 }
-                this.open_menu(menu::FONT_ROW, window, cx);
+                this.open_menu(true, window, cx);
             },
         )
         .detach();
@@ -2087,6 +2265,7 @@ impl Render for Workspace {
             ResetSizes => |this, _w, cx| { this.strip.reset_sizes(); this.snap = true; cx.notify() },
             ToggleZoom => |this, _w, cx| { this.strip.toggle_zoom(); this.snap = true; cx.notify() },
             CloseTile => |this, window, cx| this.close_focused(window, cx),
+            RestoreSession => |this, window, cx| this.restore(window, cx),
             NewTerminal => |this, window, cx| { this.new_terminal(None, false, window, cx); },
             StackTerminal => |this, window, cx| { this.new_terminal(None, true, window, cx); },
             OpenClaude => |this, window, cx| this.open_claude(window, cx),
@@ -2133,6 +2312,10 @@ impl Workspace {
             Tile::Editor(e) => Some(e.clone()),
             _ => None,
         }
+    }
+
+    pub fn session_now(&self, cx: &App) -> Session {
+        self.session(cx)
     }
 
     pub fn focused_notebook(&self) -> Option<Entity<Notebook>> {

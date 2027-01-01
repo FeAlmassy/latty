@@ -54,7 +54,13 @@
 ## Feito na v0.14.0
 - [x] Gemini no `Cmd+Shift+G`
 
+## Feito na v0.15.0
+- [x] Continuar de onde parei, no menu iniciar
+- [x] Ícone novo
+
 ## Próximo
+- [ ] Avisar quando um comando demorado termina ou o Claude espera resposta
+- [ ] Buscar no que já passou no terminal; abrir links e arquivos com `Cmd+clique`
 - [ ] Notebooks: sugestões e erros dentro das células, busca, fórmulas
 - [ ] Usar no dia a dia e corrigir o que incomodar
 - [ ] Git, parte 4: tela para resolver conflitos, stash
@@ -65,7 +71,7 @@
 - [ ] Testar no Linux, com atalho no menu de programas
 - [ ] Ajuda no código em outras linguagens (JavaScript, Go...)
 - [ ] Depurador
-- [ ] Lembrar a sessão, workspaces, layouts prontos
+- [ ] Workspaces, layouts prontos
 - [ ] Cores nas preferências
 
 ## Limitações conhecidas

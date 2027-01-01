@@ -3392,7 +3392,7 @@ dependencies = [
 
 [[package]]
 name = "latty"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "alacritty_terminal",
  "futures",
@@ -3406,6 +3406,8 @@ dependencies = [
  "libc",
  "lide",
  "objc2 0.6.5",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 

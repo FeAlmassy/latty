@@ -17,6 +17,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/main.rs` | argumentos, cria a janela |
 | `src/workspace.rs` | junta tudo: tiles, barras, atalhos (`bind_keys`), `commands()`, o que abre por cima (`Overlay`) |
 | `src/menu.rs` | menu iniciar e aparência |
+| `src/session.rs` | o que estava aberto, guardado em `~/.local/state/latty/sessao.json` |
 | `src/strip.rs` | a fita de tiles, só matemática, sem tela |
 | `src/terminal.rs` | tile de terminal: processo, texto/acentos, mouse, desenho |
 | `src/walk.rs` | o que cada letra faz com o Shift segurado |
@@ -77,6 +78,10 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   O latty o grava em `~/.cache/latty/notebook` e conversa com ele por linhas de JSON. Ele desvia os caminhos
   1 e 2, para pegar também o que outros programas escrevem. Parar é um `SIGINT`; fechar mata o grupo.
   Se o latty cair, a entrada fecha e ele sai sozinho.
+- **Continuar de onde parei:** a cada 2 s, e ao fechar, `Workspace::remember` guarda os tiles se algo mudou.
+  Uma janela só com um terminal não é guardada, senão abrir o app apagaria a sessão anterior. `restore`
+  abre cada tile pelo caminho normal e depois `Strip::arrange` refaz as colunas. Só o `main` define o
+  arquivo (`SessionFile`); sem ele, como nos testes, nada é guardado. Tile novo: acrescente em `Saved`.
 - **Linguagem nova:** `Kind` em `servers.rs`; para só rodar, `run.rs`.
 - **Comando novo:** ação em `actions!`, tecla em `bind_keys`, linha em `commands()` (aparece
   sozinha na paleta e na ajuda) e o que fazer no `render`.

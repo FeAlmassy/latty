@@ -89,6 +89,8 @@ pub struct Terminal {
     /// Processo do shell, para saber em que pasta ele está.
     pid: u32,
     scroll_rest: f32,
+    /// A pessoa já mandou alguma coisa para ele.
+    used: bool,
 }
 
 impl EventEmitter<TerminalEvent> for Terminal {}
@@ -264,12 +266,17 @@ impl Terminal {
             selecting: false,
             pid,
             scroll_rest: 0.0,
+            used: false,
         }
     }
 
     /// Pasta em que o shell está agora (muda com o `cd`).
     pub fn folder(&self) -> Option<PathBuf> {
         folder_of(self.pid)
+    }
+
+    pub fn used(&self) -> bool {
+        self.used
     }
 
     pub fn title(&self) -> SharedString {
@@ -310,6 +317,7 @@ impl Terminal {
 
     /// Digitação do usuário: volta para o fim da rolagem e limpa a seleção.
     fn input(&mut self, bytes: impl Into<Cow<'static, [u8]>>, cx: &mut Context<Self>) {
+        self.used = true;
         let mut term = self.term.lock();
         term.scroll_display(Scroll::Bottom);
         term.selection = None;

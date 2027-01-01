@@ -19,6 +19,7 @@ pub enum MenuEvent {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Row {
+    Continue,
     Terminal,
     Files,
     Text,
@@ -56,12 +57,10 @@ const LOOK: [Row; 10] = [
     Format,
     Startup,
 ];
-/// Posição da linha "Fonte", para voltar a ela depois de escolher uma.
-pub const FONT_ROW: usize = ACTIONS.len() + 3;
-
 impl Row {
     fn label(self) -> &'static str {
         match self {
+            Continue => "Continuar de onde parei",
             Terminal => "Terminal",
             Files => "Buscar arquivo",
             Text => "Buscar texto no projeto",
@@ -86,6 +85,7 @@ impl Row {
     /// Letra que aciona direto e ícone.
     fn action(self) -> Option<(&'static str, &'static str, Box<dyn Action>)> {
         Some(match self {
+            Continue => ("r", "\u{f1da}", Box::new(workspace::RestoreSession)),
             Terminal => ("t", "\u{f120}", Box::new(workspace::FocusTerminal)),
             Files => ("b", "\u{f002}", Box::new(workspace::FindFile)),
             Text => ("x", "\u{f0f6}", Box::new(workspace::FindText)),
@@ -150,11 +150,14 @@ impl Row {
     }
 }
 
-fn rows() -> impl Iterator<Item = Row> {
-    ACTIONS.into_iter().chain(LOOK)
+/// `session`: há uma sessão guardada para continuar.
+fn rows(session: bool) -> Vec<Row> {
+    let first = session.then_some(Continue);
+    first.into_iter().chain(ACTIONS).chain(LOOK).collect()
 }
 
 pub struct Menu {
+    rows: Vec<Row>,
     selected: usize,
     focus: FocusHandle,
 }
@@ -162,9 +165,13 @@ pub struct Menu {
 impl EventEmitter<MenuEvent> for Menu {}
 
 impl Menu {
-    pub fn new(selected: usize, cx: &mut Context<Self>) -> Self {
+    /// `font`: começa na linha "Fonte", para voltar a ela depois de escolher uma.
+    pub fn new(session: bool, font: bool, cx: &mut Context<Self>) -> Self {
+        let rows = rows(session);
+        let at = rows.iter().position(|r| font && *r == Font);
         Self {
-            selected,
+            selected: at.unwrap_or(0),
+            rows,
             focus: cx.focus_handle(),
         }
     }
@@ -199,8 +206,8 @@ impl Menu {
         if k.modifiers.modified() {
             return;
         }
-        let n = ACTIONS.len() + LOOK.len();
-        let row = rows().nth(self.selected).unwrap_or(Terminal);
+        let n = self.rows.len();
+        let row = self.rows[self.selected];
         match k.key.as_str() {
             "up" => self.selected = (self.selected + n - 1) % n,
             "down" => self.selected = (self.selected + 1) % n,
@@ -209,8 +216,10 @@ impl Menu {
             "enter" | "space" => self.enter(row, cx),
             "escape" => cx.emit(MenuEvent::Close),
             key => {
-                let hit = ACTIONS
-                    .into_iter()
+                let hit = self
+                    .rows
+                    .iter()
+                    .copied()
                     .find(|r| r.action().is_some_and(|a| a.0 == key));
                 match hit {
                     Some(row) => self.enter(row, cx),
@@ -288,11 +297,13 @@ impl Focusable for Menu {
 
 impl Render for Menu {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut lines: Vec<_> = rows()
+        let mut lines: Vec<_> = self
+            .rows
+            .iter()
             .enumerate()
-            .map(|(i, row)| self.render_row(i, row, cx).into_any_element())
+            .map(|(i, &row)| self.render_row(i, row, cx).into_any_element())
             .collect();
-        let look = lines.split_off(ACTIONS.len());
+        let look = lines.split_off(self.rows.len() - LOOK.len());
         div()
             .key_context("Menu")
             .track_focus(&self.focus)
@@ -350,7 +361,7 @@ mod tests {
 
     #[test]
     fn passos_da_aparencia() {
-        assert_eq!(rows().nth(FONT_ROW), Some(Font));
+        assert_eq!(rows(true)[1..], rows(false));
         let mut c = Config::default();
         for _ in 0..40 {
             Opacity.change(&mut c, true);

@@ -83,6 +83,47 @@ impl Strip {
         self.cols.get(self.focus).map(|c| c.tiles[c.focus])
     }
 
+    /// Largura de cada coluna (parte da tela) e se foi a pessoa que escolheu.
+    pub fn widths(&self) -> impl Iterator<Item = (f32, bool)> {
+        self.cols.iter().map(|c| (c.frac, c.sized))
+    }
+
+    /// Refaz as colunas com estes tiles. Os que não forem citados vão para o fim.
+    pub fn arrange(&mut self, columns: Vec<(Vec<TileId>, f32, bool)>) {
+        let focused = self.focused();
+        let mut new = Vec::new();
+        for (ids, frac, sized) in columns {
+            let known = |id: &TileId| self.find(*id).is_some();
+            let tiles: Vec<_> = ids.into_iter().filter(known).collect();
+            let Some((old, _)) = tiles.first().and_then(|id| self.find(*id)) else {
+                continue;
+            };
+            let old = &self.cols[old];
+            new.push(Column {
+                tiles,
+                focus: 0,
+                frac: frac.clamp(MIN_FRAC, 1.0),
+                base: old.base,
+                sized,
+                grows: old.grows,
+                shown: 0.0,
+            });
+        }
+        let placed: Vec<_> = new.iter().flat_map(|c| c.tiles.clone()).collect();
+        for mut c in std::mem::take(&mut self.cols) {
+            c.tiles.retain(|id| !placed.contains(id));
+            c.focus = 0;
+            if !c.tiles.is_empty() {
+                new.push(c);
+            }
+        }
+        self.cols = new;
+        self.focus = 0;
+        if let Some(id) = focused {
+            self.focus_id(id);
+        }
+    }
+
     fn find(&self, id: TileId) -> Option<(usize, usize)> {
         self.cols
             .iter()
@@ -324,6 +365,17 @@ mod tests {
         s.insert(2, Some(1), 0.50, true);
         s.insert(3, Some(2), 0.35, false);
         s
+    }
+
+    #[test]
+    fn refaz_as_colunas() {
+        let mut s = three();
+        s.arrange(vec![(vec![3, 1], 0.4, true), (vec![9], 0.5, false)]);
+        let all: Vec<_> = s.columns().map(<[_]>::to_vec).collect();
+        assert_eq!(all, [vec![3, 1], vec![2]]);
+        assert_eq!(s.widths().next(), Some((0.4, true)));
+        // o foco segue o mesmo tile
+        assert_eq!(s.focused(), Some(3));
     }
 
     #[test]

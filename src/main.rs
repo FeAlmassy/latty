@@ -5,6 +5,7 @@ mod keys;
 #[cfg(target_os = "macos")]
 mod mac;
 mod menu;
+mod session;
 mod shortcuts;
 mod strip;
 mod terminal;
@@ -81,6 +82,10 @@ fn main() {
     gpui_platform::application().run(move |cx| {
         init(cx);
         lide::lsp::enable(cx);
+        if let Some(home) = std::env::home_dir() {
+            let file = home.join(".local/state/latty/sessao.json");
+            cx.set_global(session::SessionFile(file));
+        }
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
