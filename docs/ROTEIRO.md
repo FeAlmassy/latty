@@ -67,9 +67,12 @@
 ## Feito na v0.18.0
 - [x] Avisar quando um comando demorado termina ou o Claude espera resposta
 
+## Feito na v0.19.0
+- [x] Abrir arquivos do terminal com `Cmd+clique`, na linha certa
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
-- [ ] Buscar no que já passou no terminal; abrir arquivos com `Cmd+clique`
+- [ ] Buscar no que já passou no terminal
 - [ ] Notebooks: sugestões e erros dentro das células, busca, fórmulas
 - [ ] Usar no dia a dia e corrigir o que incomodar
 - [ ] Git, parte 4: tela para resolver conflitos, stash
@@ -94,5 +97,6 @@
   gráficos interativos (plotly, widgets). Só Python.
 - Link cortado com `…` (como nas tabelas dos notebooks, acima de 50 letras) não abre, para não ir à página errada.
 - Link comprido que o próprio programa quebra em linhas (e não o terminal) abre só até a quebra.
+- `Cmd+clique` em arquivo: nome com espaço só entre aspas, e pastas não abrem. Imagens e PDF mostram um aviso.
 - Clique do mouse não é enviado a programas do terminal (a rolagem é).
 - Recarregar um arquivo do disco apaga o histórico de desfazer dele.

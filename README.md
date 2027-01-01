@@ -154,6 +154,9 @@ Starship volta desligando "Prompt minimalista" no menu iniciar. `Shift+PageUp/Pa
 do mouse fica sublinhado. Vale nos terminais (também no Claude, no Gemini e no GPT), no editor e nos
 notebooks. No texto formatado de um notebook, basta clicar.
 
+**Arquivos no terminal:** o `Cmd` + clique também abre no editor um arquivo citado na tela, na linha certa se ela
+vier junto (`src/app.py:42`). Só fica sublinhado o que existe de verdade.
+
 **Avisos:** quando um comando de mais de 10 segundos termina, um arquivo rodado com `F5` acaba, ou o Claude
 termina ou pede permissão, o latty avisa. Com ele na frente, aparece um sino laranja no nome do tile, na barra de
 cima; em outro programa, vem um aviso do Mac, e clicar nele leva ao tile. O tile que você está olhando não

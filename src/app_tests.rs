@@ -338,6 +338,49 @@ fn clicar_no_link_abre_o_navegador(cx: &mut TestAppContext) {
     assert_eq!(clipboard(cx).as_deref(), Some("antes"));
 }
 
+#[gpui::test]
+fn clicar_no_arquivo_abre_na_linha(cx: &mut TestAppContext) {
+    let dir = project();
+    std::fs::write(dir.path().join("c.txt"), "1\n2\n3\n4\n").unwrap();
+    let (w, cx) = open(dir.path(), Start::Terminal, cx);
+    cx.simulate_keystrokes("escape");
+    w.update_in(cx, |w, window, cx| {
+        let command = "sh -c 'echo nada.txt:1 c.txt:3; exec cat'";
+        w.new_terminal(Some(command), false, window, cx)
+    });
+    let t = w.read_with(cx, |w, _| w.focused_terminal().unwrap());
+    wait(&t, cx, "o nome do arquivo", |s| s.contains("c.txt:3"));
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    let key = Modifiers {
+        platform: cfg!(target_os = "macos"),
+        alt: cfg!(not(target_os = "macos")),
+        ..Default::default()
+    };
+    // procura com cliques, da esquerda para a direita, até algo abrir: o nome que
+    // não existe vem antes, e não abre nada nem avisa erro
+    let size = cx.update(|window, _| window.viewport_size());
+    let places = (40..f32::from(size.height) as usize - 40)
+        .step_by(15)
+        .flat_map(|y| {
+            (10..f32::from(size.width) as usize)
+                .step_by(30)
+                .map(move |x| (x, y))
+        });
+    let mut editor = None;
+    for (x, y) in places {
+        cx.simulate_click(point(px(x as f32), px(y as f32)), key);
+        editor = w.read_with(cx, |w, _| w.focused_editor());
+        if editor.is_some() {
+            break;
+        }
+    }
+    let editor = editor.expect("o arquivo aberto");
+    assert!(summary(&w, cx).ends_with("[c.txt]"));
+    let place = editor.read_with(cx, |e, cx| e.place(cx));
+    assert!(place.contains("  3:1"), "{place}");
+}
+
 /// Clica na tela toda, de pouco em pouco, e diz os links que abriram.
 fn click_everywhere(cx: &mut VisualTestContext, held: bool) -> Vec<String> {
     let key = Modifiers {

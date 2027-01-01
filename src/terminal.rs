@@ -28,12 +28,14 @@ use latty_base::{config, theme};
 
 use crate::{
     alerts, ansi, keys,
-    links::{self, Link},
+    links::{self, Link, Target},
 };
 
 gpui::actions!(terminal, [Copy, Paste, PageUp, PageDown]);
 
 pub enum TerminalEvent {
+    /// Clicaram num arquivo, talvez numa linha (a partir de 1).
+    Open(PathBuf, Option<u32>),
     TitleChanged,
     /// Um programa tocou o sino: quer atenção.
     Bell,
@@ -438,12 +440,13 @@ impl Terminal {
             return None;
         }
         let (col, row, _) = self.cell_at(p);
+        let folder = self.folder();
         let term = self.term.lock();
         let at = viewport_to_point(
             term.grid().display_offset(),
             GridPoint::new(row, Column(col)),
         );
-        links::link_at(&term, at)
+        links::link_at(&term, at, folder.as_deref())
     }
 
     fn mouse_down(&mut self, e: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -473,8 +476,12 @@ impl Terminal {
     /// Soltou o botão, dentro ou fora do tile: o que ficou selecionado é copiado.
     fn mouse_up(&mut self, e: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(link) = self.pressed.take() {
-            if self.link_at(e.position).is_some_and(|l| l.url == link.url) {
-                cx.open_url(&link.url);
+            let same = self.link_at(e.position);
+            if same.is_some_and(|l| l.target == link.target) {
+                match link.target {
+                    Target::Url(url) => cx.open_url(&url),
+                    Target::File(path, line) => cx.emit(TerminalEvent::Open(path, line)),
+                }
             }
             return;
         }

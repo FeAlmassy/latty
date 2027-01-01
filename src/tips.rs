@@ -3,6 +3,14 @@
 use gpui_component::input;
 use latty_base::{Act, Tip, config};
 
+/// Nos terminais, o clique abre também arquivos.
+fn open_it() -> Tip {
+    Tip {
+        what: "abrir link ou arquivo",
+        ..latty_base::links::tip()
+    }
+}
+
 /// Comandos do terminal. Escolher um só escreve; quem aperta Enter é a pessoa.
 pub fn terminal() -> Vec<Tip> {
     let cmd = |key: &'static str, what, text| Tip {
@@ -27,7 +35,7 @@ pub fn terminal() -> Vec<Tip> {
         Tip::show("↑", "comando anterior"),
         Tip::show("Ctrl R", "buscar no histórico"),
         Tip::show("Ctrl C", "parar o programa"),
-        latty_base::links::tip(),
+        open_it(),
     ]
 }
 
@@ -40,7 +48,7 @@ pub fn claude() -> Vec<Tip> {
     vec![
         Tip::show("Shift Enter", "pular linha"),
         Tip::show("Esc", "interromper"),
-        latty_base::links::tip(),
+        open_it(),
         cmd("/clear", "conversa nova"),
         cmd("/resume", "voltar a uma conversa"),
         cmd("/usage", "quanto já usei"),
@@ -58,7 +66,7 @@ pub fn gemini() -> Vec<Tip> {
     vec![
         Tip::show("Shift Enter", "pular linha"),
         Tip::show("Esc", "interromper"),
-        latty_base::links::tip(),
+        open_it(),
         cmd("/clear", "conversa nova"),
         cmd("/resume", "voltar a uma conversa"),
         cmd("/usage", "quanto já usei"),

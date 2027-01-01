@@ -20,7 +20,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/session.rs` | o que estava aberto, guardado em `~/.local/state/latty/sessao.json` |
 | `src/strip.rs` | a fita de tiles, só matemática, sem tela |
 | `src/terminal.rs` | tile de terminal: processo, texto/acentos, mouse, desenho |
-| `src/links.rs` | acha o link embaixo do mouse no terminal |
+| `src/links.rs` | acha o link ou o arquivo embaixo do mouse no terminal |
 | `src/walk.rs` | o que cada letra faz com o Shift segurado |
 | `src/shortcuts.rs` | menu de atalhos, em abas |
 | `src/tips.rs` | dicas do terminal, do Claude, do Gemini, do GPT e do editor (as do Git e do explorador vêm de lá) |
@@ -71,6 +71,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Links:** com a tecla principal segurada, `links::link_at` procura na hora o link embaixo do mouse: o que o
   programa marcou (OSC 8) ou um endereço escrito, mesmo quebrado em linhas pelo terminal. Abre ao soltar o
   botão no mesmo link (`cx.open_url`). O `Workspace` redesenha quando a tecla muda, porque só o tile em uso recebe teclas.
+- **Arquivos no terminal:** se não há link, `links::file_at` tenta os pedaços de texto em volta do mouse e fica com
+  o que for um arquivo existente, a partir da pasta do terminal ou das de cima, até a do repositório. O terminal
+  emite `TerminalEvent::Open` e o `Workspace` abre.
 - **Links fora do terminal:** `latty_base::links::layer` é uma camada invisível por cima do texto. Ela pega o
   clique antes dele (`Capture`), e só com a tecla segurada e um link embaixo. O editor e as células usam
   `editor::link_layer`; os resultados, `links::text`; o texto formatado, `output::markdown`.

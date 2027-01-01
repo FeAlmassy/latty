@@ -1009,6 +1009,7 @@ impl Workspace {
         let id = self.add(Tile::Terminal(view.clone()));
         cx.subscribe_in(&view, window, move |this, _, e, window, cx| match e {
             TerminalEvent::TitleChanged => cx.notify(),
+            TerminalEvent::Open(path, line) => this.open_file(path.clone(), *line, window, cx),
             TerminalEvent::Bell => this.bell(id, window, cx),
             TerminalEvent::Exited => this.remove(id, window, cx),
         })
