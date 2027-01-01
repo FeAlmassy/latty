@@ -2785,7 +2785,6 @@ fn menu_iniciar(cx: &mut TestAppContext) {
     assert_eq!(latty_base::config::get().tema, "mocha");
 
     // Gemini (aqui, o `cat` no lugar dele): abre, volta para ele e não abre outro.
-    // Fica neste teste porque as preferências valem para todos ao mesmo tempo.
     let original = (*latty_base::config::get()).clone();
     let mut fake = original.clone();
     fake.gemini = "cat".into();
@@ -4914,8 +4913,10 @@ fn overkill_liga_agentes(cx: &mut TestAppContext) {
     // terminou: chega escrito, e o Enter é da pessoa
     fake_turn(&notes, &talk, Some("use azul"));
     wired(cx);
+    // aparece escrito, e de novo porque o `cat` repete a linha: sem esperar
+    // pelos dois, a repetição pareceria uma segunda resposta
     wait(&two, cx, "a resposta", |s| {
-        s.contains("O Claude 1 respondeu:") && s.contains("use azul")
+        s.matches("O Claude 1 respondeu:").count() == 2 && s.contains("use azul^[[201~")
     });
     assert_eq!(two.read_with(cx, |t, _| (t.draft(), t.enters())), (true, 0));
     // uma vez só

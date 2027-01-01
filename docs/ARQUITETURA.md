@@ -198,6 +198,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   `Worked` quando termina um comando.
 - **Aparência:** `config::set` + `theme::init` + redesenhar. Só o programa de verdade chama
   `config::load`; sem isso (nos testes) nada é lido nem gravado na pasta do usuário.
+  Nos testes do latty (`test-support` do `base`), cada thread tem as suas preferências, para um teste não mudar as do outro.
 - **Tela de início** (`menu_ao_abrir`): `welcome::Welcome`, num `Overlay::Home`. O nome é desenhado em quadradinhos (`letter`), não
   com a fonte. Os tiles ficam invisíveis, mas continuam sendo medidos, para o terminal nascer no tamanho certo. Só o terminal já
   vai carregando: `open_fresh` põe o explorador ao lado, e `open_code` troca o terminal sem uso pelo explorador.

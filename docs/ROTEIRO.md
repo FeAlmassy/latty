@@ -151,13 +151,12 @@
 - [ ] Usar no dia a dia e corrigir o que incomodar
 - [x] Tela de início com quadradinhos, só no latty, e terminal novo com o explorador ao lado
 - [x] Terminal na pasta escolhida no explorador
+- [x] Os dois testes que falhavam às vezes (`tela_de_inicio_cabe` e `overkill_liga_agentes`)
 - [x] Explorador: símbolo do git nos repositórios, e linhas como as do lagit ligando o que há dentro
 
 ## Depois
 - [ ] No Mac, um terminal aberto no mesmo instante em que o Git responde pode segurar a saída dele, e a resposta nunca chega. Visto só
   nos testes em paralelo (travou 2 vezes em 01/01/2027); o conserto é abrir um programa de cada vez
-- [ ] Testes que falham às vezes quando rodam todos juntos, e sozinhos passam (15 de 15 em 01/01/2027): `tela_de_inicio_cabe` e
-  `overkill_liga_agentes`. Falta achar a causa
 - [ ] SQL em bancos de servidor (Postgres, MySQL), quando o usuário precisar; sugestões de colunas enquanto digita
 - [ ] Trocar em todo o projeto, lista de erros e índice do arquivo (o usuário ainda não escolheu)
 - [ ] Explorador: um pontinho no repositório com mudança sem commit ou commit sem enviar, se fizer falta

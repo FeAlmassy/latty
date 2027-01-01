@@ -3,7 +3,7 @@
 
 use std::{
     path::PathBuf,
-    sync::{Arc, LazyLock, RwLock},
+    sync::{Arc, RwLock},
 };
 
 use serde::Deserialize;
@@ -312,7 +312,22 @@ struct State {
     file: Option<PathBuf>,
 }
 
-static STATE: LazyLock<RwLock<State>> = LazyLock::new(Default::default);
+/// As preferências de agora: uma só para o programa todo.
+#[cfg(not(feature = "test-support"))]
+fn with<R>(f: impl FnOnce(&RwLock<State>) -> R) -> R {
+    static STATE: std::sync::LazyLock<RwLock<State>> = std::sync::LazyLock::new(Default::default);
+    f(&STATE)
+}
+
+/// Nos testes, cada um tem as suas: eles rodam ao mesmo tempo, cada um numa
+/// thread, e o que um troca não pode aparecer no outro.
+#[cfg(feature = "test-support")]
+fn with<R>(f: impl FnOnce(&RwLock<State>) -> R) -> R {
+    thread_local! {
+        static STATE: RwLock<State> = RwLock::default();
+    }
+    STATE.with(f)
+}
 
 /// Lê as preferências do usuário. Só o programa de verdade chama; os testes
 /// ficam com o padrão, para não depender de quem roda.
@@ -329,26 +344,30 @@ pub fn load() {
         },
         _ => Default::default(),
     };
-    *STATE.write().unwrap() = State {
+    let new = State {
         config: config.into(),
         problem,
         file,
     };
+    with(|state| *state.write().unwrap() = new);
 }
 
 pub fn get() -> Arc<Config> {
-    STATE.read().unwrap().config.clone()
+    with(|state| state.read().unwrap().config.clone())
 }
 
 /// Passa a valer agora, sem gravar.
 pub fn set(config: Config) {
-    STATE.write().unwrap().config = config.into();
+    with(|state| state.write().unwrap().config = config.into());
 }
 
 /// Grava as preferências atuais. Se o arquivo tem erro, não mexe nele.
 pub fn save() -> Result<(), String> {
-    let state = STATE.read().unwrap();
-    let Some(file) = &state.file else {
+    let (file, config) = with(|state| {
+        let state = state.read().unwrap();
+        (state.file.clone(), state.config.clone())
+    });
+    let Some(file) = &file else {
         return Ok(());
     };
     let text = match std::fs::read_to_string(file) {
@@ -356,7 +375,7 @@ pub fn save() -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e.to_string()),
     };
-    let new = store(&text, &state.config)?;
+    let new = store(&text, &config)?;
     if new == text {
         return Ok(());
     }
@@ -368,7 +387,7 @@ pub fn save() -> Result<(), String> {
 
 /// O que havia de errado no arquivo, se houver.
 pub fn problem() -> Option<String> {
-    STATE.read().unwrap().problem.clone()
+    with(|state| state.read().unwrap().problem.clone())
 }
 
 /// Nome da tecla principal para mostrar na tela.
