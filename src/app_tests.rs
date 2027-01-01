@@ -356,6 +356,92 @@ fn clicar_no_link_abre_o_navegador(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn arrastar_arquivos(cx: &mut TestAppContext) {
+    let dir = project();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("um print.png"), "img").unwrap();
+    let (w, cx) = open(&root, Start::Folder, cx);
+    w.update_in(cx, |w, window, cx| {
+        w.new_terminal(Some("sh -c 'echo pronto; exec cat'"), false, window, cx)
+    });
+    let t = w.read_with(cx, |w, _| w.focused_terminal().unwrap());
+    wait(&t, cx, "o terminal", |s| s.contains("pronto"));
+    let drop = |cx: &mut VisualTestContext, x: f32, name: &str| {
+        let position = point(px(x), px(300.0));
+        let paths = gpui::ExternalPaths([root.join(name)].into_iter().collect());
+        cx.simulate_event(gpui::FileDropEvent::Entered { position, paths });
+        cx.simulate_event(gpui::FileDropEvent::Pending { position });
+        cx.simulate_event(gpui::FileDropEvent::Submit { position });
+        cx.run_until_parked();
+    };
+    cx.simulate_resize(size(px(1400.0), px(800.0)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("cmd-e");
+    // logo depois de digitar (o `cmd-e`), que é quando o GPUI se perdia.
+    // no terminal, que nem estava em uso: escreve o caminho e leva o teclado para lá
+    drop(cx, 1200.0, "um print.png");
+    wait(&t, cx, "o caminho", |s| {
+        s.replace('\n', "").contains("um\\ print.png")
+    });
+    assert!(w.read_with(cx, |w, _| w.focused_terminal().is_some()));
+    // no explorador: abre o arquivo
+    drop(cx, 60.0, "a.txt");
+    assert!(summary(&w, cx).contains("[a.txt]"), "{}", summary(&w, cx));
+}
+
+#[gpui::test]
+fn main_rs_ja_vem_comecado(cx: &mut TestAppContext) {
+    let dir = project();
+    let root = dir.path().canonicalize().unwrap();
+    let (w, cx) = open(&root, Start::Folder, cx);
+    let begun = "fn main() {\n    \n}\n";
+    // pelo explorador: já fica gravado
+    cx.simulate_keystrokes("a");
+    cx.simulate_input("main.rs");
+    cx.simulate_keystrokes("enter");
+    assert!(summary(&w, cx).contains("[main.rs]"));
+    assert_eq!(
+        std::fs::read_to_string(root.join("main.rs")).unwrap(),
+        begun
+    );
+    // o cursor está dentro dele
+    cx.simulate_input("x");
+    assert_eq!(editor_text(&w, cx), "fn main() {\n    x\n}\n");
+
+    // com `lacode`, ou vazio no disco: vem começado, e só grava ao salvar
+    std::fs::create_dir_all(root.join("b")).unwrap();
+    std::fs::write(root.join("b/main.rs"), "").unwrap();
+    std::fs::create_dir_all(root.join("c")).unwrap();
+    for folder in ["b", "c"] {
+        let path = root.join(folder).join("main.rs");
+        w.update_in(cx, |w, window, cx| w.open_path(&path, window, cx));
+        assert!(summary(&w, cx).contains("[main.rs \u{25cf}]"));
+        assert_eq!(editor_text(&w, cx), begun);
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap_or_default()
+                .is_empty()
+        );
+        cx.simulate_keystrokes("cmd-s");
+        cx.run_until_parked();
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .starts_with("fn main() {")
+        );
+    }
+    // um que já tem código não muda, e os outros nomes começam vazios
+    std::fs::create_dir_all(root.join("d")).unwrap();
+    std::fs::write(root.join("d/main.rs"), "// meu\n").unwrap();
+    for (name, text) in [("d/main.rs", "// meu\n"), ("novo.rs", "")] {
+        w.update_in(cx, |w, window, cx| {
+            w.open_path(&root.join(name), window, cx)
+        });
+        assert_eq!(editor_text(&w, cx), text);
+    }
+}
+
+#[gpui::test]
 fn buscar_no_terminal(cx: &mut TestAppContext) {
     let dir = project();
     let (w, cx) = open(dir.path(), Start::Terminal, cx);

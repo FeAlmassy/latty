@@ -102,10 +102,15 @@
 ## Feito na v0.30.0
 - [x] Buscar no que já passou no terminal
 
+## Feito na v0.31.0
+- [x] Arrastar prints e arquivos para dentro do latty
+- [x] `main.rs` novo já vem com o `fn main()`
+
 ## Próximo
 - [ ] Conferir se o Gemini e o GPT tocam o sino quando esperam resposta
 - [ ] Abrir no Omarchy do usuário e corrigir o que aparecer (o instalador já existe)
 - [ ] Notebooks: sugestões e erros dentro das células, busca, fórmulas
+- [ ] Conferir com a mão: arrastar a miniatura do print direto para o Claude
 - [ ] Usar no dia a dia e corrigir o que incomodar
 
 ## Depois

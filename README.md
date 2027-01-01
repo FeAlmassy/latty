@@ -210,6 +210,12 @@ depois. Mais no [README do lagit](https://github.com/FeAlmassy/lagit).
 cores). O prompt é só um `❯`: verde se deu certo, vermelho se deu erro. O do seu
 Starship volta desligando "Prompt minimalista" no menu iniciar. `Shift+PageUp/PageDown` rola, `Cmd+C/V` copia e cola.
 
+**Arrastar arquivos e prints:** solte num terminal e o caminho aparece escrito na linha, sem apertar `Enter`. No Claude Code,
+uma imagem vira `[Image #1]`, e é só escrever o pedido. Nos outros tiles, soltar abre o arquivo ou a pasta. O print arrastado
+direto da miniatura do Mac ganha uma cópia em `~/.cache/latty/arrastados`, porque o original some; cópias com mais de 7 dias são apagadas.
+
+**Arquivo `main.rs` novo ou vazio:** já vem com o `fn main()`, e o cursor dentro dele.
+
 **Buscar no terminal (`Cmd + Shift + F`):** procura nas últimas 10 mil linhas, sem ligar para acentos e maiúsculas, a
 partir do mais recente. `Enter` ou `↑` vai para o anterior, `Shift + Enter` ou `↓` para o seguinte. `Esc` fecha e deixa a tela
 onde está; voltar a escrever no terminal leva ao fim. Em programas de tela cheia (`vim`, `htop`), procura só no que está à vista.

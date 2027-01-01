@@ -2,6 +2,7 @@
 
 mod alerts;
 mod ansi;
+mod dropped;
 mod find;
 mod keys;
 mod links;

@@ -13,9 +13,10 @@ use std::{
 };
 
 use gpui::{
-    Action, AnyElement, App, Context, Div, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
-    Keystroke, ModifiersChangedEvent, MouseButton, NoAction, PromptLevel, SharedString,
-    SystemNotification, Window, div, prelude::*, px,
+    Action, AnyElement, App, Context, DispatchPhase, Div, Entity, ExternalPaths, FocusHandle,
+    Focusable, FontWeight, KeyBinding, Keystroke, ModifiersChangedEvent, MouseButton,
+    MouseMoveEvent, NoAction, PlatformInput, PromptLevel, SharedString, SystemNotification, Window,
+    canvas, div, prelude::*, px,
 };
 
 use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
@@ -2380,6 +2381,52 @@ impl Workspace {
         (layout, moving)
     }
 
+    /// Depois de digitar, o GPUI deixa de ver onde o mouse está até ele se mexer, e arrastar
+    /// um arquivo não conta: o que fosse solto se perderia. Conta a ele que o mouse se mexeu.
+    fn wake_mouse() -> impl IntoElement {
+        canvas(
+            |_, _, _| (),
+            |_, _, window, _| {
+                window.on_mouse_event(|e: &MouseMoveEvent, phase, window, cx| {
+                    let lost = cx.has_active_drag() && window.last_input_was_keyboard();
+                    if phase == DispatchPhase::Capture && lost {
+                        let again = PlatformInput::MouseMove(e.clone());
+                        window.defer(cx, |window, cx| {
+                            window.dispatch_event(again, cx);
+                        });
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+    }
+
+    /// Soltaram arquivos num tile: no terminal, escreve o caminho; nos outros, abre.
+    fn drop_files(
+        &mut self,
+        id: TileId,
+        paths: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // quem arrasta vem de outro programa, e vai querer continuar escrevendo aqui
+        cx.activate(true);
+        window.activate_window();
+        self.strip.focus_id(id);
+        self.sync(window, cx);
+        if let Some(Tile::Terminal(t)) = self.tiles.get(&id) {
+            return t.update(cx, |t, cx| t.drop_files(paths, cx));
+        }
+        for path in paths {
+            if path.is_dir() {
+                self.open_folder(path, window, cx);
+            } else {
+                self.open_file(path.clone(), None, window, cx);
+            }
+        }
+    }
+
     fn render_tile(&self, id: TileId, r: Rect, cx: &mut Context<Self>) -> AnyElement {
         let p = theme::palette();
         let tile = &self.tiles[&id];
@@ -2406,6 +2453,10 @@ impl Workspace {
             .border_1()
             .border_color(accent)
             .bg(theme::c(p.base).opacity(if focused { 0.35 } else { 0.0 }))
+            .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(theme::c(p.mauve)))
+            .on_drop(cx.listener(move |this, files: &ExternalPaths, window, cx| {
+                this.drop_files(id, files.paths(), window, cx)
+            }))
             .capture_any_mouse_down(cx.listener(move |this, _, window, cx| {
                 if this.strip.focused() != Some(id) {
                     this.strip.focus_id(id);
@@ -2836,6 +2887,7 @@ impl Render for Workspace {
                     cx.notify();
                 }
             }))
+            .child(Self::wake_mouse())
             .flex()
             .flex_col()
             .bg(theme::c(theme::palette().base).opacity(config::get().opacidade))

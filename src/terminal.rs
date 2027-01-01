@@ -31,7 +31,7 @@ use gpui_component::{
 use latty_base::{config, theme};
 
 use crate::{
-    alerts, ansi,
+    alerts, ansi, dropped,
     find::{self, Hit},
     keys,
     links::{self, Link, Target},
@@ -452,6 +452,21 @@ impl Terminal {
             text.replace("\r\n", "\r").replace('\n', "\r")
         };
         self.input(bytes.into_bytes(), cx);
+    }
+
+    /// Arrastaram arquivos para cá: escreve onde eles estão. O Claude troca o caminho de
+    /// uma imagem pela imagem.
+    pub fn drop_files(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let folder = std::env::home_dir().map(|h| h.join(".cache/latty/arrastados"));
+        let keep = |p: &PathBuf| match &folder {
+            Some(folder) => dropped::keep(p, folder),
+            None => p.clone(),
+        };
+        let paths: Vec<_> = paths.iter().map(keep).collect();
+        let text = dropped::text(&paths);
+        if !text.is_empty() {
+            self.paste_text(&text, cx);
+        }
     }
 
     /// Escreve na linha de comando, sem apertar Enter.

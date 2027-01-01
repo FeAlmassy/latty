@@ -17,6 +17,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/main.rs` | argumentos, cria a janela |
 | `src/workspace.rs` | junta tudo: tiles, barras, atalhos (`bind_keys`), `commands()`, o que abre por cima (`Overlay`) |
 | `src/menu.rs` | menu iniciar, em três abas |
+| `src/dropped.rs` | arquivos arrastados para o terminal: o caminho escrito e a cópia dos prints provisórios |
 | `src/find.rs` | achar um texto no que já passou no terminal |
 | `src/tutorial.rs` | o tutorial: os passos e como saber que foram feitos |
 | `src/session.rs` | o que estava aberto, guardado em `~/.local/state/latty/sessao.json` |
@@ -207,6 +208,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   janela sempre por `workspace::set_background`, senão os dois desfoques se somam.
 - **`on_mouse_move` só vale com o mouse em cima do elemento.** Para arrastar para fora, registre
   com `window.on_mouse_event` no `paint` (veja o terminal).
+- **Depois de digitar, o GPUI ignora arquivos soltos na janela** até o mouse se mexer, e arrastar não conta como mexer.
+  `Workspace::wake_mouse` contorna isso; o teste `arrastar_arquivos` cobre.
 - **`cfg!(test)` só vale na parte que está sendo testada:** a `base` não sabe que o latty está em teste.
 - **Notebook: as letras são comandos só com o contexto `Notebook`.** Dentro da célula ele vira
   `NotebookEdit`. `notebook::bind_keys` vem por último, senão o `Shift+Enter` seria o do editor.
