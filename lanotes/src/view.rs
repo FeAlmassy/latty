@@ -10,18 +10,14 @@ use std::{
 
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    MouseButton, PromptLevel, ScrollHandle, ScrollStrategy, Task, UniformListScrollHandle, Window,
-    canvas, div, prelude::*, px, relative, uniform_list,
+    MouseButton, PromptLevel, ScrollStrategy, Task, UniformListScrollHandle, Window, canvas, div,
+    prelude::*, px, relative, uniform_list,
 };
 use gpui_component::{
     Sizable,
     input::{Editor, EditorState, Input, InputEvent, InputState, TabSize},
 };
-use latty_base::{
-    Tip, config, fuzzy, theme,
-    trash::trash,
-    welcome::{self, Banner, Row},
-};
+use latty_base::{Tip, config, fuzzy, theme, trash::trash};
 
 use crate::{
     Folder,
@@ -69,19 +65,6 @@ pub fn writing_tips() -> Vec<Tip> {
     ]
 }
 
-/// O que dá para fazer ao chegar. São as teclas de sempre da lista.
-fn first_steps(any: bool) -> Vec<Row> {
-    let new = Row::new("n", "\u{f067}", "Nota nova", New);
-    if !any {
-        return vec![new];
-    }
-    vec![
-        new,
-        Row::new("Enter", "\u{f040}", "Continuar a última", Write),
-        Row::new("/", "\u{f002}", "Buscar nas notas", Find),
-    ]
-}
-
 pub struct NotesView {
     folder: PathBuf,
     notes: Vec<Note>,
@@ -98,8 +81,6 @@ pub struct NotesView {
     /// O teclado é do texto, e não da lista.
     writing: bool,
     finding: Option<Entity<InputState>>,
-    /// Boas-vindas no lugar da nota, até a primeira tecla.
-    welcome: bool,
     wide: Rc<Cell<bool>>,
     selecting: bool,
     /// Sobe a cada mudança feita aqui: uma leitura do disco começada antes não vale mais.
@@ -136,7 +117,6 @@ impl NotesView {
             InputEvent::Focus if !this.writing => {
                 this.writing = true;
                 this.finding = None;
-                this.welcome = false;
                 cx.emit(Changed);
                 cx.notify();
             }
@@ -178,7 +158,6 @@ impl NotesView {
             touched: false,
             writing: false,
             finding: None,
-            welcome: false,
             wide: Rc::default(),
             selecting: false,
             version: 0,
@@ -195,18 +174,6 @@ impl NotesView {
         }
         this.show(this.notes.first().cloned(), window, cx);
         this
-    }
-
-    /// Mostra ou tira as boas-vindas.
-    pub fn set_welcome(&mut self, on: bool, cx: &mut Context<Self>) {
-        if self.welcome != on {
-            self.welcome = on;
-            cx.notify();
-        }
-    }
-
-    pub fn welcoming(&self) -> bool {
-        self.welcome
     }
 
     /// O teclado está no texto de uma nota.
@@ -416,7 +383,6 @@ impl NotesView {
             }
             self.fresh = true;
         }
-        self.welcome = false;
         self.finding = None;
         self.writing = true;
         self.editor.focus_handle(cx).focus(window, cx);
@@ -492,7 +458,6 @@ impl NotesView {
         input.focus_handle(cx).focus(window, cx);
         self.finding = Some(input);
         self.writing = false;
-        self.welcome = false;
         cx.emit(Changed);
         cx.notify();
     }
@@ -648,29 +613,6 @@ impl NotesView {
             .into_any_element()
     }
 
-    fn render_welcome(&self, window: &Window) -> AnyElement {
-        let p = theme::palette();
-        let about = match self.notes.len() {
-            0 => "Para anotar ao lado e ir programando.".into(),
-            1 => "1 nota guardada.".into(),
-            n => format!("{n} notas guardadas."),
-        };
-        let any = !self.notes.is_empty();
-        let banner = Banner {
-            name: "LANOTES",
-            colors: (p.yellow, p.peach),
-            about: about.into(),
-            foot: if any { "↑↓ escolhe uma nota" } else { "" }.into(),
-        };
-        let click = move |i: usize, window: &mut Window, cx: &mut App| {
-            if let Some(row) = first_steps(any).into_iter().nth(i) {
-                window.dispatch_action(row.action, cx);
-            }
-        };
-        let scroll = ScrollHandle::new();
-        welcome::card(&banner, &first_steps(any), None, &scroll, window, click).into_any_element()
-    }
-
     fn render_note(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .key_context("NoteText")
@@ -748,7 +690,7 @@ impl Render for NotesView {
                 .child(Input::new(input).small())
         });
         // contexto só na lista: na busca, as letras são texto
-        let list = (wide || !self.writing && !self.welcome).then(|| {
+        let list = (wide || !self.writing).then(|| {
             div().size_full().flex().flex_col().children(find).child(
                 div()
                     .flex_1()
@@ -756,10 +698,8 @@ impl Render for NotesView {
                     .child(self.render_list(self.rows(cx), focused, cx)),
             )
         });
-        let side = (wide || self.writing || self.welcome).then(|| {
-            if self.welcome {
-                self.render_welcome(window)
-            } else if self.has_note() || self.writing {
+        let side = (wide || self.writing).then(|| {
+            if self.has_note() || self.writing {
                 self.render_note(cx)
             } else {
                 div().into_any_element()
