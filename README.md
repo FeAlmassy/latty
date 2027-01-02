@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo/latty.png" alt="O mascote do latty: um computadorzinho sorrindo" width="180">
+</p>
+
 # latty (lazy tty)
 
 **Um terminal com tudo o que um dev precisa para não se distrair.**
