@@ -244,7 +244,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - Aberto pelo Dock não há `LANG` nem o PATH do usuário: o terminal define o idioma, e o PATH vem do
   shell (`-l -i`). O lagit roda fora do shell, só com o PATH básico do Mac.
 - `assets/logo`: o mascote, acordado e dormindo, em SVG e PNG. Está no ícone do app e no README. Quem desenha é o `logo.swift`:
-  `swift assets/logo/logo.swift <pasta>`.
+  `swift assets/logo/logo.swift <pasta>`. A animação do README é a `latty-acordando.svg`, gerada pelo `acordando.py` da mesma pasta.
 
 ## No Linux
 - `bin/instalar` confere os pacotes (`pacman -T`), compila, cria o comando `latty` e a entrada no menu de programas, com
