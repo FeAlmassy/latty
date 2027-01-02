@@ -43,7 +43,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `base/src/theme.rs` | temas (Mocha, Tokyo Night, Gruvbox, Latte e Papel), cores, fonte e cantos |
 | `base/src/links.rs` | o que é um link, e a camada que os abre por cima de um texto |
 | `base/src/picker.rs` | lista com campo de busca (arquivos, comandos, fontes) |
-| `base/src/welcome.rs` | tela de início: o nome em letras grandes e a lista de ações |
+| `base/src/welcome.rs` | tela de início: o nome em letras grandes, a frase embaixo dele e a lista de ações |
 | `base/src/fuzzy.rs` | dá nota a cada resultado da busca |
 | `base/src/trash.rs` | manda para a Lixeira |
 | `base/src/ask.rs` | pergunta de uma linha dentro de um tile |

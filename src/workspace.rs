@@ -391,6 +391,7 @@ fn latty_banner() -> Banner {
     Banner {
         name: "LATTY",
         colors: (p.mauve, p.blue),
+        motto: "lazy *ass teletypewriter",
         about: concat!("terminal, IDE, Git e notas · v", env!("CARGO_PKG_VERSION")).into(),
         foot: "↑↓ e Enter escolhem · Esc abre um terminal novo".into(),
     }

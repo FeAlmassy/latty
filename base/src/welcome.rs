@@ -250,6 +250,8 @@ pub struct Banner {
     /// Em maiúsculas. Letra nova: desenhe em `letter`.
     pub name: &'static str,
     pub colors: (u32, u32),
+    /// A frase logo abaixo do nome. Some junto com ele.
+    pub motto: &'static str,
     pub about: SharedString,
     pub foot: SharedString,
 }
@@ -500,7 +502,10 @@ impl Render for Welcome {
             .text_size(px(14.0))
             .when(tall, |d| {
                 let logo = logo(banner.name, banner.colors, true);
-                d.child(div().w_full().flex_none().child(logo))
+                let motto = small(banner.motto.into())
+                    .text_size(px(15.0))
+                    .text_color(theme::c(p.subtext));
+                d.child(div().w_full().flex_none().child(logo)).child(motto)
             })
             .child(small(banner.about))
             .child(
