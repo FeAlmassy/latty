@@ -42,7 +42,7 @@ use latty_base::{
 };
 
 use crate::{
-    alerts,
+    alerts, guide,
     menu::{Menu, MenuEvent},
     remote::{self, Asked},
     session::{self, Saved, Session, SessionFile},
@@ -195,6 +195,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", shortcuts::Up, Some("Help")),
         KeyBinding::new("down", shortcuts::Down, Some("Help")),
         KeyBinding::new("tab", shortcuts::Next, Some("Help")),
+        KeyBinding::new("enter", shortcuts::Guide, Some("Help")),
         KeyBinding::new("shift-tab", shortcuts::Previous, Some("Help")),
     ]);
     // O gpui-component registra estes para a janela toda (trocar de campo,
@@ -2126,6 +2127,11 @@ impl Workspace {
                 .into_iter()
                 .map(|t| (t.key.into(), t.what.into()))
                 .collect(),
+            guide: Vec::new(),
+        };
+        let guided = |name, tips, guide| Page {
+            guide,
+            ..page(name, tips)
         };
         let code = tips::editor(false);
         let in_code = |action: &dyn Action| {
@@ -2142,17 +2148,19 @@ impl Workspace {
             Page {
                 name: "Andar",
                 keys: walk::list(),
+                guide: Vec::new(),
             },
             Page {
                 name: "Geral",
                 keys: general,
+                guide: Vec::new(),
             },
             page("Explorador", lacode::explorer_tips()),
-            page("Git", lagit::view::all_tips()),
-            page("Terminal", tips::terminal()),
-            page("Claude", tips::claude()),
-            page("Gemini", tips::gemini()),
-            page("GPT", tips::gpt()),
+            guided("Git", lagit::view::all_tips(), guide::git()),
+            guided("Terminal", tips::terminal(), guide::terminal()),
+            guided("Claude", tips::claude(), guide::claude()),
+            guided("Gemini", tips::gemini(), guide::gemini()),
+            guided("GPT", tips::gpt(), guide::gpt()),
             page("Notebook", notebook::tips()),
             page("Notas", tips::notes()),
             page("PDF", lapdf::view::tips()),

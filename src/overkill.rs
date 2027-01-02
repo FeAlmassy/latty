@@ -1304,6 +1304,7 @@ impl Overkill {
                 .into_iter()
                 .map(|t| (t.key.into(), t.what.into()))
                 .collect(),
+            guide: Vec::new(),
         };
         let pages = vec![
             page("Overkill", tips()),

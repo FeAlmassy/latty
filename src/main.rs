@@ -7,6 +7,7 @@ mod copies;
 mod dock;
 mod dropped;
 mod find;
+mod guide;
 mod helpers;
 mod keys;
 mod links;

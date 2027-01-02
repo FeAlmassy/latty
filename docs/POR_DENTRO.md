@@ -242,6 +242,7 @@ automático confere isso.
 | [menu.rs](../src/menu.rs) | o menu do `Cmd + ,`, com as três abas |
 | [shortcuts.rs](../src/shortcuts.rs) | o menu de atalhos, do `Cmd + K` |
 | [tips.rs](../src/tips.rs) | os textos dos atalhos de cada tile |
+| [guide.rs](../src/guide.rs) | os textos do "como usar", do `Cmd + K` e depois `Enter` |
 | [tutorial.rs](../src/tutorial.rs) | os passos do tutorial |
 | [walk.rs](../src/walk.rs) | andar no editor com o Shift segurado |
 | [alerts.rs](../src/alerts.rs) | avisos de que algo terminou, e os ganchos do Claude |
