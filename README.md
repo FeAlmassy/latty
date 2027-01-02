@@ -84,7 +84,7 @@ No Mac, com o [Homebrew](https://brew.sh):
 brew install fealmassy/latty/latty
 ```
 
-Ele compila no seu computador, então a primeira vez demora. Para atualizar: `brew update && brew upgrade latty`.
+O app vem pronto, para Macs com processador Apple ou Intel, e leva alguns segundos. Para atualizar: `brew update && brew upgrade latty`.
 
 Para ter também o código e poder mudá-lo, ou no Omarchy e no Arch:
 
@@ -307,9 +307,9 @@ a parte do texto ou o outro arquivo (`Cmd + B` volta). `F5` ou `Esc` voltam a es
 partir do mais recente. `Enter` ou `↑` vai para o anterior, `Shift + Enter` ou `↓` para o seguinte. `Esc` fecha e deixa a tela
 onde está; voltar a escrever no terminal leva ao fim. Em programas de tela cheia (`vim`, `htop`), procura só no que está à vista.
 
-**Links:** segure o `Cmd` e clique para abrir no navegador. Com o `Cmd` segurado, o link embaixo
-do mouse fica sublinhado. Vale nos terminais (também no Claude, no Gemini e no GPT), no editor e nos
-notebooks. No texto formatado de um notebook, basta clicar.
+**Links:** nos terminais (também no Claude, no Gemini e no GPT), basta clicar para abrir no navegador; o link embaixo do
+mouse fica sublinhado, e arrastar por cima dele seleciona o texto. No editor e no código dos notebooks, segure o `Cmd` e clique.
+No texto formatado de um notebook, basta clicar.
 
 **Arquivos no terminal:** o `Cmd` + clique também abre no editor um arquivo citado na tela, na linha certa se ela
 vier junto (`src/app.py:42`). Só fica sublinhado o que existe de verdade.

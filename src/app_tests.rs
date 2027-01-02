@@ -340,10 +340,17 @@ fn clicar_no_link_abre_o_navegador(cx: &mut TestAppContext) {
     };
     let none = Modifiers::default();
 
-    // sem a tecla, com a tecla fora do link, e num link que não é de página: nada abre
-    cx.simulate_click(at(0.0, 20.0), none);
-    cx.simulate_click(at(0.0, 600.0), key);
-    cx.simulate_click(at(2.0, 12.0), key);
+    // fora do link, e num link que não é de página: nada abre, com a tecla ou sem
+    for held in [key, none] {
+        cx.simulate_click(at(0.0, 600.0), held);
+        cx.simulate_click(at(2.0, 12.0), held);
+    }
+    // sem a tecla, arrastar por cima do link seleciona
+    cx.simulate_mouse_down(at(0.0, 20.0), MouseButton::Left, none);
+    cx.simulate_mouse_move(at(0.0, 90.0), MouseButton::Left, none);
+    cx.simulate_mouse_up(at(0.0, 90.0), MouseButton::Left, none);
+    assert_eq!(cx.opened_url(), None);
+    assert!(clipboard(cx).is_some_and(|t| "https://a.com/um".contains(&t) && t.len() > 2));
     // desceu no link e soltou fora: desistiu
     cx.simulate_mouse_down(at(0.0, 20.0), MouseButton::Left, key);
     cx.simulate_mouse_up(at(0.0, 600.0), MouseButton::Left, key);
@@ -357,6 +364,13 @@ fn clicar_no_link_abre_o_navegador(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url().as_deref(), Some("https://b.com/dois"));
     // na segunda linha do link comprido, abre ele inteiro
     cx.simulate_click(at(4.0, 12.0), key);
+    assert_eq!(cx.opened_url(), Some(long.clone()));
+    // e basta um clique
+    cx.simulate_click(at(0.0, 20.0), none);
+    assert_eq!(cx.opened_url().as_deref(), Some("https://a.com/um"));
+    cx.simulate_click(at(1.0, 12.0), none);
+    assert_eq!(cx.opened_url().as_deref(), Some("https://b.com/dois"));
+    cx.simulate_click(at(4.0, 12.0), none);
     assert_eq!(cx.opened_url(), Some(long));
     assert_eq!(clipboard(cx).as_deref(), Some("antes"));
 }

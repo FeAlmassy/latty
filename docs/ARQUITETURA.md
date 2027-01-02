@@ -157,6 +157,10 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Links:** com a tecla principal segurada, `links::link_at` procura na hora o link embaixo do mouse: o que o
   programa marcou (OSC 8) ou um endereço escrito, mesmo quebrado em linhas pelo terminal. Abre ao soltar o
   botão no mesmo link (`cx.open_url`). O `Workspace` redesenha quando a tecla muda, porque só o tile em uso recebe teclas.
+- **Um clique abre a página no terminal**, sem a tecla; arquivos pedem a tecla. O clique também começa uma seleção, e mais de duas
+  letras selecionadas ao soltar contam como arrastar. Sem a tecla, o mouse só redesenha quando o link embaixo dele muda.
+- **Link quebrado pelo programa:** quem desenha a tela linha por linha não marca a quebra, e `term.line_search_*` não a vê.
+  `links::goes_on` junta quando a linha vai até perto da borda (`MARGIN`) e o começo da seguinte não parece uma frase.
 - **Arquivos no terminal:** se não há link, `links::file_at` tenta os pedaços de texto em volta do mouse e fica com
   o que for um arquivo existente, a partir da pasta do terminal ou das de cima, até a do repositório. O terminal
   emite `TerminalEvent::Open` e o `Workspace` abre.
@@ -243,6 +247,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - `bin/baixar` serve para um computador novo e para atualizar: confere o que falta, baixa ou atualiza o latty (`--ff-only`,
   nunca perde mudança local), cria o comando `latty` e chama o `bin/instalar`. Com `LATTY_PACOTES=1`, que só ele usa, o
   `bin/instalar` chama o `pacman` no Linux em vez de só dizer o que falta.
+- **O app pronto do brew** é montado pelo GitHub a cada tag, em `.github/workflows/montar.yml`: roda o `bin/instalar` num Mac Apple e
+  num Intel, confere a assinatura e publica `latty-macos-*.tar.gz` na página da versão. A receita só baixa. A assinatura é a
+  `ad hoc`, sem conta da Apple: o brew não marca o que baixa como vindo da internet, e por isso o Mac abre sem reclamar.
 - **O filme do README** (`assets/latty-filme.webp`) sai do próprio latty, numa janela escondida e com um projeto de mentira:
   `cargo test -p latty filme -- --ignored` e depois `python3 assets/logo/filme.py assets/latty-filme.webp`. O roteiro é a lista
   `scenes`, em `src/app_tests.rs`. Mudou o visual, grave de novo.

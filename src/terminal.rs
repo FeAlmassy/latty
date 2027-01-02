@@ -143,6 +143,8 @@ pub struct Terminal {
     mouse: Option<Point<Pixels>>,
     /// O link em que o botão desceu. Abre se subir no mesmo.
     pressed: Option<Link>,
+    /// O link embaixo do mouse no último movimento, para redesenhar só quando muda.
+    hover: Option<Link>,
     /// Processo do shell, para saber em que pasta ele está.
     pid: u32,
     scroll_rest: f32,
@@ -342,6 +344,7 @@ impl Terminal {
             composing: String::new(),
             selecting: false,
             mouse: None,
+            hover: None,
             pressed: None,
             pid,
             scroll_rest: 0.0,
@@ -493,6 +496,12 @@ impl Terminal {
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
         self.copy_selection(cx);
+    }
+
+    /// A pessoa arrastou e selecionou. Uma ou duas letras são só a mão tremendo no clique.
+    fn selected(&self) -> bool {
+        let text = self.term.lock().selection_to_string();
+        text.is_some_and(|t| t.chars().count() > 2)
     }
 
     fn copy_selection(&self, cx: &mut Context<Self>) {
@@ -805,30 +814,33 @@ impl Terminal {
         )
     }
 
-    /// O link embaixo do mouse, se houver.
-    fn link_at(&self, p: Point<Pixels>) -> Option<Link> {
+    /// O link embaixo do mouse, se houver. Arquivos, só com `files`.
+    fn link_at(&self, p: Point<Pixels>, files: bool) -> Option<Link> {
         let (cw, lh) = self.cell();
         let grid = size(cw * self.size.cols as f32, lh * self.size.rows as f32);
         if !Bounds::new(self.origin, grid).contains(&p) {
             return None;
         }
         let (col, row, _) = self.cell_at(p);
-        let folder = self.folder();
+        let folder = files.then(|| self.folder()).flatten();
         let term = self.term.lock();
         let at = viewport_to_point(
             term.grid().display_offset(),
             GridPoint::new(row, Column(col)),
         );
-        links::link_at(&term, at, folder.as_deref())
+        links::link_at(&term, at, files, folder.as_deref())
     }
 
     fn mouse_down(&mut self, e: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.pressed = None;
         if latty_base::links::key_held(&e.modifiers) {
-            self.pressed = self.link_at(e.position);
+            self.pressed = self.link_at(e.position, true);
             if self.pressed.is_some() {
                 return;
             }
+        } else if e.click_count == 1 {
+            // um clique abre a página; se arrastar, é seleção
+            self.pressed = self.link_at(e.position, false);
         }
         self.selecting = true;
         let (col, row, side) = self.cell_at(e.position);
@@ -848,8 +860,14 @@ impl Terminal {
 
     /// Soltou o botão, dentro ou fora do tile: o que ficou selecionado é copiado.
     fn mouse_up(&mut self, e: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(link) = self.pressed.take() {
-            let same = self.link_at(e.position);
+        let dragged = self.selecting && self.selected();
+        if let Some(link) = self.pressed.take().filter(|_| !dragged) {
+            if std::mem::take(&mut self.selecting) {
+                self.term.lock().selection = None;
+                cx.notify();
+            }
+            let files = matches!(link.target, Target::File(..));
+            let same = self.link_at(e.position, files);
             if same.is_some_and(|l| l.target == link.target) {
                 match link.target {
                     Target::Url(url) => cx.open_url(&url),
@@ -866,9 +884,14 @@ impl Terminal {
     fn mouse_move(&mut self, e: &MouseMoveEvent, over: bool, cx: &mut Context<Self>) {
         let was = self.mouse;
         self.mouse = over.then_some(e.position);
-        // o sublinhado do link acompanha o mouse
-        if was != self.mouse && latty_base::links::key_held(&e.modifiers) {
-            cx.notify();
+        // o sublinhado do link acompanha o mouse; sem a tecla, só redesenha se o link mudou
+        if was != self.mouse {
+            let hover = self.mouse.filter(|_| !self.selecting);
+            let hover = hover.and_then(|p| self.link_at(p, false));
+            if latty_base::links::key_held(&e.modifiers) || hover != self.hover {
+                cx.notify();
+            }
+            self.hover = hover;
         }
         if !self.selecting || e.pressed_button != Some(MouseButton::Left) {
             return;
@@ -1196,8 +1219,10 @@ impl Element for Screen {
             let line = text_system.shape_line(run.text.into(), font_size, &[style], force);
             frame.lines.push((run.row, run.col, line));
         }
-        if latty_base::links::key_held(&window.modifiers())
-            && let Some(link) = terminal.mouse.and_then(|p| terminal.link_at(p))
+        // arquivos, só com a tecla; páginas, sempre que o mouse passa
+        let files = latty_base::links::key_held(&window.modifiers());
+        if !terminal.selecting
+            && let Some(link) = terminal.mouse.and_then(|p| terminal.link_at(p, files))
         {
             let offset = terminal.term.lock().grid().display_offset() as i32;
             let rows = 0..grid.rows as i32;

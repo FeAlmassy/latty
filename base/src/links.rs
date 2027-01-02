@@ -66,7 +66,8 @@ pub fn urls(text: &[char]) -> Vec<std::ops::Range<usize>> {
     found
 }
 
-fn is_part(c: char) -> bool {
+/// Pode fazer parte de um endereço.
+pub fn is_part(c: char) -> bool {
     if c.is_ascii() {
         c.is_ascii_graphic() && !matches!(c, '<' | '>' | '"' | '`' | '{' | '}' | '|' | '\\' | '^')
     } else {

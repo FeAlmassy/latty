@@ -10,10 +10,12 @@ use alacritty_terminal::{
     index::{Column, Line, Point},
     term::{Term, cell::Flags},
 };
-use latty_base::links::{allowed, urls};
+use latty_base::links::{allowed, is_part, urls};
 
 /// Até quantas linhas para cima e para baixo um link pode continuar.
 const REACH: i32 = 50;
+/// A que distância da borda direita uma linha conta como cheia: os programas deixam margens e molduras.
+const MARGIN: usize = 8;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Target {
@@ -29,8 +31,8 @@ pub struct Link {
     pub cells: Vec<Point>,
 }
 
-/// `folder` é a pasta do terminal, de onde partem os caminhos.
-pub fn link_at<T>(term: &Term<T>, at: Point, folder: Option<&Path>) -> Option<Link> {
+/// `files` procura também arquivos; `folder` é a pasta do terminal, de onde partem os caminhos.
+pub fn link_at<T>(term: &Term<T>, at: Point, files: bool, folder: Option<&Path>) -> Option<Link> {
     let grid = term.grid();
     let first = Line((at.line.0 - REACH).max(term.topmost_line().0));
     let last = Line((at.line.0 + REACH).min(term.bottommost_line().0));
@@ -40,8 +42,10 @@ pub fn link_at<T>(term: &Term<T>, at: Point, folder: Option<&Path>) -> Option<Li
     if let Some(link) = grid[at].hyperlink() {
         let target = if allowed(link.uri()) {
             Target::Url(link.uri().to_string())
-        } else {
+        } else if files {
             local(link.uri())?
+        } else {
+            return None;
         };
         let has = |line: Line| row(line).any(|p| grid[p].hyperlink().as_ref() == Some(&link));
         let (mut top, mut bottom) = (at.line, at.line);
@@ -62,24 +66,127 @@ pub fn link_at<T>(term: &Term<T>, at: Point, folder: Option<&Path>) -> Option<Li
     let start = term.line_search_left(at).line.max(first);
     let end = term.line_search_right(at).line.min(last);
     let spacer = Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER;
-    let (text, points): (Vec<char>, Vec<Point>) = (start.0..=end.0)
-        .flat_map(|l| row(Line(l)))
-        .filter(|p| !grid[*p].flags.intersects(spacer))
-        .map(|p| (grid[p].c, p))
-        .unzip();
-    let index = points.iter().position(|p| *p == at)?;
-    let url = urls(&text).into_iter().find(|r| r.contains(&index));
-    let (target, found) = match url {
-        Some(r) => (Target::Url(text[r.clone()].iter().collect()), r),
-        None => {
-            let (r, path, line) = file_at(&text, index, &|name| resolve(name, folder))?;
-            (Target::File(path, line), r)
-        }
+    let read = |start: Line, end: Line| -> Vec<(char, Point)> {
+        (start.0..=end.0)
+            .flat_map(|l| row(Line(l)))
+            .filter(|p| !grid[*p].flags.intersects(spacer))
+            .map(|p| (grid[p].c, p))
+            .collect()
     };
+    let here = read(start, end);
+
+    // o programa pode ter quebrado o endereço ele mesmo, sem contar ao terminal: junta os pedaços
+    let full = |line: &[(char, Point)]| {
+        inside(line)
+            .last()
+            .is_some_and(|(_, p)| p.column.0 + MARGIN >= term.columns())
+    };
+    let mut above = vec![here.clone()];
+    let mut top = start;
+    while top > first {
+        let low = top - 1i32;
+        let high = term
+            .line_search_left(Point::new(low, Column(0)))
+            .line
+            .max(first);
+        let line = read(high, low);
+        if !full(&line) {
+            break;
+        }
+        above.push(line);
+        top = high;
+    }
+    let mut lines = above.into_iter().rev();
+    let mut piece = lines.next()?;
+    let mut bottom = end;
+    loop {
+        let has = piece.iter().any(|(_, p)| *p == at);
+        let next = lines.next().or_else(|| {
+            // passou de onde o mouse está: só segue se o endereço continuar
+            let low = (has && bottom < last).then_some(bottom + 1i32)?;
+            bottom = term
+                .line_search_right(Point::new(low, Column(0)))
+                .line
+                .min(last);
+            Some(read(low, bottom))
+        });
+        let more = next.as_deref().map(inside).unwrap_or_default();
+        if full(&piece) && goes_on(inside(&piece), more) {
+            piece.truncate(
+                piece
+                    .iter()
+                    .rposition(|(c, _)| !blank(*c))
+                    .map_or(0, |i| i + 1),
+            );
+            piece.extend_from_slice(more);
+            continue;
+        }
+        if has {
+            break;
+        }
+        piece = next?;
+    }
+    let (text, points): (Vec<char>, Vec<Point>) = piece.into_iter().unzip();
+    if let Some(index) = points.iter().position(|p| *p == at)
+        && let Some(r) = urls(&text).into_iter().find(|r| r.contains(&index))
+    {
+        return Some(Link {
+            target: Target::Url(text[r.clone()].iter().collect()),
+            cells: points[r].to_vec(),
+        });
+    }
+    if !files {
+        return None;
+    }
+    let (text, points): (Vec<char>, Vec<Point>) = here.into_iter().unzip();
+    let index = points.iter().position(|p| *p == at)?;
+    let (found, path, line) = file_at(&text, index, &|name| resolve(name, folder))?;
     Some(Link {
-        target,
+        target: Target::File(path, line),
         cells: points[found].to_vec(),
     })
+}
+
+/// Espaço ou moldura.
+fn blank(c: char) -> bool {
+    c.is_whitespace() || c == '\0' || matches!(c, '\u{2500}'..='\u{259f}')
+}
+
+/// A linha sem as margens e as molduras dos lados.
+fn inside(line: &[(char, Point)]) -> &[(char, Point)] {
+    let start = line.iter().position(|(c, _)| !blank(*c)).unwrap_or(0);
+    let end = line
+        .iter()
+        .rposition(|(c, _)| !blank(*c))
+        .map_or(0, |i| i + 1);
+    line.get(start..end).unwrap_or_default()
+}
+
+/// O endereço que chega ao fim de `line` continua em `next`?
+fn goes_on(line: &[(char, Point)], next: &[(char, Point)]) -> bool {
+    let word: String = line
+        .iter()
+        .rev()
+        .take_while(|(c, _)| is_part(*c))
+        .map(|(c, _)| *c)
+        .collect();
+    let word: String = word.chars().rev().collect();
+    if !word.contains("https://") && !word.contains("http://") {
+        return false;
+    }
+    let rest: String = next
+        .iter()
+        .take_while(|(c, _)| is_part(*c))
+        .map(|(c, _)| *c)
+        .collect();
+    if rest.is_empty() || rest.starts_with("http") {
+        return false;
+    }
+    // sozinho na linha, é o resto dele; com mais texto depois, uma palavra comum ou o número de
+    // uma lista é a frase que segue
+    let core = rest.trim_end_matches(['.', ',', ';', ':', '!', '?', ')']);
+    let common = core.chars().all(char::is_alphabetic) || core.chars().all(|c| c.is_ascii_digit());
+    rest.chars().count() == next.len() || (!common && core.chars().any(char::is_alphanumeric))
 }
 
 /// Endereço `file://` marcado por um programa. Abre no editor, então só serve arquivo.
@@ -237,6 +344,87 @@ mod tests {
         let (range, path, line) = file_at(&text, at, &exists)?;
         let path = path.to_string_lossy().into_owned();
         Some((text[range].iter().collect(), path, line))
+    }
+
+    /// O endereço embaixo de `word`, com a tela escrita linha por linha, como fazem o Gemini e outros.
+    fn url(lines: &[&str], word: &str) -> Option<String> {
+        use alacritty_terminal::{event::VoidListener, term::Config, vte::ansi::Processor};
+        struct Screen;
+        impl Dimensions for Screen {
+            fn total_lines(&self) -> usize {
+                10
+            }
+            fn screen_lines(&self) -> usize {
+                10
+            }
+            fn columns(&self) -> usize {
+                40
+            }
+        }
+        let mut term = Term::new(Config::default(), &Screen, VoidListener);
+        let mut parser: Processor = Processor::new();
+        for (i, line) in lines.iter().enumerate() {
+            parser.advance(&mut term, format!("\x1b[{};1H{line}", i + 1).as_bytes());
+        }
+        let (row, col) = lines.iter().enumerate().find_map(|(i, l)| {
+            let at = l.find(word)?;
+            Some((i, l[..at].chars().count()))
+        })?;
+        let at = Point::new(Line(row as i32), Column(col));
+        match link_at(&term, at, false, None)?.target {
+            Target::Url(url) => Some(url),
+            Target::File(..) => None,
+        }
+    }
+
+    #[test]
+    fn junta_o_link_que_o_programa_quebrou() {
+        let long = Some("https://exemplo.com/um/caminho/bem/comprido?id=12345".to_string());
+        let plain = [
+            "  veja isto:",
+            "  https://exemplo.com/um/caminho/bem/c",
+            "  omprido?id=12345 e me diga",
+        ];
+        let boxed = [
+            "│ https://exemplo.com/um/caminho/bem/c │",
+            "│ omprido?id=12345                     │",
+            "╰──────────────────────────────────────╯",
+        ];
+        let three = [
+            "abra https://exemplo.com/um/caminho/bem/",
+            "comprido?id=12345aaaaaaaaaaaaaaaaaaaaaaa",
+            "bbb",
+        ];
+        for word in ["exemplo", "omprido"] {
+            assert_eq!(url(&plain, word), long, "{word}");
+            assert_eq!(url(&boxed, word), long, "{word}");
+        }
+        for word in ["exemplo", "omprido", "bbb"] {
+            let want = format!("{}aaaaaaaaaaaaaaaaaaaaaaabbb", long.clone().unwrap());
+            assert_eq!(url(&three, word), Some(want), "{word}");
+        }
+        assert_eq!(url(&plain, "veja"), None);
+        assert_eq!(url(&plain, "diga"), None);
+    }
+
+    #[test]
+    fn nao_junta_o_link_com_o_resto_da_frase() {
+        let short = Some("https://exemplo.com/pagina/inteira".to_string());
+        for next in [
+            "depois me conte",
+            "depois, me conte",
+            "- outro item",
+            "2. outro item",
+            "https://outro.com/a",
+            "",
+        ] {
+            let lines = ["   https://exemplo.com/pagina/inteira", next];
+            assert_eq!(url(&lines, "exemplo"), short, "{next}");
+        }
+        // longe da borda, acabou ali
+        let lines = ["https://a.com/b", "c/d.html"];
+        assert_eq!(url(&lines, "a.com"), Some("https://a.com/b".into()));
+        assert_eq!(url(&lines, "d.html"), None);
     }
 
     #[test]
