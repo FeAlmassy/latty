@@ -607,7 +607,8 @@ Rode dentro de `~/latty`:
 | `cargo test -p latty foto_inicio -- --ignored` | gera as fotos da tela de início |
 | `cargo clippy --workspace --all-targets` | aponta código estranho |
 | `cargo fmt` | arruma os espaços e as quebras de linha. Rode em cada pasta que mudou |
-| `bin/instalar` | compila e troca o app. **É o único que muda o latty que você abre** |
+| `bin/instalar` | compila e troca o app. **É o que muda o latty que você abre** |
+| `bin/baixar` | para outro computador, ou para atualizar: baixa as seis pastas e chama o `bin/instalar` |
 
 ### A versão
 
@@ -636,7 +637,8 @@ contrário daquele, sem apagar o histórico. Depois, instale.
 **O latty nem abre.** Use o Terminal do Mac: entre na pasta com `cd ~/latty` e chame o `claude`, ou desfaça o último commit com
 `git revert HEAD` e rode `bin/instalar`.
 
-**Perdi o computador.** O código está no GitHub. O README do latty ensina a baixar as seis pastas e instalar.
+**Perdi o computador.** O código está no GitHub. No computador novo, um comando baixa as seis pastas e instala: está no README do latty, em
+"Instalar em outro computador".
 
 ## Palavras que aparecem muito
 

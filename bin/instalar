@@ -2,11 +2,14 @@
 # Compila e instala: no Mac, o latty.app em ~/Applications; no Linux, o comando e o menu de programas.
 set -e
 cd "$(dirname "$(readlink -f "$0")")/.."
-# no Arch e no Omarchy, diz o que falta antes de compilar; não instala nada sozinho
+# no Arch e no Omarchy, diz o que falta antes de compilar; só instala se veio do bin/baixar, e o pacman pergunta antes
 if command -v pacman >/dev/null 2>&1; then
   MISSING=$(pacman -T base-devel rust wayland libxcb libxkbcommon-x11 fontconfig freetype2 \
     vulkan-icd-loader glib2 ttf-jetbrains-mono-nerd | tr '\n' ' ') || true
-  if [ -n "$MISSING" ]; then
+  if [ -n "$MISSING" ] && [ -n "$LATTY_PACOTES" ]; then
+    # sem aspas: são vários pacotes
+    sudo pacman -S --needed $MISSING
+  elif [ -n "$MISSING" ]; then
     echo "Faltam alguns pacotes. Rode isto e tente de novo:" >&2
     echo "  sudo pacman -S --needed $MISSING" >&2
     exit 1

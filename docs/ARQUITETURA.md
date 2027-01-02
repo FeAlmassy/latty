@@ -233,6 +233,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Tamanho do tile no lagit:** `measure` anota a largura no desenho e pede outro se mudou; abaixo de `NARROW`, uma aba por vez.
 
 ## O app do Mac
+- `bin/baixar` serve para um computador novo e para atualizar: confere o que falta, baixa ou atualiza as seis pastas (`--ff-only`,
+  nunca perde mudança local), cria o comando `latty` e chama o `bin/instalar`. Com `LATTY_PACOTES=1`, que só ele usa, o
+  `bin/instalar` chama o `pacman` no Linux em vez de só dizer o que falta.
 - `bin/instalar` monta o `latty.app` com `assets/Info.plist` e `assets/latty.icns`. O ícone é desenhado
   por `assets/icone.swift`; mudou o desenho, gere o `.icns` de novo (`sips` e `iconutil`).
 - Para medir a abertura, use `open -n`, como o Dock. Rodando o executável direto, o macOS às vezes deixa

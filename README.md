@@ -68,28 +68,33 @@ E `lanotes` abre as suas notas (o mesmo que `Cmd + N`). `lapdf livro.pdf` abre u
 
 Fora do latty, o `lacode`, o `lagit`, o `lanotes`, o `lapdf` e o `ladata` abrem um latty novo.
 
-Para instalar, ou depois de mudar o código: `~/latty/bin/instalar`. Ele compila e põe o `latty.app` em
+## Instalar em outro computador
+
+Os repositórios são privados: entre no GitHub com a conta FeAlmassy quando ele pedir.
+
+No Mac, com o [Homebrew](https://brew.sh):
+
+```sh
+brew install gh
+gh auth login
+gh repo clone FeAlmassy/latty ~/latty && ~/latty/bin/baixar
+```
+
+No Omarchy e no Arch, só a primeira linha muda: `sudo pacman -S --needed github-cli`.
+
+O `bin/baixar` instala o que falta, baixa as outras cinco pastas, compila e instala. A primeira vez demora.
+**Para atualizar**, rode `~/latty/bin/baixar` de novo.
+
+As preferências não vão junto: copie o `~/.config/latty/config.toml`, se quiser as mesmas.
+
+**Depois de mudar o código** neste computador: `~/latty/bin/instalar`. Ele só compila e põe o `latty.app` em
 `~/Applications`; o comando `latty` abre esse mesmo app.
 
 ### No Linux (Omarchy e Arch)
 
 > Ainda não foi aberto num Linux de verdade: o código passa na conferência para Linux, mas espere ajustes.
 
-O Omarchy já traz quase tudo. Num terminal:
-
-```sh
-gh auth login         # uma vez, porque os repositórios são privados
-cd ~
-gh repo clone FeAlmassy/latty
-gh repo clone FeAlmassy/lacode
-gh repo clone FeAlmassy/lagit
-gh repo clone FeAlmassy/lanotes
-gh repo clone FeAlmassy/lapdf
-gh repo clone FeAlmassy/ladata
-~/latty/bin/instalar  # se faltar algum pacote, diz qual comando rodar
-```
-
-Depois, abra pelo menu de programas ou com `latty`. Para atualizar: `git pull` nas seis pastas e `bin/instalar` de novo.
+Abra pelo menu de programas ou com `latty`.
 
 - A tecla principal é `Alt`. O Omarchy usa a `Super`, então os dois não brigam.
 - A força do desfoque é a do Hyprland, na configuração dele.
