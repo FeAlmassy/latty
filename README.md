@@ -235,7 +235,7 @@ e `-` passa para a de cima; a árvore continua inteira. `lacode .` de novo volta
 **Terminal a partir do explorador:** com a pasta escolhida, `Cmd + Enter` ou `t` abrem um terminal nela. Com o mouse, o ícone de
 terminal na ponta da linha. Num arquivo, abre na pasta onde ele está.
 
-A pasta com o símbolo do git no canto é um repositório. Dele descem linhas, como no histórico do lagit, que ligam o que há dentro: a cor muda a cada pasta mais para dentro.
+A pasta laranja, com um galho vazado, é um repositório git. Dele descem linhas, como no histórico do lagit, que ligam o que há dentro: a cor muda a cada pasta mais para dentro.
 
 **Git:** `1` mudanças, `2` branches, `3` histórico, `4` guardadas, `5` Claude (ou `← →`). Nas branches, `Enter` troca, `n` cria,
 `m` junta a escolhida na atual e `d` apaga. O histórico fica sempre à vista, com o desenho das branches; laranja = ainda não enviado. `u` desfaz o último
