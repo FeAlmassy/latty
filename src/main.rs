@@ -4,6 +4,7 @@ mod alerts;
 mod ansi;
 mod board;
 mod copies;
+mod dock;
 mod dropped;
 mod find;
 mod helpers;
@@ -245,6 +246,8 @@ fn main() {
     gpui_platform::application().run(move |cx| {
         init(cx);
         cx.set_app_identity("br.latty.app", "latty");
+        #[cfg(target_os = "macos")]
+        dock::start(mac::dock_icon, cx);
         lacode::lsp::enable(cx);
         let home = std::env::home_dir().unwrap_or_default();
         cx.set_global(lanotes::Folder(home.join("Notas")));

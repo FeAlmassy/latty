@@ -152,7 +152,7 @@ No Linux, troque `Cmd` por `Alt`.
 **Terminal novo, Claude Code, Gemini e GPT:** abrem na pasta em que você está: a do terminal em uso (acompanha o `cd`) ou a do
 arquivo aberto.
 
-**Tela de início:** o nome em letras grandes, com os z subindo ao lado, e um quadradinho para cada coisa que dá para abrir, nas
+**Tela de início:** o nome em letras grandes, com um latty dormindo ao lado (uma tecla o acorda), e um quadradinho para cada coisa que dá para abrir, nas
 cores do tema. A letra da linha escolhe; as setas e o `Enter` também. A primeira, `t`, abre o explorador ao lado de um terminal, e o
 `Esc` faz o mesmo. Depois vêm `r` continuar de onde parei, `e` lacode (só o explorador), `g` lagit, `n` lanotes e `c` Claude Code. Embaixo
 do risco, `u` tutorial, `d` por dentro do latty, `p` todos os comandos e `,` preferências. A lacode, o lagit e a lanotes abrem direto, sem tela própria. Para ir
@@ -317,7 +317,7 @@ tudo, `d` desfaz, `t` escolhe trechos e `v` compara com um pedido antes. Vale pa
 **Avisos:** quando um comando de mais de 10 segundos termina, um arquivo rodado com `F5` acaba, ou o Claude
 termina ou pede permissão, o latty avisa. Com ele na frente, aparece um sino laranja no nome do tile, na barra de
 cima; em outro programa, vem um aviso do Mac, e clicar nele leva ao tile. O tile que você está olhando não
-avisa. O Mac pede permissão na primeira vez. Para desligar, use "Avisar quando algo terminar" no menu iniciar.
+avisa. No Dock, o latty dorme, e acorda quando há um aviso. O Mac pede permissão na primeira vez. Para desligar, use "Avisar quando algo terminar" no menu iniciar.
 No Gemini e no GPT só há aviso se eles tocarem o sino do terminal.
 
 ## Notebooks Python

@@ -15,6 +15,7 @@ use gpui::{
 };
 use gpui_component::Root;
 use lacode::explorer::Home;
+use latty_base::mascot::Mood;
 
 use crate::{
     overkill::Overkill,
@@ -3838,6 +3839,16 @@ fn os_z_da_tela_de_inicio(cx: &mut TestAppContext) {
         cx.update(|window, _| window.activate_window());
         cx.run_until_parked();
         assert!(moves(cx), "parados");
+        // uma tecla acorda o latty, e ele volta a dormir sozinho
+        let mood = |cx: &mut VisualTestContext| cx.update(|_, cx| latty_base::welcome::mood(cx).0);
+        assert_eq!(mood(cx), Mood::Asleep);
+        cx.simulate_keystrokes("down");
+        assert_eq!(mood(cx), Mood::Startled);
+        for _ in 0..100 {
+            cx.executor().advance_clock(Duration::from_millis(34));
+            cx.run_until_parked();
+        }
+        assert_eq!(mood(cx), Mood::Asleep);
         cx.deactivate_window();
         assert!(!moves(cx), "andam sem a janela em uso");
     }
@@ -3880,6 +3891,7 @@ fn foto_inicio() {
     for (name, start, (width, height), keys, theme) in [
         ("44-inicio-latty", Start::Terminal, wide, "", "mocha"),
         ("44-inicio-claro", Start::Terminal, wide, "", "papel"),
+        ("44-inicio-acordado", Start::Terminal, wide, "down", "mocha"),
         (
             "44-inicio-menor",
             Start::Terminal,

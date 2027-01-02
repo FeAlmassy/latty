@@ -248,6 +248,7 @@ automático confere isso.
 | [session.rs](../src/session.rs) | o "Continuar de onde parei" |
 | [remote.rs](../src/remote.rs) | os comandos `lacode`, `lagit` e `lanotes` |
 | [mac.rs](../src/mac.rs) | o que só existe no Mac |
+| [dock.rs](../src/dock.rs) | o latty que dorme e acorda no Dock |
 
 ### base: o que todas dividem
 
@@ -256,6 +257,7 @@ automático confere isso.
 | [theme.rs](../base/src/theme.rs) | cores, temas e fontes |
 | [config.rs](../base/src/config.rs) | as preferências: quais existem, o valor padrão e como gravar |
 | [welcome.rs](../base/src/welcome.rs) | o desenho da tela de início |
+| [mascot.rs](../base/src/mascot.rs) | o desenho do latty, o computadorzinho |
 | [picker.rs](../base/src/picker.rs) | a lista com campo de busca |
 | [ask.rs](../base/src/ask.rs) | a pergunta de uma linha, como o nome de um arquivo |
 | [fuzzy.rs](../base/src/fuzzy.rs) | a busca que aceita pedaços e ignora acentos |

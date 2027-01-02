@@ -495,8 +495,13 @@ impl Overkill {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         // ao voltar para a janela, o chamado do terminal em uso acaba
-        cx.observe_window_activation(window, |_, _, cx| cx.notify())
-            .detach();
+        cx.observe_window_activation(window, |_, window, cx| {
+            if window.is_window_active() {
+                crate::dock::calm(cx);
+            }
+            cx.notify();
+        })
+        .detach();
         let handle = window.window_handle();
         let weak = cx.weak_entity();
         cx.on_system_notification_response(move |answer, cx| {
@@ -1081,6 +1086,7 @@ impl Overkill {
             return;
         }
         if !here {
+            crate::dock::wake(cx);
             cx.show_system_notification(SystemNotification {
                 tag: Self::tag(id).into(),
                 title: format!("O {} espera você", node.name()).into(),

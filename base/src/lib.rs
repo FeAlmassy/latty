@@ -4,6 +4,7 @@ pub mod ask;
 pub mod config;
 pub mod fuzzy;
 pub mod links;
+pub mod mascot;
 pub mod picker;
 pub mod theme;
 pub mod trash;

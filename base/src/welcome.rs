@@ -8,7 +8,10 @@ use gpui::{
     fill, point, prelude::*, px, size,
 };
 
-use crate::theme;
+use crate::{
+    mascot::{self, Mood},
+    theme,
+};
 
 /// Lado de cada quadradinho das letras, se houver espaço.
 const DOT: f32 = 12.0;
@@ -19,12 +22,20 @@ const WIDTH: f32 = 480.0;
 /// Lado do quadradinho de cada linha.
 const SQUARE: f32 = 12.0;
 
-/// Os z que sobem ao lado do nome: de quanto em quanto tempo andam, quanto andam e quantos são.
+/// Os z que sobem do latty, ao lado do nome: de quanto em quanto tempo andam, quanto andam e quantos são.
 const TICK: Duration = Duration::from_millis(33);
 const STEP: f32 = 0.033 / 6.0;
 const SLEEPERS: usize = 3;
-/// O espaço que pedem à direita, em quadradinhos do nome. Com eles menores que `TINY`, não aparecem.
-const SLEEP_COLUMNS: usize = 10;
+/// O espaço dele e dos z à direita, em quadradinhos do nome. Com eles menores que `TINY`, não aparecem.
+const SLEEP_COLUMNS: usize = 16;
+/// Lado de cada quadradinho do latty, e a distância do nome, com o nome no tamanho máximo.
+const PET: f32 = 5.0;
+const PET_LEFT: f32 = 14.0;
+/// O tamanho dos z, em relação às medidas de `sleeper`.
+const Z_SIZE: f32 = 0.6;
+/// Por quantos passos fica acordado depois de uma tecla, e quantos deles são o susto.
+const AWAKE: u32 = 90;
+const STARTLED: u32 = 14;
 const TINY: f32 = 5.0;
 const Z: [&str; 5] = ["#####", "   ##", "  ## ", "##   ", "#####"];
 
@@ -112,6 +123,8 @@ struct Sleep {
     phase: f32,
     /// Quem está mostrando os z e precisa ser redesenhado no próximo passo.
     views: Vec<EntityId>,
+    /// Quantos passos faltam para o latty dormir de novo.
+    awake: u32,
 }
 
 impl Default for Sleep {
@@ -119,6 +132,7 @@ impl Default for Sleep {
         Self {
             phase: 0.2,
             views: Vec::new(),
+            awake: 0,
         }
     }
 }
@@ -129,6 +143,34 @@ impl Global for Sleep {}
 pub fn sleep_phase(cx: &App) -> f32 {
     cx.try_global::<Sleep>()
         .map_or(Sleep::default().phase, |s| s.phase)
+}
+
+/// Uma tecla acorda o latty. Ele volta a dormir sozinho.
+fn wake(cx: &mut App) {
+    let sleep = cx.default_global::<Sleep>();
+    // já acordado, não leva outro susto
+    let fresh = if sleep.awake == 0 {
+        AWAKE
+    } else {
+        AWAKE - STARTLED
+    };
+    sleep.awake = sleep.awake.max(fresh);
+}
+
+/// O que o latty está fazendo, e a altura do pulo, em quadradinhos dele.
+pub fn mood(cx: &App) -> (Mood, f32) {
+    let left = cx.try_global::<Sleep>().map_or(0, |s| s.awake);
+    let since = AWAKE - left;
+    match left {
+        0 => (Mood::Asleep, 0.0),
+        _ if since < STARTLED => {
+            let t = since as f32 / STARTLED as f32;
+            (Mood::Startled, (t * std::f32::consts::PI).sin() * 3.0)
+        }
+        // pisca uma vez no meio, e de novo antes de pegar no sono
+        40..=44 | 1..=6 => (Mood::Blinking, 0.0),
+        _ => (Mood::Awake, 0.0),
+    }
 }
 
 /// Chamado por quem acabou de desenhar os z: marca o próximo passo. Fora da tela ou com a janela
@@ -147,6 +189,7 @@ fn breathe(view: EntityId, cx: &mut App) {
         cx.update(|cx| {
             let sleep = cx.default_global::<Sleep>();
             sleep.phase = (sleep.phase + STEP).fract();
+            sleep.awake = sleep.awake.saturating_sub(1);
             for view in std::mem::take(&mut sleep.views) {
                 cx.notify(view);
             }
@@ -155,8 +198,8 @@ fn breathe(view: EntityId, cx: &mut App) {
     .detach();
 }
 
-/// Onde está um z, de 0 (nasce pequeno, perto do nome) a 1 (some, grande, lá em cima):
-/// distância do nome, altura em relação ao topo dele, lado de cada quadradinho e opacidade.
+/// Onde está um z, de 0 (nasce pequeno, perto da cabeça) a 1 (some, grande, lá em cima):
+/// distância da cabeça, altura em relação ao topo dela, lado de cada quadradinho e opacidade.
 /// As medidas são para o nome no tamanho máximo.
 fn sleeper(t: f32) -> (f32, f32, f32, f32) {
     let sway = (t * std::f32::consts::TAU).sin() * 4.0;
@@ -200,7 +243,22 @@ fn paint_sleepers(
     }
 }
 
-/// O nome em letras grandes, de uma cor para a outra, com sombra. `sleepy`: com os z subindo ao lado.
+/// O latty, com o canto de cima à esquerda em `from`. `size`: como em `paint_sleepers`.
+fn paint_pet(from: Point<Pixels>, size: f32, (mood, jump): (Mood, f32), window: &mut Window) {
+    let scale = window.scale_factor();
+    let snap = |v: f32| px((v * scale).round() / scale);
+    let (x0, y0) = (f32::from(from.x), f32::from(from.y));
+    let at = |x: f32, y: f32| {
+        let (x, y) = (x * PET * size, (y - jump) * PET * size);
+        point(snap(x0 + x), snap(y0 + y))
+    };
+    for (x, y, w, h, color) in mascot::blocks(mood) {
+        let bounds = Bounds::from_corners(at(x, y), at(x + w, y + h));
+        window.paint_quad(fill(bounds, theme::c(color)));
+    }
+}
+
+/// O nome em letras grandes, de uma cor para a outra, com sombra. `sleepy`: com o latty dormindo ao lado.
 pub fn logo(name: &'static str, colors: (u32, u32), sleepy: bool) -> impl IntoElement {
     let shadow = theme::c(theme::palette().surface1);
     canvas(
@@ -232,8 +290,17 @@ pub fn logo(name: &'static str, colors: (u32, u32), sleepy: bool) -> impl IntoEl
                 window.paint_quad(fill(at(x, y, 0.0), color));
             }
             if sleeps {
-                let from = at(columns, 0, 0.0).origin;
-                paint_sleepers(from, dot / DOT, sleep_phase(cx), colors, window);
+                let size = dot / DOT;
+                // de pé na mesma linha em que o nome termina
+                let top = (LINES as f32 * DOT - mascot::LINES * PET) * size;
+                let pet = at(columns, 0, 0.0).origin + point(px(PET_LEFT * size), px(top));
+                let mood = mood(cx);
+                paint_pet(pet, size, mood, window);
+                if mood.0 == Mood::Asleep {
+                    let head =
+                        pet + point(px((mascot::COLUMNS - 3.0) * PET * size), px(-12.0 * size));
+                    paint_sleepers(head, size * Z_SIZE, sleep_phase(cx), colors, window);
+                }
                 let seen = window.content_mask().bounds.intersects(&bounds);
                 if seen && window.is_window_active() {
                     breathe(window.current_view(), cx);
@@ -381,6 +448,7 @@ impl Welcome {
         if e.keystroke.modifiers.modified() {
             return;
         }
+        wake(cx);
         match e.keystroke.key.as_str() {
             "up" => self.selected = self.step(false),
             "down" => self.selected = self.step(true),
@@ -388,7 +456,7 @@ impl Welcome {
             "escape" => cx.emit(WelcomeEvent::Close),
             key => match self.rows.iter().position(|r| r.key == key) {
                 Some(i) => self.run(i, cx),
-                None => return,
+                None => return cx.notify(),
             },
         }
         self.scroll.scroll_to_item(self.selected);
@@ -548,9 +616,11 @@ mod tests {
         // some nas duas pontas, para a volta não dar um pulo
         assert_eq!((all[0].3, all[100].3), (0.0, 0.0));
         let wide = |z: &(f32, f32, f32, f32)| z.0 + z.2 * Z[0].len() as f32;
+        let head = PET_LEFT + (mascot::COLUMNS - 3.0) * PET;
+        let room = SLEEP_COLUMNS as f32 * DOT;
         assert!(
             all.iter()
-                .all(|z| z.0 > 0.0 && wide(z) <= SLEEP_COLUMNS as f32 * DOT)
+                .all(|z| z.0 > 0.0 && head + wide(z) * Z_SIZE <= room)
         );
     }
 

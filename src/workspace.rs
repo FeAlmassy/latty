@@ -393,7 +393,7 @@ fn latty_banner() -> Banner {
     Banner {
         name: "LATTY",
         colors: (p.mauve, p.blue),
-        motto: "lazy *ass teletypewriter",
+        motto: "lazy teletypewriter",
         about: concat!("terminal, IDE, Git e notas · v", env!("CARGO_PKG_VERSION")).into(),
         foot: "↑↓ e Enter escolhem · Esc abre um terminal novo".into(),
     }
@@ -654,6 +654,9 @@ impl Workspace {
         cx.observe_window_activation(window, |this, window, cx| {
             this.shift = false;
             this.seen(window, cx);
+            if window.is_window_active() {
+                crate::dock::calm(cx);
+            }
             cx.notify();
         })
         .detach();
@@ -854,6 +857,7 @@ impl Workspace {
         if here {
             return self.say(text, cx);
         }
+        crate::dock::wake(cx);
         cx.show_system_notification(SystemNotification {
             tag: Self::tag(id).into(),
             title: text.into(),

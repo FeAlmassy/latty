@@ -8,7 +8,9 @@ use std::{
 };
 
 use gpui::Window;
+use latty_base::mascot::Mood;
 use objc2::{
+    class,
     ffi::class_addMethod,
     msg_send,
     runtime::{AnyClass, AnyObject, Imp, Sel},
@@ -100,6 +102,28 @@ pub fn blur(window: &Window, amount: f32) -> bool {
         }
         let number: isize = msg_send![native, windowNumber];
         number > 0 && set(connection(), number, radius) == 0
+    }
+}
+
+/// Troca o desenho do latty no Dock, só enquanto o app está aberto: ao sair, volta o do `latty.app`.
+pub fn dock_icon(mood: Mood) {
+    let png: &[u8] = match mood {
+        Mood::Asleep | Mood::Blinking => include_bytes!("../assets/logo/latty-icone-dormindo.png"),
+        Mood::Awake => include_bytes!("../assets/logo/latty-icone.png"),
+        Mood::Startled => include_bytes!("../assets/logo/latty-icone-susto.png"),
+    };
+    // SAFETY: só é chamado na thread principal, onde o gpui roda tudo. O `NSData` copia os bytes, o
+    // Dock segura a imagem que recebe, e nós soltamos a nossa.
+    unsafe {
+        let data: *mut AnyObject = msg_send![class!(NSData), dataWithBytes: png.as_ptr().cast::<c_void>(), length: png.len()];
+        let image: *mut AnyObject = msg_send![class!(NSImage), alloc];
+        let image: *mut AnyObject = msg_send![image, initWithData: data];
+        if image.is_null() {
+            return;
+        }
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let _: () = msg_send![app, setApplicationIconImage: image];
+        objc2::ffi::objc_release(image);
     }
 }
 

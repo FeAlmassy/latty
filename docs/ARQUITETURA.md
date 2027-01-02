@@ -37,6 +37,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/prompt.toml` | o prompt minimalista (Starship) |
 | `src/alerts.rs` | avisos: qual programa está com o terminal, e os ganchos do Claude |
 | `src/ansi.rs` | cores pedidas pelos programas → cores do tema |
+| `src/dock.rs` | o latty no Dock: quando dorme e quando acorda, sem falar com o Mac |
 | `src/keys.rs` | tecla → bytes que o terminal espera (clássico e protocolo kitty) |
 | `src/app_tests.rs` | testes do latty inteiro, apertando teclas, e as fotos |
 | `base/src/config.rs` | preferências (`~/.config/latty/config.toml`): ler, mudar na hora, gravar |
@@ -44,6 +45,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `base/src/links.rs` | o que é um link, e a camada que os abre por cima de um texto |
 | `base/src/picker.rs` | lista com campo de busca (arquivos, comandos, fontes) |
 | `base/src/welcome.rs` | tela de início: o nome em letras grandes, a frase embaixo dele e a lista de ações |
+| `base/src/mascot.rs` | as formas do latty, o computadorzinho, em cada humor, sem tela |
 | `base/src/fuzzy.rs` | dá nota a cada resultado da busca |
 | `base/src/trash.rs` | manda para a Lixeira |
 | `base/src/ask.rs` | pergunta de uma linha dentro de um tile |
@@ -208,6 +210,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   O Claude e os outros agentes continuam abrindo na pasta do projeto.
 - **Os z da tela de início** (`breathe`, em `welcome.rs`): um relógio só, global. Quem desenha os z pede o próximo passo,
   33 ms depois, e cada passo redesenha a janela. Fora da tela ou com a janela parada ninguém pede, e o relógio para.
+  O mesmo relógio conta quanto falta para o latty dormir de novo depois de uma tecla (`wake` e `mood`).
+- **O latty no Dock:** `dock::wake` vai junto com o aviso do sistema, e `dock::calm`, com a volta à janela. Cada pedido muda o
+  `turn`, e o que estava em andamento para. Quem troca o desenho é `mac::dock_icon`, ligado só no `main.rs`: nos testes não há Dock.
 - **Menu iniciar:** três abas (`tabs`), com a altura da maior, para não pular. Nunca passa do tamanho da janela; a lista
   rola até a linha escolhida. Linha nova: `ACTIONS`, `LOOK` ou `BEHAVIOR`, em `menu.rs`. `HIDDEN` são letras que
   funcionam sem aparecer; na tela de início, o mesmo com `Row::hidden`.
@@ -240,7 +245,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   `assets/logo/latty-icone.png`; mudou o desenho, gere de novo o `.icns` (`sips` e `iconutil`) e o `assets/latty.png`, de 512 pontos, do Linux.
 - Para medir a abertura, use `open -n`, como o Dock. Rodando o executável direto, o macOS às vezes deixa
   a janela pronta fora da tela por até 30 s, e parece que o app é lento.
-- `src/mac.rs` faz o "Encerrar" do Dock perguntar sobre arquivos não salvos, e dá a força do desfoque.
+- `src/mac.rs` faz o "Encerrar" do Dock perguntar sobre arquivos não salvos, dá a força do desfoque e troca o desenho do Dock.
 - Aberto pelo Dock não há `LANG` nem o PATH do usuário: o terminal define o idioma, e o PATH vem do
   shell (`-l -i`). O lagit roda fora do shell, só com o PATH básico do Mac.
 - `assets/logo`: o mascote, acordado e dormindo, em SVG e PNG. Está no ícone do app e no README. Quem desenha é o `logo.swift`:

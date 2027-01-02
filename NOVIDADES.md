@@ -7,6 +7,7 @@ começou como Lide, virou tpp na 0.2.0 e latty na 0.13.0. Cada versão tem uma m
 
 | Versão | O que mudou |
 |---|---|
+| **0.50.0** | O mascote ganha vida: dorme ao lado do nome na tela de início, e uma tecla o acorda. No Dock do Mac, acorda quando algo termina ou o Claude espera você. |
 | **0.49.1** | Ícone novo: o mascote, um computadorzinho sorrindo. |
 | **0.49.0** | O código fica aberto, num repositório só, com a licença MIT. Um comando instala ou atualiza em outro computador. |
 | **0.48.2** | O menu de atalhos (`Cmd + K`) cabe em janelas baixas e rola. |
