@@ -144,12 +144,15 @@ arquivo aberto.
 **Tela de início:** o nome em letras grandes, com os z subindo ao lado, e um quadradinho para cada coisa que dá para abrir, nas
 cores do tema. A letra da linha escolhe; as setas e o `Enter` também. A primeira, `t`, abre o explorador ao lado de um terminal, e o
 `Esc` faz o mesmo. Depois vêm `r` continuar de onde parei, `e` lacode (só o explorador), `g` lagit, `n` lanotes e `c` Claude Code. Embaixo
-do risco, `u` tutorial, `p` todos os comandos e `,` preferências. A lacode, o lagit e a lanotes abrem direto, sem tela própria. Para ir
+do risco, `u` tutorial, `d` por dentro do latty, `p` todos os comandos e `,` preferências. A lacode, o lagit e a lanotes abrem direto, sem tela própria. Para ir
 direto ao terminal com o explorador: "Tela de início ao abrir", no menu iniciar.
 
 **Tutorial:** letra `u` na tela de início ou no menu iniciar, ou "Tutorial" em todos os comandos. Um cartão embaixo dos
 tiles pede um atalho por vez, e avança quando você o usa na janela de verdade: abrir, trocar de tile, mover, empilhar,
 largura, tela cheia, fechar, explorador, busca, Git e a lista de atalhos.
+
+**Por dentro do latty:** letra `d` na tela de início, ou em todos os comandos. É o manual do projeto, para entender e mudar sozinho:
+pastas, tecnologias, arquivo por arquivo e receitas com o código pronto. Abre formatado, com o explorador na pasta do latty.
 
 **Menu iniciar (`Cmd + ,`):** três abas: Começar, Aparência e Comportamento. `Tab` troca de aba. Para as listas ficarem
 curtas, algumas letras não aparecem, mas funcionam: `b` busca arquivo, `m` Gemini e `o` GPT (nas duas telas), e `x`
@@ -341,6 +344,7 @@ O resto (tecla principal, larguras, animação) fica em `~/.config/latty/config.
 
 ## Documentos
 
+- [docs/POR_DENTRO.md](docs/POR_DENTRO.md): o manual do projeto, para quem não programa
 - [docs/ARQUITETURA.md](docs/ARQUITETURA.md): como o código funciona e as armadilhas
 - [docs/DECISOES.md](docs/DECISOES.md): o que foi decidido e por quê
 - [docs/ROTEIRO.md](docs/ROTEIRO.md): o que falta e limitações conhecidas

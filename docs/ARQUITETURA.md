@@ -218,6 +218,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Tutorial:** `Tutorial::look` compara a janela (`Seen`) do começo do passo com a de agora, a cada `notify`. Não olha a
   tecla, e sim o resultado: vale também pelo mouse ou pela lista de comandos. Passo novo: `STEPS`. O cartão ocupa um
   espaço próprio (`HEIGHT`) embaixo dos tiles, sem pegar o teclado.
+- **Por dentro do latty:** `Workspace::open_guide` abre o `docs/POR_DENTRO.md` em modo leitura, com o explorador na pasta do código
+  (`CARGO_MANIFEST_DIR`, gravada na compilação). Sem essa pasta, usa a cópia que vai dentro do app, em `~/.cache/latty`. Os testes
+  `guia_completo` e `guia_sem_link_quebrado` cobram os arquivos e os links; o texto é por conta de quem muda.
 - **Prompt:** o latty grava `~/.cache/latty/prompt.toml` e aponta `STARSHIP_CONFIG` para ele. Os
   dotfiles do usuário não são tocados. Vale para terminais abertos depois da mudança.
 - **Git:** a cada 2 s, com a janela ativa, o tile lê o estado de novo. Comandos rodam em segundo

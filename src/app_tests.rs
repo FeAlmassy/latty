@@ -3662,6 +3662,82 @@ fn tutorial(cx: &mut TestAppContext) {
     assert_eq!(at(cx, "cmd-shift-l"), None);
 }
 
+/// O guia abre para ler, com a pasta do latty no explorador ao lado.
+#[gpui::test]
+fn por_dentro_do_latty(cx: &mut TestAppContext) {
+    let dir = project();
+    let (w, cx) = open(dir.path(), Start::Terminal, cx);
+    cx.simulate_keystrokes("d");
+    cx.run_until_parked();
+    let names = summary(&w, cx);
+    assert!(names.contains("[POR_DENTRO.md]"), "{names}");
+    // para ler, e não para escrever
+    cx.simulate_keystrokes("cmd-k");
+    assert_eq!(w.read_with(cx, |w, cx| w.help_page(cx)), Some("Leitura"));
+}
+
+/// Os arquivos que o guia cita existem, e os links internos levam a um título.
+#[test]
+fn guia_sem_link_quebrado() {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
+    let text = std::fs::read_to_string(docs.join("POR_DENTRO.md")).unwrap();
+    let links: Vec<_> = text
+        .split("](")
+        .skip(1)
+        .filter_map(|rest| rest.split(')').next())
+        .collect();
+    assert!(links.len() > 20);
+    for link in links {
+        match link.strip_prefix('#') {
+            Some(title) => assert!(lacode::reading::title(&text, title).is_some(), "{link}"),
+            None => assert!(docs.join(link).is_file(), "{link}"),
+        }
+    }
+}
+
+/// O guia fala de todos os arquivos de código, menos os que só têm testes e os do overkill, que é
+/// de uso próprio e não aparece para quem abre o latty.
+#[test]
+fn guia_completo() {
+    fn files(dir: &Path, found: &mut Vec<PathBuf>) {
+        for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            if path.is_dir() {
+                files(&path, found);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                found.push(path);
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(root.join("docs/POR_DENTRO.md")).unwrap();
+    assert!(!text.to_lowercase().contains("overkill"));
+    let own = |name: &str| {
+        name.starts_with("overkill") || ["board.rs", "copies.rs", "helpers.rs"].contains(&name)
+    };
+    for part in [
+        "../src",
+        "../base/src",
+        "../../lacode/src",
+        "../../lagit/src",
+        "../../lanotes/src",
+        "../../lapdf/src",
+        "../../ladata/src",
+    ] {
+        let dir = root.join("docs").join(part);
+        let mut found = Vec::new();
+        files(&dir, &mut found);
+        assert!(!found.is_empty(), "{part}");
+        for file in found {
+            let name = file.strip_prefix(&dir).unwrap().display().to_string();
+            let link = format!("]({part}/{name})");
+            assert!(
+                name.ends_with("tests.rs") || own(&name) || text.contains(&link),
+                "falta no guia: {part}/{name}"
+            );
+        }
+    }
+}
+
 /// A tela de início cabe na menor janela, com a linha escolhida à vista.
 #[gpui::test]
 fn tela_de_inicio_cabe(cx: &mut TestAppContext) {
@@ -3669,7 +3745,7 @@ fn tela_de_inicio_cabe(cx: &mut TestAppContext) {
     let (_w, cx) = open(dir.path(), Start::Terminal, cx);
     for (width, height) in [(1440.0, 900.0), (480.0, 320.0)] {
         cx.simulate_resize(size(px(width), px(height)));
-        for _ in 0..9 {
+        for _ in 0..10 {
             cx.simulate_keystrokes("down");
             cx.update(|window, _| window.refresh());
             cx.run_until_parked();
@@ -3772,6 +3848,35 @@ fn foto_inicio() {
             "u cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l cmd-l",
             "mocha",
         ),
+        ("71-por-dentro", Start::Terminal, wide, "d", "mocha"),
+        (
+            "71-por-dentro-claro",
+            Start::Terminal,
+            wide,
+            "d space",
+            "papel",
+        ),
+        (
+            "71-por-dentro-meio",
+            Start::Terminal,
+            wide,
+            "d space space space space",
+            "mocha",
+        ),
+        (
+            "71-por-dentro-tabela",
+            Start::Terminal,
+            wide,
+            "d space space space space space space space",
+            "mocha",
+        ),
+        (
+            "71-por-dentro-receitas",
+            Start::Terminal,
+            wide,
+            "d space space space space space space space space space space space space space space space space space space space space space",
+            "mocha",
+        ),
         ("44-terminal-novo", Start::Terminal, wide, "enter", "mocha"),
         ("45-lacode", Start::Terminal, wide, "e", "mocha"),
         ("46-lagit", Start::Terminal, wide, "g", "mocha"),
@@ -3816,6 +3921,8 @@ fn foto_inicio() {
                 window.dispatch_keystroke(key, cx)
             })
             .unwrap();
+            // o texto formatado só fica pronto depois, em segundo plano
+            cx.run_until_parked();
         }
         for _ in 0..16 {
             cx.advance_clock(Duration::from_millis(25));

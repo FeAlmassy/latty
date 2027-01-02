@@ -29,7 +29,8 @@ escreve todo o código. Fale em português simples, sem jargão.
 ## Ao terminar uma mudança
 1. Testes passando.
 2. **Sempre** atualize os documentos afetados (pedido do usuário) e ponha uma entrada em
-   `docs/DIARIO.md`. Mexeu na lacode, no lagit, na lanotes, no lapdf ou no ladata, veja também o README de lá.
+   `docs/DIARIO.md`. Mudou arquivo, pasta, peça de fora, ou algo que uma receita usa: reveja o `docs/POR_DENTRO.md`, o manual que o
+   usuário lê no app (`d` na tela de início). O teste `guia_completo` só cobra os arquivos, não o texto. Mexeu na lacode, no lagit, na lanotes, no lapdf ou no ladata, veja também o README de lá.
 3. Commit em português e push na `main` **de cada repositório que mudou**. Tag (`v0.2.0`...) quando a mudança for notável.
 
 ## Regras

@@ -150,6 +150,7 @@
 - [ ] Conferir com a mão: arrastar a miniatura do print direto para o Claude
 - [ ] Usar no dia a dia e corrigir o que incomodar
 - [x] Tela de início com quadradinhos, só no latty, e terminal novo com o explorador ao lado
+- [x] "Por dentro do latty" na tela de início: o manual para entender e mudar o projeto
 - [x] Terminal na pasta escolhida no explorador
 - [x] Os dois testes que falhavam às vezes (`tela_de_inicio_cabe` e `overkill_liga_agentes`)
 - [x] Explorador: símbolo do git nos repositórios, e linhas como as do lagit ligando o que há dentro

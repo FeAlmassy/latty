@@ -105,6 +105,7 @@ gpui::actions!(
         References,
         ToggleHelp,
         Learn,
+        Inside,
         LearnNext,
         LearnStop,
         Quit
@@ -395,6 +396,9 @@ fn latty_banner() -> Banner {
     }
 }
 
+/// O guia do projeto, a partir da pasta do latty.
+const GUIDE: &str = "docs/POR_DENTRO.md";
+
 /// As linhas da tela de início. `session`: há uma guardada para continuar.
 fn home_rows(session: bool) -> Vec<Row> {
     vec![
@@ -416,6 +420,13 @@ fn home_rows(session: bool) -> Vec<Row> {
         Row::new("n", "lanotes", "notas", ShowNotes),
         Row::new("c", "Claude Code", "agente no terminal", OpenClaude),
         Row::new("u", "Tutorial", "", Learn).quiet().divided(),
+        Row::new(
+            "d",
+            "Por dentro do latty",
+            "pastas, partes e como cuidar",
+            Inside,
+        )
+        .quiet(),
         Row::new("p", "Todos os comandos", "", Palette).quiet(),
         Row::new(",", "Preferências", "", Preferences).quiet(),
         // fora da lista, para ela ficar curta, mas quem já usava a letra não a perde
@@ -500,6 +511,7 @@ fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Fechar tile", "W", Box::new(CloseTile)),
         ("Menu de atalhos", "K", Box::new(ToggleHelp)),
         ("Tutorial", "", Box::new(Learn)),
+        ("Por dentro do latty", "", Box::new(Inside)),
         ("Sair do latty", "Q", Box::new(Quit)),
     ]
 }
@@ -2166,6 +2178,34 @@ impl Workspace {
         }
     }
 
+    /// O guia do projeto, para ler, com a pasta dele no explorador ao lado.
+    fn open_guide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut guide = repo.join(GUIDE);
+        if guide.is_file() {
+            self.open_folder(repo, window, cx);
+        } else {
+            // o app foi levado para um computador sem o código: vale a cópia que veio nele
+            let Some(home) = std::env::home_dir() else {
+                return self.say("Não achei a sua pasta pessoal.", cx);
+            };
+            guide = home.join(".cache/latty/por-dentro.md");
+            let text = include_str!("../docs/POR_DENTRO.md");
+            let folder = guide.parent().unwrap_or(&home);
+            if let Err(e) =
+                std::fs::create_dir_all(folder).and_then(|_| std::fs::write(&guide, text))
+            {
+                return self.say(format!("Não abri o guia: {e}"), cx);
+            }
+        }
+        self.open_file(guide, None, window, cx);
+        if let Some((_, e)) = self.editor()
+            && !e.read(cx).reading()
+        {
+            e.update(cx, |e, cx| e.toggle_reading(window, cx));
+        }
+    }
+
     /// Começa o tutorial, do primeiro passo.
     fn learn(&mut self, cx: &mut Context<Self>) {
         self.tutorial = Some(Tutorial::new(self.seen_now()));
@@ -3303,6 +3343,7 @@ impl Render for Workspace {
             Save => |this, window, cx| if let Some(id) = this.strip.focused() { this.save(id, false, window, cx) },
             ToggleHelp => |this, window, cx| this.toggle_help(window, cx),
             Learn => |this, _w, cx| this.learn(cx),
+            Inside => |this, window, cx| this.open_guide(window, cx),
             LearnNext => |this, _w, cx| this.learn_next(cx),
             LearnStop => |this, _w, cx| this.learn_stop(cx),
             Run => |this, window, cx| this.run(window, cx),
