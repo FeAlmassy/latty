@@ -155,6 +155,9 @@
 - [x] Os dois testes que falhavam às vezes (`tela_de_inicio_cabe` e `overkill_liga_agentes`)
 - [x] Explorador: símbolo do git nos repositórios, e linhas como as do lagit ligando o que há dentro
 
+## Para a 1.0
+- [ ] Passar tudo para o inglês: README, documentos e textos do app
+
 ## Depois
 - [ ] No Mac, um terminal aberto no mesmo instante em que o Git responde pode segurar a saída dele, e a resposta nunca chega. Visto só
   nos testes em paralelo (travou 2 vezes em 01/01/2027); o conserto é abrir um programa de cada vez
