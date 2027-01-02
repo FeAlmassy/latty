@@ -259,6 +259,25 @@ fn lanes(entries: &[Entry]) -> Vec<Lanes> {
     out
 }
 
+/// Lado do desenho da pasta. As linhas passam pelo meio dele.
+const ICON: f32 = 20.0;
+
+/// O desenho de uma pasta: azul, ou laranja com o galho do git se for um repositório.
+fn folder(open: bool, repo: bool) -> gpui::Svg {
+    let p = theme::palette();
+    let (data, color): (&[u8], _) = match (repo, open) {
+        (false, false) => (include_bytes!("../assets/pasta.svg"), p.blue),
+        (false, true) => (include_bytes!("../assets/pasta-aberta.svg"), p.blue),
+        (true, false) => (include_bytes!("../assets/git.svg"), p.peach),
+        (true, true) => (include_bytes!("../assets/git-aberta.svg"), p.peach),
+    };
+    gpui::svg()
+        .data(data)
+        .flex_none()
+        .size(px(ICON))
+        .text_color(theme::c(color))
+}
+
 /// Desenha as linhas, como no histórico do lagit: uma cor para cada profundidade.
 fn rails(lane: Lanes, depth: usize) -> Vec<gpui::Div> {
     let Some(repo) = lane.repo else {
@@ -266,7 +285,7 @@ fn rails(lane: Lanes, depth: usize) -> Vec<gpui::Div> {
     };
     let p = theme::palette();
     let colors = [p.blue, p.mauve, p.teal, p.pink, p.yellow, p.green];
-    let mid = |d: usize| 8.0 + 16.0 * d as f32 + 5.5;
+    let mid = |d: usize| 8.0 + 16.0 * d as f32 + ICON / 2.0;
     let bar = |x: f32, y: f32, w: f32, h: f32, color| {
         div()
             .absolute()
@@ -281,7 +300,7 @@ fn rails(lane: Lanes, depth: usize) -> Vec<gpui::Div> {
     let goes_on = |d: usize| lane.next & (1 << d.min(62)) != 0;
     if depth == repo && goes_on(depth + 1) {
         // a linha nasce na pasta do repositório
-        out.push(bar(mid(repo) - 1.0, 21.0, 2.0, 5.0, colors[0]));
+        out.push(bar(mid(repo) - 1.0, 23.0, 2.0, 3.0, colors[0]));
     }
     for d in repo..depth {
         let color = colors[(d - repo) % colors.len()];
@@ -559,11 +578,6 @@ impl Render for Explorer {
                         let p = theme::palette();
                         let selected = i == this.selected;
                         let project = e.path == this.tree.project;
-                        let (icon, color) = match e.dir {
-                            true if this.tree.open.contains(&e.path) => ("\u{f07c}", p.blue),
-                            true => ("\u{f07b}", p.blue),
-                            false => ("\u{f15b}", p.overlay0),
-                        };
                         div()
                             .id(i)
                             .h(px(26.0))
@@ -580,27 +594,18 @@ impl Render for Explorer {
                             .when(selected, |d| {
                                 d.bg(theme::c(if focused { p.surface1 } else { p.surface0 }))
                             })
-                            .child(
+                            .child(if e.dir {
+                                let open = this.tree.open.contains(&e.path);
+                                folder(open, e.repo).into_any_element()
+                            } else {
                                 div()
-                                    .w(px(18.0))
+                                    .w(px(ICON))
+                                    .pl(px(3.0))
                                     .flex_none()
-                                    .text_color(theme::c(color))
-                                    .relative()
-                                    .child(icon)
-                                    // repositório: o símbolo do git no canto da pasta
-                                    .when(e.repo, |d| {
-                                        d.child(
-                                            div()
-                                                .absolute()
-                                                .left(px(6.0))
-                                                .top(px(8.0))
-                                                .text_size(px(11.0))
-                                                .line_height(px(11.0))
-                                                .text_color(theme::c(p.peach))
-                                                .child("\u{e702}"),
-                                        )
-                                    }),
-                            )
+                                    .text_color(theme::c(p.overlay0))
+                                    .child("\u{f15b}")
+                                    .into_any_element()
+                            })
                             .child(
                                 div()
                                     .flex_1()
