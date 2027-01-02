@@ -2880,6 +2880,56 @@ fn auxilios_do_zsh(cx: &mut TestAppContext) {
     assert!(!dir.path().join("nova").exists());
 }
 
+/// O menu de atalhos cabe em qualquer janela, em todas as abas, e rola até a última linha.
+#[gpui::test]
+fn atalhos_cabem(cx: &mut TestAppContext) {
+    let dir = project();
+    let (w, cx) = open(dir.path(), Start::Terminal, cx);
+    cx.simulate_keystrokes("escape cmd-k");
+    for (width, height) in [
+        (480.0, 320.0),
+        (900.0, 500.0),
+        (1280.0, 720.0),
+        (1600.0, 1400.0),
+    ] {
+        cx.simulate_resize(size(px(width), px(height)));
+        cx.run_until_parked();
+        for _ in 0..16 {
+            let menu = cx.debug_bounds("atalhos").unwrap();
+            let rows = cx.debug_bounds("atalhos-linhas").unwrap();
+            assert!(
+                menu.top() >= px(0.0) && menu.bottom() <= px(height),
+                "{menu:?}"
+            );
+            assert!(
+                menu.left() >= px(0.0) && menu.right() <= px(width),
+                "{menu:?}"
+            );
+            assert!(rows.bottom() < menu.bottom(), "{rows:?} {menu:?}");
+            assert!(rows.size.height >= px(54.0), "{rows:?}");
+            let rolled = |cx: &mut VisualTestContext| {
+                cx.run_until_parked();
+                w.read_with(cx, |w, cx| w.help_rolled(cx)).unwrap()
+            };
+            let (at, most) = rolled(cx);
+            assert_eq!(at, 0.0);
+            for _ in 0..80 {
+                cx.simulate_keystrokes("down");
+            }
+            assert_eq!(rolled(cx).0, most);
+            cx.simulate_keystrokes("up");
+            assert_eq!(rolled(cx).0, (most - 27.0).max(0.0));
+            cx.simulate_keystrokes("right");
+            cx.run_until_parked();
+        }
+    }
+    // na menor janela, a aba maior não cabe inteira: tem de rolar
+    cx.simulate_resize(size(px(480.0), px(320.0)));
+    cx.simulate_keystrokes("escape cmd-k");
+    cx.run_until_parked();
+    assert!(w.read_with(cx, |w, cx| w.help_rolled(cx)).unwrap().1 > 0.0);
+}
+
 /// O menu iniciar cabe em qualquer janela, e a linha escolhida está sempre à vista.
 #[gpui::test]
 fn menu_iniciar_cabe(cx: &mut TestAppContext) {
@@ -2970,10 +3020,13 @@ fn foto_menu() {
     };
     session.write(&file).unwrap();
     cx.update(|cx| cx.set_global(SessionFile(file)));
-    for (name, width, height) in [
-        ("35-menu-continuar", 1440.0, 900.0),
-        ("35-menu-baixo", 1000.0, 450.0),
-        ("35-menu-estreito", 700.0, 600.0),
+    for (name, width, height, keys) in [
+        ("35-menu-continuar", 1440.0, 900.0, ""),
+        ("35-menu-baixo", 1000.0, 450.0, ""),
+        ("35-menu-estreito", 700.0, 600.0, ""),
+        ("36-atalhos", 1440.0, 900.0, "cmd-k"),
+        ("36-atalhos-baixo", 1000.0, 450.0, "cmd-k"),
+        ("36-atalhos-estreito", 480.0, 320.0, "cmd-k"),
     ] {
         let window = cx
             .open_window(size(px(width), px(height)), |window, cx| {
@@ -2983,6 +3036,14 @@ fn foto_menu() {
             })
             .unwrap();
         cx.run_until_parked();
+        for key in keys.split_whitespace() {
+            let key = Keystroke::parse(key).unwrap();
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_keystroke(key, cx)
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
         cx.update_window(window.into(), |_, window, cx| {
             window.refresh();
             window.draw(cx).clear(cx);

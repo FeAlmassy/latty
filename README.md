@@ -180,7 +180,7 @@ No editor, ao lado de IDE, aparece o que as teclas estão fazendo: **INSERÇÃO*
 NORMAL, digitar escreve do mesmo jeito.
 
 **Menu de atalhos (`Cmd + K`):** uma aba para cada parte do latty, e abre na do tile em uso. `←` `→`
-trocam de aba. O `Cmd + J` lista só os do tile em uso, para escolher: no terminal ele **escreve** o
+trocam de aba, e `↑` `↓` rolam quando a janela é baixa. O `Cmd + J` lista só os do tile em uso, para escolher: no terminal ele **escreve** o
 comando (`ls`, `cd`, `mkdir`...), e o `Enter` é sempre seu.
 
 **Shift segurado, no editor** (as maiúsculas ficam com o Caps Lock; símbolos como `(` e `?` seguem normais):

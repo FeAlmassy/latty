@@ -192,6 +192,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", ToggleHelp, Some("Help")),
         KeyBinding::new("right", shortcuts::Next, Some("Help")),
         KeyBinding::new("left", shortcuts::Previous, Some("Help")),
+        KeyBinding::new("up", shortcuts::Up, Some("Help")),
+        KeyBinding::new("down", shortcuts::Down, Some("Help")),
         KeyBinding::new("tab", shortcuts::Next, Some("Help")),
         KeyBinding::new("shift-tab", shortcuts::Previous, Some("Help")),
     ]);
@@ -3478,6 +3480,13 @@ impl Workspace {
     pub fn help_page(&self, cx: &App) -> Option<&'static str> {
         match &self.overlay {
             Overlay::Help(keys) => Some(keys.read(cx).page()),
+            _ => None,
+        }
+    }
+
+    pub fn help_rolled(&self, cx: &App) -> Option<(f32, f32)> {
+        match &self.overlay {
+            Overlay::Help(keys) => Some(keys.read(cx).rolled()),
             _ => None,
         }
     }
