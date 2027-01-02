@@ -210,9 +210,11 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   O Claude e os outros agentes continuam abrindo na pasta do projeto.
 - **Os z da tela de início** (`breathe`, em `welcome.rs`): um relógio só, global. Quem desenha os z pede o próximo passo,
   33 ms depois, e cada passo redesenha a janela. Fora da tela ou com a janela parada ninguém pede, e o relógio para.
-  O mesmo relógio conta quanto falta para o latty dormir de novo depois de uma tecla (`wake` e `mood`).
+  O mesmo relógio conta quanto falta para o latty dormir de novo depois de uma tecla (`wake` e `mood`), e
+  quantas teclas ele aguenta até ficar bravo (`PATIENCE`, mais que as linhas da lista, para passear por ela não o irritar).
 - **O latty no Dock:** `dock::wake` vai junto com o aviso do sistema, e `dock::calm`, com a volta à janela. Cada pedido muda o
-  `turn`, e o que estava em andamento para. Quem troca o desenho é `mac::dock_icon`, ligado só no `main.rs`: nos testes não há Dock.
+  `turn`, e o que estava em andamento para.
+  Sem ninguém vir em 5 minutos (`PATIENCE`), ele fica bravo até a volta. Quem troca o desenho é `mac::dock_icon`, ligado só no `main.rs`: nos testes não há Dock.
 - **Menu iniciar:** três abas (`tabs`), com a altura da maior, para não pular. Nunca passa do tamanho da janela; a lista
   rola até a linha escolhida. Linha nova: `ACTIONS`, `LOOK` ou `BEHAVIOR`, em `menu.rs`. `HIDDEN` são letras que
   funcionam sem aparecer; na tela de início, o mesmo com `Row::hidden`.

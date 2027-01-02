@@ -36,6 +36,9 @@ const Z_SIZE: f32 = 0.6;
 /// Por quantos passos fica acordado depois de uma tecla, e quantos deles são o susto.
 const AWAKE: u32 = 90;
 const STARTLED: u32 = 14;
+/// Quantas teclas aguenta depois de acordar, mais que as linhas da lista, e por quantos passos fica bravo.
+const PATIENCE: u32 = 12;
+const ANGRY: u32 = 90;
 const TINY: f32 = 5.0;
 const Z: [&str; 5] = ["#####", "   ##", "  ## ", "##   ", "#####"];
 
@@ -125,6 +128,9 @@ struct Sleep {
     views: Vec<EntityId>,
     /// Quantos passos faltam para o latty dormir de novo.
     awake: u32,
+    /// Quantas teclas já o incomodaram desde que acordou, e quantos passos faltam para a raiva passar.
+    pokes: u32,
+    angry: u32,
 }
 
 impl Default for Sleep {
@@ -133,6 +139,8 @@ impl Default for Sleep {
             phase: 0.2,
             views: Vec::new(),
             awake: 0,
+            pokes: 0,
+            angry: 0,
         }
     }
 }
@@ -145,20 +153,33 @@ pub fn sleep_phase(cx: &App) -> f32 {
         .map_or(Sleep::default().phase, |s| s.phase)
 }
 
-/// Uma tecla acorda o latty. Ele volta a dormir sozinho.
+/// Uma tecla acorda o latty. Ele volta a dormir sozinho. Se insistirem, perde a paciência.
 fn wake(cx: &mut App) {
     let sleep = cx.default_global::<Sleep>();
-    // já acordado, não leva outro susto
-    let fresh = if sleep.awake == 0 {
-        AWAKE
+    // bravo, não quer conversa
+    if sleep.angry > 0 {
+        return;
+    }
+    if sleep.awake == 0 {
+        sleep.awake = AWAKE;
+        sleep.pokes = 0;
+        return;
+    }
+    sleep.pokes += 1;
+    if sleep.pokes >= PATIENCE {
+        sleep.awake = 0;
+        sleep.angry = ANGRY;
     } else {
-        AWAKE - STARTLED
-    };
-    sleep.awake = sleep.awake.max(fresh);
+        // já acordado, não leva outro susto
+        sleep.awake = sleep.awake.max(AWAKE - STARTLED);
+    }
 }
 
 /// O que o latty está fazendo, e a altura do pulo, em quadradinhos dele.
 pub fn mood(cx: &App) -> (Mood, f32) {
+    if cx.try_global::<Sleep>().is_some_and(|s| s.angry > 0) {
+        return (Mood::Angry, 0.0);
+    }
     let left = cx.try_global::<Sleep>().map_or(0, |s| s.awake);
     let since = AWAKE - left;
     match left {
@@ -190,6 +211,7 @@ fn breathe(view: EntityId, cx: &mut App) {
             let sleep = cx.default_global::<Sleep>();
             sleep.phase = (sleep.phase + STEP).fract();
             sleep.awake = sleep.awake.saturating_sub(1);
+            sleep.angry = sleep.angry.saturating_sub(1);
             for view in std::mem::take(&mut sleep.views) {
                 cx.notify(view);
             }

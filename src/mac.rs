@@ -110,6 +110,7 @@ pub fn dock_icon(mood: Mood) {
     let png: &[u8] = match mood {
         Mood::Asleep | Mood::Blinking => include_bytes!("../assets/logo/latty-icone-dormindo.png"),
         Mood::Awake => include_bytes!("../assets/logo/latty-icone.png"),
+        Mood::Angry => include_bytes!("../assets/logo/latty-icone-bravo.png"),
         Mood::Startled => include_bytes!("../assets/logo/latty-icone-susto.png"),
     };
     // SAFETY: só é chamado na thread principal, onde o gpui roda tudo. O `NSData` copia os bytes, o

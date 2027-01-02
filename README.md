@@ -317,7 +317,7 @@ tudo, `d` desfaz, `t` escolhe trechos e `v` compara com um pedido antes. Vale pa
 **Avisos:** quando um comando de mais de 10 segundos termina, um arquivo rodado com `F5` acaba, ou o Claude
 termina ou pede permissão, o latty avisa. Com ele na frente, aparece um sino laranja no nome do tile, na barra de
 cima; em outro programa, vem um aviso do Mac, e clicar nele leva ao tile. O tile que você está olhando não
-avisa. No Dock, o latty dorme, e acorda quando há um aviso. O Mac pede permissão na primeira vez. Para desligar, use "Avisar quando algo terminar" no menu iniciar.
+avisa. No Dock, o latty dorme, e acorda quando há um aviso; depois de 5 minutos ignorado, fica bravo até você voltar. O Mac pede permissão na primeira vez. Para desligar, use "Avisar quando algo terminar" no menu iniciar.
 No Gemini e no GPT só há aviso se eles tocarem o sino do terminal.
 
 ## Notebooks Python

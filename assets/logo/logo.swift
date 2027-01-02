@@ -3,10 +3,10 @@ import AppKit
 
 typealias R = (x: Double, y: Double, w: Double, h: Double, c: Int)
 let bege = 0xf2e3c9, luz = 0xfff6e3, sombra = 0xcdb592, escuro = 0x9c8465
-let tela = 0x1e1e2e, verde = 0xa6e3a1, lilas = 0xf5e0ff, laranja = 0xfab387
+let tela = 0x1e1e2e, verde = 0xa6e3a1, lilas = 0xf5e0ff, laranja = 0xfab387, rosa = 0xf38ba8
 
 // a grade tem 24 x 24 quadradinhos, de cima para baixo
-func mascote(dormindo: Bool, susto: Bool = false) -> [R] {
+func mascote(dormindo: Bool, susto: Bool = false, bravo: Bool = false) -> [R] {
     var r: [R] = [
         // pezinhos
         (5, 20, 2, 2, sombra), (9, 20, 2, 2, sombra), (13, 20, 2, 2, sombra), (17, 20, 2, 2, sombra),
@@ -28,6 +28,12 @@ func mascote(dormindo: Bool, susto: Bool = false) -> [R] {
         r += [(7, 9, 3, 1, verde), (14, 9, 3, 1, verde), (11, 11, 2, 1, verde)]
         // z z
         r += [(19, -2, 4, 1, lilas), (21, -1, 1, 1, lilas), (20, 0, 1, 1, lilas), (19, 1, 4, 1, lilas)]
+    } else if bravo {
+        // sobrancelhas franzidas, olhos apertados e a boca virada para baixo
+        r += [(7, 5, 1, 1, rosa), (8, 6, 1, 1, rosa), (9, 7, 1, 1, rosa),
+              (16, 5, 1, 1, rosa), (15, 6, 1, 1, rosa), (14, 7, 1, 1, rosa),
+              (8, 7, 1, 2, verde), (9, 8, 1, 1, verde), (15, 7, 1, 2, verde), (14, 8, 1, 1, verde),
+              (11, 10, 2, 1, verde), (10, 11, 1, 1, verde), (13, 11, 1, 1, verde)]
     } else if susto {
         // a boca aberta, e um "!" em cima
         r += [(8, 6, 2, 3, verde), (14, 6, 2, 3, verde), (11, 10, 2, 2, verde),
@@ -93,6 +99,7 @@ salva("latty", mascote(dormindo: false), fundo: false)
 salva("latty-dormindo", mascote(dormindo: true), fundo: false)
 salva("latty-icone-dormindo", mascote(dormindo: true), fundo: true)
 salva("latty-icone-susto", mascote(dormindo: false, susto: true), fundo: true)
+salva("latty-icone-bravo", mascote(dormindo: false, bravo: true), fundo: true)
 salva("latty-simples-icone", simples(dormindo: false), fundo: true, liso: true)
 salva("latty-simples", simples(dormindo: false), fundo: false)
 salva("latty-simples-icone-dormindo", simples(dormindo: true), fundo: true, liso: true)

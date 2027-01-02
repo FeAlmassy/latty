@@ -11,6 +11,9 @@ const BEAT: Duration = Duration::from_millis(350);
 const JUMPS: usize = 4;
 /// Quanto tempo fica acordado depois que a pessoa vem ver.
 const NAP: Duration = Duration::from_secs(3);
+/// Quanto tempo espera a pessoa antes de ficar bravo, e quanto a raiva dura depois que ela vem.
+const PATIENCE: Duration = Duration::from_secs(5 * 60);
+const GRUDGE: Duration = Duration::from_secs(2);
 
 pub struct Dock {
     show: Box<dyn Fn(Mood)>,
@@ -31,20 +34,30 @@ pub fn start(show: impl Fn(Mood) + 'static, cx: &mut App) {
     });
 }
 
-/// Algo terminou, ou alguém espera a pessoa.
+fn mood(cx: &App) -> Mood {
+    cx.try_global::<Dock>().map_or(Mood::Asleep, |d| d.mood)
+}
+
+/// Algo terminou, ou alguém espera a pessoa. Se ela demora, ele fica bravo.
 pub fn wake(cx: &mut App) {
-    let jump = [(Mood::Startled, BEAT), (Mood::Awake, BEAT)];
-    play(jump.repeat(JUMPS), cx);
+    let mut moods = [(Mood::Startled, BEAT), (Mood::Awake, BEAT)].repeat(JUMPS);
+    // quem já estava bravo não recomeça a contar
+    if mood(cx) != Mood::Angry {
+        moods.push((Mood::Awake, PATIENCE));
+    }
+    moods.push((Mood::Angry, Duration::ZERO));
+    play(moods, cx);
 }
 
 /// A pessoa veio ver: daqui a pouco, dorme de novo.
 pub fn calm(cx: &mut App) {
-    if cx
-        .try_global::<Dock>()
-        .is_some_and(|d| d.mood != Mood::Asleep)
-    {
-        play(vec![(Mood::Awake, NAP), (Mood::Asleep, Duration::ZERO)], cx);
-    }
+    let mut moods = match mood(cx) {
+        Mood::Asleep => return,
+        Mood::Angry => vec![(Mood::Angry, GRUDGE)],
+        _ => Vec::new(),
+    };
+    moods.extend([(Mood::Awake, NAP), (Mood::Asleep, Duration::ZERO)]);
+    play(moods, cx);
 }
 
 /// Mostra cada desenho pelo tempo dele. O último fica.
@@ -109,6 +122,33 @@ mod tests {
         assert_eq!(seen.borrow().len(), 1 + JUMPS * 2);
         assert_eq!(seen.borrow().last(), Some(&Mood::Awake));
         cx.update(calm);
+        wait(cx, NAP);
+        assert_eq!(seen.borrow().last(), Some(&Mood::Asleep));
+        // quem vem a tempo não o deixa bravo depois
+        wait(cx, PATIENCE * 2);
+        assert_eq!(seen.borrow().last(), Some(&Mood::Asleep));
+        assert!(!seen.borrow().contains(&Mood::Angry));
+        // ignorado, fica bravo, e continua assim
+        cx.update(wake);
+        for _ in 0..JUMPS * 2 {
+            wait(cx, BEAT);
+        }
+        wait(cx, PATIENCE - BEAT);
+        assert_eq!(seen.borrow().last(), Some(&Mood::Awake));
+        wait(cx, BEAT);
+        assert_eq!(seen.borrow().last(), Some(&Mood::Angry));
+        // outro aviso o acorda, mas a raiva volta logo
+        cx.update(wake);
+        for _ in 0..JUMPS * 2 {
+            wait(cx, BEAT);
+        }
+        assert_eq!(seen.borrow().last(), Some(&Mood::Angry));
+        // a pessoa veio: a raiva passa, ele sorri e dorme
+        cx.update(calm);
+        wait(cx, GRUDGE - BEAT);
+        assert_eq!(seen.borrow().last(), Some(&Mood::Angry));
+        wait(cx, BEAT);
+        assert_eq!(seen.borrow().last(), Some(&Mood::Awake));
         wait(cx, NAP);
         assert_eq!(seen.borrow().last(), Some(&Mood::Asleep));
     }

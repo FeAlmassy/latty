@@ -3849,6 +3849,16 @@ fn os_z_da_tela_de_inicio(cx: &mut TestAppContext) {
             cx.run_until_parked();
         }
         assert_eq!(mood(cx), Mood::Asleep);
+        // passear pela lista não o irrita; insistir, sim, e depois ele dorme
+        cx.simulate_keystrokes(&["down"; 12].join(" "));
+        assert_ne!(mood(cx), Mood::Angry);
+        cx.simulate_keystrokes("down");
+        assert_eq!(mood(cx), Mood::Angry);
+        for _ in 0..100 {
+            cx.executor().advance_clock(Duration::from_millis(34));
+            cx.run_until_parked();
+        }
+        assert_eq!(mood(cx), Mood::Asleep);
         cx.deactivate_window();
         assert!(!moves(cx), "andam sem a janela em uso");
     }
@@ -3891,6 +3901,13 @@ fn foto_inicio() {
     for (name, start, (width, height), keys, theme) in [
         ("44-inicio-latty", Start::Terminal, wide, "", "mocha"),
         ("44-inicio-claro", Start::Terminal, wide, "", "papel"),
+        (
+            "44-inicio-bravo",
+            Start::Terminal,
+            wide,
+            "down down down down down down down down down down down down down",
+            "mocha",
+        ),
         ("44-inicio-acordado", Start::Terminal, wide, "down", "mocha"),
         (
             "44-inicio-menor",
