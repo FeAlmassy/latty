@@ -236,14 +236,14 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - `bin/baixar` serve para um computador novo e para atualizar: confere o que falta, baixa ou atualiza o latty (`--ff-only`,
   nunca perde mudança local), cria o comando `latty` e chama o `bin/instalar`. Com `LATTY_PACOTES=1`, que só ele usa, o
   `bin/instalar` chama o `pacman` no Linux em vez de só dizer o que falta.
-- `bin/instalar` monta o `latty.app` com `assets/Info.plist` e `assets/latty.icns`. O ícone é desenhado
-  por `assets/icone.swift`; mudou o desenho, gere o `.icns` de novo (`sips` e `iconutil`).
+- `bin/instalar` monta o `latty.app` com `assets/Info.plist` e `assets/latty.icns`. O ícone é o
+  `assets/logo/latty-icone.png`; mudou o desenho, gere de novo o `.icns` (`sips` e `iconutil`) e o `assets/latty.png`, de 512 pontos, do Linux.
 - Para medir a abertura, use `open -n`, como o Dock. Rodando o executável direto, o macOS às vezes deixa
   a janela pronta fora da tela por até 30 s, e parece que o app é lento.
 - `src/mac.rs` faz o "Encerrar" do Dock perguntar sobre arquivos não salvos, e dá a força do desfoque.
 - Aberto pelo Dock não há `LANG` nem o PATH do usuário: o terminal define o idioma, e o PATH vem do
   shell (`-l -i`). O lagit roda fora do shell, só com o PATH básico do Mac.
-- `assets/logo`: o mascote, acordado e dormindo, em SVG e PNG. Ainda não é usado pelo app. Quem desenha é o `logo.swift`:
+- `assets/logo`: o mascote, acordado e dormindo, em SVG e PNG. Está no ícone do app e no README. Quem desenha é o `logo.swift`:
   `swift assets/logo/logo.swift <pasta>`.
 
 ## No Linux
