@@ -198,8 +198,8 @@ NORMAL, digitar escreve do mesmo jeito.
 trocam de aba, e `↑` `↓` rolam quando a janela é baixa. O `Cmd + J` lista só os do tile em uso, para escolher: no terminal ele **escreve** o
 comando (`ls`, `cd`, `mkdir`...), e o `Enter` é sempre seu.
 
-**Como usar, do zero:** no `Cmd + K`, as abas Git, Terminal, Claude, Gemini e GPT têm um passo a passo: `Enter` mostra e volta aos
-atalhos. Ensina a baixar, entrar na conta, criar um repositório e o dia a dia. Clicar num comando copia.
+**Como usar, do zero:** no `Cmd + K`, cada aba tem um passo a passo: `Enter` mostra e volta aos atalhos. No Git e nos agentes, ensina
+a baixar, entrar na conta e criar um repositório; nas outras, a usar cada parte. Clicar num comando copia.
 
 **Shift segurado, no editor** (as maiúsculas ficam com o Caps Lock; símbolos como `(` e `?` seguem normais):
 

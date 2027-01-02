@@ -2121,17 +2121,13 @@ impl Workspace {
             Some(Tile::Notes(_)) => 10,
             None => 2,
         };
-        let page = |name, tips: Vec<Tip>| Page {
+        let page = |name, tips: Vec<Tip>, guide| Page {
             name,
             keys: tips
                 .into_iter()
                 .map(|t| (t.key.into(), t.what.into()))
                 .collect(),
-            guide: Vec::new(),
-        };
-        let guided = |name, tips, guide| Page {
             guide,
-            ..page(name, tips)
         };
         let code = tips::editor(false);
         let in_code = |action: &dyn Action| {
@@ -2144,30 +2140,30 @@ impl Workspace {
             .map(|(what, key, _)| (full_key(key), what.to_string()))
             .collect();
         let pages = vec![
-            page("Código", tips::editor(false)),
+            page("Código", tips::editor(false), guide::code()),
             Page {
                 name: "Andar",
                 keys: walk::list(),
-                guide: Vec::new(),
+                guide: guide::walk(),
             },
             Page {
                 name: "Geral",
                 keys: general,
-                guide: Vec::new(),
+                guide: guide::general(),
             },
-            page("Explorador", lacode::explorer_tips()),
-            guided("Git", lagit::view::all_tips(), guide::git()),
-            guided("Terminal", tips::terminal(), guide::terminal()),
-            guided("Claude", tips::claude(), guide::claude()),
-            guided("Gemini", tips::gemini(), guide::gemini()),
-            guided("GPT", tips::gpt(), guide::gpt()),
-            page("Notebook", notebook::tips()),
-            page("Notas", tips::notes()),
-            page("PDF", lapdf::view::tips()),
-            page("Leitura", reading::tips()),
-            page("Imagens", lapdf::picture_view::tips()),
-            page("Tabelas", ladata::view::tips()),
-            page("SQL", ladata::console::tips()),
+            page("Explorador", lacode::explorer_tips(), guide::explorer()),
+            page("Git", lagit::view::all_tips(), guide::git()),
+            page("Terminal", tips::terminal(), guide::terminal()),
+            page("Claude", tips::claude(), guide::claude()),
+            page("Gemini", tips::gemini(), guide::gemini()),
+            page("GPT", tips::gpt(), guide::gpt()),
+            page("Notebook", notebook::tips(), guide::notebook()),
+            page("Notas", tips::notes(), guide::notes()),
+            page("PDF", lapdf::view::tips(), guide::pdf()),
+            page("Leitura", reading::tips(), guide::reading()),
+            page("Imagens", lapdf::picture_view::tips(), guide::pictures()),
+            page("Tabelas", ladata::view::tips(), guide::tables()),
+            page("SQL", ladata::console::tips(), guide::sql()),
         ];
         let keys = cx.new(|cx| Keys::new(pages, at, cx));
         keys.focus_handle(cx).focus(window, cx);

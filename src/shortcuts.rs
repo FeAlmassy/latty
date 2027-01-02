@@ -1,4 +1,4 @@
-//! O menu de atalhos (Cmd+K): uma aba para cada parte do latty. Em algumas, o Enter mostra como usar, do zero.
+//! O menu de atalhos (Cmd+K): uma aba para cada parte do latty. O Enter mostra como usar, do zero.
 
 use crate::guide::Step;
 use gpui::{

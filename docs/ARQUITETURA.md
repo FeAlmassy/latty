@@ -32,8 +32,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `src/remote.rs`, `bin/lacode`, `bin/lagit`, `bin/lanotes` | os comandos `lacode`, `lagit` e `lanotes`, que abrem na janela de onde foram chamados |
 | `src/links.rs` | acha o link ou o arquivo embaixo do mouse no terminal |
 | `src/walk.rs` | o que cada letra faz com o Shift segurado |
-| `src/shortcuts.rs` | menu de atalhos, em abas, e o "como usar" de algumas |
-| `src/guide.rs` | os textos do "como usar": Git, terminal, Claude, Gemini e GPT |
+| `src/shortcuts.rs` | menu de atalhos, em abas, e o "como usar" de cada uma |
+| `src/guide.rs` | os textos do "como usar", uma função para cada aba |
 | `src/tips.rs` | dicas do terminal, do Claude, do Gemini, do GPT e do editor (as do Git e do explorador vêm de lá) |
 | `src/prompt.toml` | o prompt minimalista (Starship) |
 | `src/alerts.rs` | avisos: qual programa está com o terminal, e os ganchos do Claude |
@@ -196,8 +196,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
   sozinha na paleta e na ajuda) e o que fazer no `render`.
 - **Dicas:** cada tile tem uma lista de `latty_base::Tip`, que alimenta o menu de atalhos (`Cmd+K`,
   `src/shortcuts.rs`) e o menu do tile (`Cmd+J`). Não há atalhos fixos na tela.
-- **Como usar:** `Page::guide`, com os passos de `src/guide.rs`. O `Enter` troca entre ele e os atalhos; aba sem passos só tem
-  atalhos. Nos textos escreva `Cmd`: `step` troca pela tecla das preferências. Os comandos de instalar mudam entre Mac e Linux.
+- **Como usar:** `Page::guide`, com os passos de `src/guide.rs`. O `Enter` troca entre ele e os atalhos; aba sem passos (há no
+  overkill) só tem atalhos. Mudou uma tecla ou o que ela faz: reveja o texto da aba. Nos textos escreva `Cmd`: `step` troca pela tecla das preferências. Os comandos de instalar mudam entre Mac e Linux.
 - **Shift segurado:** `Workspace::intercept` vê cada tecla antes de todos e, no editor, troca as letras
   com Shift por ações. Só letras: o macOS entrega os símbolos já prontos (`(`), sem o Shift, e o Caps
   Lock também chega sem o Shift. `Workspace::shift` serve só para mostrar ANDAR.
