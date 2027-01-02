@@ -240,6 +240,8 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - `src/mac.rs` faz o "Encerrar" do Dock perguntar sobre arquivos não salvos, e dá a força do desfoque.
 - Aberto pelo Dock não há `LANG` nem o PATH do usuário: o terminal define o idioma, e o PATH vem do
   shell (`-l -i`). O lagit roda fora do shell, só com o PATH básico do Mac.
+- `assets/logo`: o mascote, acordado e dormindo, em SVG e PNG. Ainda não é usado pelo app. Quem desenha é o `logo.swift`:
+  `swift assets/logo/logo.swift <pasta>`.
 
 ## No Linux
 - `bin/instalar` confere os pacotes (`pacman -T`), compila, cria o comando `latty` e a entrada no menu de programas, com

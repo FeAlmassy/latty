@@ -75,7 +75,7 @@ latty
 ├── docs                 os documentos, como este
 ├── src                  o código da janela e do terminal
 ├── base                 o que as seis partes dividem
-├── assets               o ícone do app
+├── assets               o ícone do app, e o mascote em logo
 └── target               o que a compilação gera
 ```
 
