@@ -1,0 +1,80 @@
+# Monta o latty.app pronto para cada tipo de Mac e o põe na página da versão, de onde o brew baixa.
+# Roda sozinho quando sai uma tag. À mão: gh workflow run montar.yml -f tag=v0.50.1
+name: montar
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "A tag a montar, como v0.50.1"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  montar:
+    strategy:
+      matrix:
+        include:
+          - { mac: macos-26, tipo: arm64 }
+          - { mac: macos-26-intel, tipo: x86_64 }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 90
+    env:
+      TIPO: ${{ matrix.tipo }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - name: Conferir a versão e o tipo de Mac
+        run: |
+          grep -qx "version = \"${TAG#v}\"" Cargo.toml
+          test "$(uname -m)" = "$TIPO"
+          rustup update stable --no-self-update
+          rustup default stable
+      - name: Compilar e montar
+        run: bin/instalar
+      - name: Conferir o app
+        run: |
+          APP="$HOME/Applications/latty.app"
+          codesign --verify --deep --strict "$APP"
+          test "$(lipo -archs "$APP/Contents/MacOS/latty")" = "$TIPO"
+          test "$(lipo -archs "$APP/Contents/Frameworks/libduckdb.dylib")" = "$TIPO"
+          "$APP/Contents/MacOS/latty" --help
+      - name: Empacotar
+        run: |
+          mkdir -p "pacote/latty-${TAG#v}/bin"
+          cp -R "$HOME/Applications/latty.app" "pacote/latty-${TAG#v}/"
+          for name in latty lacode lagit lanotes lapdf ladata overkill; do
+            cp "bin/$name" "pacote/latty-${TAG#v}/bin/"
+          done
+          cp LICENSE "pacote/latty-${TAG#v}/"
+          COPYFILE_DISABLE=1 tar -czf "latty-macos-$TIPO.tar.gz" -C pacote "latty-${TAG#v}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: latty-macos-${{ matrix.tipo }}
+          path: latty-macos-${{ matrix.tipo }}.tar.gz
+          if-no-files-found: error
+
+  publicar:
+    needs: montar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          merge-multiple: true
+      - name: Pôr na página da versão
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum latty-macos-*.tar.gz
+          gh release create "$TAG" latty-macos-*.tar.gz --repo "$GITHUB_REPOSITORY" --verify-tag --title "latty ${TAG#v}" \
+            --notes "O que mudou: [NOVIDADES.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/NOVIDADES.md). Para instalar: \`brew install fealmassy/latty/latty\`."
