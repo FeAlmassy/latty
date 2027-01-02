@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo/latty-acordando.svg" alt="Um latty, o computadorzinho, chega e acorda outro que dormia" width="520">
+  <img src="assets/logo/latty-acordando.svg" alt="Um latty acorda o outro: yo, go code. O outro responde: 5 more min, e dorme de novo" width="520">
 </p>
 
 # latty (lazy tty)
