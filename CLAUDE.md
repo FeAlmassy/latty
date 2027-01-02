@@ -34,6 +34,8 @@ escreve todo o código. Fale em português simples, sem jargão.
    `docs/DIARIO.md` (particular) e, se saiu versão nova, no `NOVIDADES.md` (público). Mudou arquivo, pasta, peça de fora, ou algo que uma receita usa: reveja o `docs/POR_DENTRO.md`, o manual que o
    usuário lê no app (`d` na tela de início). O teste `guia_completo` só cobra os arquivos, não o texto. Mexeu na lacode, no lagit, na lanotes, no lapdf ou no ladata, veja também o README da pasta.
 3. Commit em português e push na `main`. Tag (`v0.2.0`...) quando a mudança for notável.
+4. Saiu tag nova? Atualize a receita do brew, em `FeAlmassy/homebrew-latty`: `url` e `sha256` no `Formula/latty.rb`
+   (`curl -sL <url> | shasum -a 256`). Sem isso, quem instalou pelo brew não recebe a versão.
 
 ## Regras
 - As versões do `gpui*` andam juntas: atualizar uma é atualizar todas.

@@ -70,7 +70,15 @@ Fora do latty, o `lacode`, o `lagit`, o `lanotes`, o `lapdf` e o `ladata` abrem 
 
 ## Instalar em outro computador
 
-No Mac, com o [Homebrew](https://brew.sh), ou no Omarchy e no Arch:
+No Mac, com o [Homebrew](https://brew.sh):
+
+```sh
+brew install fealmassy/latty/latty
+```
+
+Ele compila no seu computador, então a primeira vez demora. Para atualizar: `brew update && brew upgrade latty`.
+
+Para ter também o código e poder mudá-lo, ou no Omarchy e no Arch:
 
 ```sh
 git clone https://github.com/FeAlmassy/latty ~/latty && ~/latty/bin/baixar
