@@ -3903,32 +3903,13 @@ fn filme() {
         .rand_bytes(0)
         .tempdir_in("/tmp")
         .unwrap();
-    let root = dir.path().canonicalize().unwrap().join("viagem");
-    let notes = dir.path().join("notas");
-    std::fs::create_dir(&root).unwrap();
-    std::fs::create_dir(&notes).unwrap();
-    std::fs::write(
-        notes.join("Viagem.md"),
-        "# Viagem\n\n- [x] somar os gastos\n- [x] guardar no Git\n- [ ] dormir mais 5 minutos\n",
-    )
-    .unwrap();
-    std::fs::write(
-        root.join("gastos.csv"),
-        "item,valor\nhotel,820\npassagem,640\njantar,95\nalmoço,62\nmetrô,18\ncafé,14\nmuseu,45\npasseio,180\nlanche,27\ntáxi,58\nmercado,73\nshow,150\npresente,88\nalmoço,49\ncafé,12\njantar,110\nônibus,22\nlivro,64\nsorvete,16\njantar,78\n",
-    )
-    .unwrap();
-    std::fs::write(
-        root.join("total.py"),
-        "import csv\n\ntotal = 0\nfor gasto in csv.DictReader(open(\"gastos.csv\")):\n    total += int(gasto[\"valor\"])\n\n\n",
-    )
-    .unwrap();
-    repository(&root);
-    std::fs::remove_file(root.join("a.txt")).unwrap();
-    lagit::git::run(&root, &["commit", "-qam", "começo"]).unwrap();
-    cx.update(|cx| cx.set_global(lanotes::Folder(notes)));
+    let root = dir.path().canonicalize().unwrap().join("pulse");
+    film_project(&root);
+    let mut workspace = None;
     let window = cx
-        .open_window(size(px(1120.0), px(750.0)), |window, cx| {
+        .open_window(size(px(1600.0), px(900.0)), |window, cx| {
             let w = cx.new(|cx| new_workspace(root.clone(), Start::Terminal, window, cx));
+            workspace = Some(w.clone());
             cx.new(|cx| crate::frame(w, window, cx))
         })
         .unwrap();
@@ -3936,32 +3917,80 @@ fn filme() {
     cx.update_window(window.into(), |_, window, _| window.activate_window())
         .unwrap();
     cx.run_until_parked();
+    const TERMINAL: &str = "terminal";
     // teclas, ou um texto digitado letra por letra, e quanto tempo olhar depois
     let scenes = [
-        ("", "", 2000),
-        ("down", "", 1300),
-        ("e", "", 900),
-        ("down", "", 400),
-        ("enter", "", 900),
-        ("down down down down down down", "", 200),
-        ("", "print(\"Total:\", total)", 500),
-        ("f5", "", 2200),
-        ("cmd-g", "", 1200),
-        ("space", "", 600),
-        ("c", "", 400),
-        ("", "soma dos gastos", 400),
+        ("", "", 900),
+        ("down", "", 700),
+        ("e", "", 400),
+        // explorador: abre as pastas, o Python e o Rust
+        ("down enter", "", 250),
+        ("down enter", "", 500),
+        ("cmd-e down", "", 100),
+        ("enter", "", 250),
+        ("down enter", "", 600),
+        // o Git ao lado, e cada tela na sua largura
+        ("cmd-g", "", 500),
+        ("cmd-- cmd-- cmd-- cmd-- cmd-- cmd-- cmd--", "", 250),
+        ("cmd-left cmd-left cmd-left", "", 150),
+        ("cmd-- cmd--", "", 150),
+        ("cmd-right", "", 150),
+        ("cmd-- cmd-- cmd-- cmd-- cmd--", "", 200),
+        ("cmd-right", "", 150),
+        ("cmd-- cmd-- cmd--", "", 400),
+        // escreve em Rust e salva: o Git mostra na hora
+        (
+            "down down down down down down down down down down down down down down down down down down down down down end enter",
+            "",
+            100,
+        ),
+        (
+            "",
+            "println!(\"p99  {:>6.1} ms\", s.percentile(0.99));",
+            300,
+        ),
+        ("cmd-s", "", 900),
+        // um terminal embaixo
+        (TERMINAL, "", 500),
+        ("", "cargo run -q", 200),
+        ("enter", "", 1500),
+        ("", "python3 scripts/plot.py", 200),
         ("enter", "", 1300),
-        ("cmd-p", "", 300),
-        ("", "gastos", 400),
-        ("enter", "", 1200),
-        ("right", "", 300),
-        ("g", "", 1800),
-        ("cmd-n", "", 900),
-        ("enter", "", 2500),
+        // redimensiona, e troca de lugar
+        ("cmd-= cmd-= cmd-= cmd-=", "", 400),
+        ("cmd-- cmd-- cmd-- cmd--", "", 400),
+        ("cmd-left", "", 200),
+        ("cmd-shift-right", "", 700),
+        ("cmd-shift-left", "", 500),
+        // o Git em tela cheia, o commit, e de volta
+        ("cmd-right cmd-right", "", 200),
+        ("cmd-f", "", 700),
+        ("space", "", 300),
+        ("c", "", 250),
+        ("", "mostra o p99", 300),
+        ("enter", "", 900),
+        ("cmd-f", "", 2200),
     ];
     let start = Instant::now();
     let mut last = start;
-    let mut shots = Vec::new();
+    // grava aos poucos, em poucas mãos: todos os quadros não cabem na memória
+    let first = Arc::new(cx.capture_screenshot(window.into()).unwrap());
+    let (send, receive) = queue(&first);
+    let receive = Arc::new(std::sync::Mutex::new(receive));
+    let hands: Vec<_> = (0..5)
+        .map(|_| {
+            let (receive, out) = (receive.clone(), out.clone());
+            std::thread::spawn(move || {
+                loop {
+                    let next = receive.lock().unwrap().recv();
+                    let Ok((at, image)) = next else { break };
+                    image.save(out.join(format!("{at:06}.png"))).unwrap();
+                }
+            })
+        })
+        .collect();
+    let mut before = None;
+    let mut count = 0;
     let mut roll = |cx: &mut gpui::HeadlessAppContext, time: u64| {
         let end = Instant::now() + Duration::from_millis(time);
         loop {
@@ -3975,8 +4004,14 @@ fn filme() {
                 window.draw(cx).clear(cx);
             })
             .unwrap();
-            let image = cx.capture_screenshot(window.into()).unwrap();
-            shots.push((now - start, image));
+            let image = Arc::new(cx.capture_screenshot(window.into()).unwrap());
+            // o nome é o instante, em milissegundos; iguais ao anterior não contam
+            if before.as_ref() != Some(&image) {
+                send.send(((now - start).as_millis(), image.clone()))
+                    .unwrap();
+                before = Some(image);
+                count += 1;
+            }
             if Instant::now() >= end {
                 break;
             }
@@ -3984,6 +4019,26 @@ fn filme() {
         }
     };
     for (keys, typed, time) in scenes {
+        if keys == TERMINAL {
+            // um shell limpo: sem o histórico, as configurações nem os caminhos de quem grava
+            let var = |name: &str| std::env::var(name).unwrap();
+            let (path, mine, home) = (var("PATH"), var("HOME"), dir.path().display());
+            let script = format!(
+                "printf '\\033]0;terminal\\007'; cd '{}'; exec env -i HOME={home} PATH='{path}' \
+                 RUSTUP_HOME='{mine}/.rustup' CARGO_HOME='{mine}/.cargo' TERM=xterm-256color \
+                 LANG=pt_BR.UTF-8 PS1='❯ ' BASH_SILENCE_DEPRECATION_WARNING=1 sh",
+                root.display()
+            );
+            std::fs::write(dir.path().join("sh"), script).unwrap();
+            let command = format!("sh {home}/sh");
+            let w = workspace.clone().unwrap();
+            cx.update_window(window.into(), |_, window, cx| {
+                w.update(cx, |w, cx| w.new_terminal(Some(&command), true, window, cx))
+            })
+            .unwrap();
+            roll(&mut cx, time);
+            continue;
+        }
         let keys = keys
             .split_whitespace()
             .map(|k| Keystroke::parse(k).unwrap())
@@ -4005,13 +4060,61 @@ fn filme() {
         }
         roll(&mut cx, time);
     }
-    println!("{} quadros em {:?}", shots.len(), start.elapsed());
-    // o nome é o instante, em milissegundos
-    for (at, image) in shots {
-        image
-            .save(out.join(format!("{:06}.png", at.as_millis())))
-            .unwrap();
+    drop(send);
+    for hand in hands {
+        hand.join().unwrap();
     }
+    std::fs::write(out.join("fim.txt"), start.elapsed().as_millis().to_string()).unwrap();
+    println!("{count} quadros em {:?}", start.elapsed());
+}
+
+#[cfg(target_os = "macos")]
+type Sent<T> = (u128, T);
+
+/// Uma fila curta para levar coisas como `_like`, cujo tipo é de outra biblioteca.
+#[cfg(target_os = "macos")]
+fn queue<T>(
+    _like: &T,
+) -> (
+    std::sync::mpsc::SyncSender<Sent<T>>,
+    std::sync::mpsc::Receiver<Sent<T>>,
+) {
+    std::sync::mpsc::sync_channel(4)
+}
+
+/// O projeto do filme, de `assets/filme`, com uma história no Git.
+#[cfg(target_os = "macos")]
+fn film_project(root: &Path) {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/filme");
+    let git = |args: &[&str]| lagit::git::run(root, args).unwrap();
+    std::fs::create_dir(root).unwrap();
+    git(&["init", "-q", "-b", "main"]);
+    for (key, value) in [
+        ("user.name", "latty"),
+        ("user.email", "latty@exemplo.com"),
+        ("commit.gpgsign", "false"),
+        ("core.hooksPath", "/dev/null"),
+    ] {
+        git(&["config", key, value]);
+    }
+    let commit = |files: &[&str], message: &str| {
+        for file in files {
+            let to = root.join(file);
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::copy(from.join(file), to).unwrap();
+        }
+        git(&["add", "."]);
+        git(&["commit", "-qm", message, "--allow-empty"]);
+    };
+    std::fs::write(root.join(".gitignore"), "target\nCargo.lock\n").unwrap();
+    commit(&["README.md", "Cargo.toml"], "começo");
+    commit(&["data/latency.csv"], "tempos de uma semana");
+    git(&["switch", "-qc", "grafico"]);
+    commit(&["scripts/plot.py"], "gráfico no terminal");
+    git(&["switch", "-q", "main"]);
+    commit(&["src/stats.rs"], "percentis");
+    commit(&["src/main.rs"], "resumo com p50 e p95");
+    git(&["merge", "-q", "--no-ff", "-m", "junta o gráfico", "grafico"]);
 }
 
 /// As telas de início em fotos: `cargo test -p latty foto_inicio -- --ignored`

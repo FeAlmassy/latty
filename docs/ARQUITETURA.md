@@ -250,7 +250,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **O app pronto do brew** é montado pelo GitHub a cada tag, em `.github/workflows/montar.yml`: roda o `bin/instalar` num Mac Apple e
   num Intel, confere a assinatura e publica `latty-macos-*.tar.gz` na página da versão. A receita só baixa. A assinatura é a
   `ad hoc`, sem conta da Apple: o brew não marca o que baixa como vindo da internet, e por isso o Mac abre sem reclamar.
-- **O filme do README** (`assets/latty-filme.webp`) sai do próprio latty, numa janela escondida e com um projeto de mentira:
+- **O filme do README** (`assets/latty-filme.webp`) sai do próprio latty, numa janela escondida, com o projeto de exemplo de `assets/filme`:
   `cargo test -p latty filme -- --ignored` e depois `python3 assets/logo/filme.py assets/latty-filme.webp`. O roteiro é a lista
   `scenes`, em `src/app_tests.rs`. Mudou o visual, grave de novo.
 - `bin/instalar` monta o `latty.app` com `assets/Info.plist` e `assets/latty.icns`. O ícone é o

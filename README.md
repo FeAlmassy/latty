@@ -11,7 +11,7 @@ PDF, e o dia passa pulando entre elas. No latty, tudo isso fica lado a lado na m
 pelo teclado.
 
 <p align="center">
-  <img src="assets/latty-filme.webp" alt="O latty em uso: acorda na tela de início, abre e roda um código em Python, guarda a mudança no Git, mostra uma planilha com gráfico e abre uma nota" width="100%">
+  <img src="assets/latty-filme.webp" alt="O latty em uso: explorador, um arquivo Python, um Rust com o terminal embaixo e o Git, lado a lado. As telas mudam de tamanho e de lugar, o código roda e o commit é feito em tela cheia" width="100%">
 </p>
 
 - **Eficiência:** tudo se faz sem o mouse, e sem decorar modos e comandos como os do Vim. `Cmd + K` mostra os atalhos do que
