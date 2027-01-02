@@ -10,6 +10,10 @@ Normalmente há uma janela para o terminal, outra para o editor de código, outr
 PDF, e o dia passa pulando entre elas. No latty, tudo isso fica lado a lado na mesma janela, e você anda de um para o outro
 pelo teclado.
 
+<p align="center">
+  <img src="assets/latty-filme.webp" alt="O latty em uso: acorda na tela de início, abre e roda um código em Python, guarda a mudança no Git, mostra uma planilha com gráfico e abre uma nota" width="100%">
+</p>
+
 - **Eficiência:** tudo se faz sem o mouse, e sem decorar modos e comandos como os do Vim. `Cmd + K` mostra os atalhos do que
   está em uso.
 - **Performance:** feito em Rust, desenhado pela placa de vídeo. Um PDF de 1.059 páginas abre em 11 milésimos de segundo, e uma

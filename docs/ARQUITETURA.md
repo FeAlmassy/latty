@@ -243,6 +243,9 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - `bin/baixar` serve para um computador novo e para atualizar: confere o que falta, baixa ou atualiza o latty (`--ff-only`,
   nunca perde mudança local), cria o comando `latty` e chama o `bin/instalar`. Com `LATTY_PACOTES=1`, que só ele usa, o
   `bin/instalar` chama o `pacman` no Linux em vez de só dizer o que falta.
+- **O filme do README** (`assets/latty-filme.webp`) sai do próprio latty, numa janela escondida e com um projeto de mentira:
+  `cargo test -p latty filme -- --ignored` e depois `python3 assets/logo/filme.py assets/latty-filme.webp`. O roteiro é a lista
+  `scenes`, em `src/app_tests.rs`. Mudou o visual, grave de novo.
 - `bin/instalar` monta o `latty.app` com `assets/Info.plist` e `assets/latty.icns`. O ícone é o
   `assets/logo/latty-icone.png`; mudou o desenho, gere de novo o `.icns` (`sips` e `iconutil`) e o `assets/latty.png`, de 512 pontos, do Linux.
 - Para medir a abertura, use `open -n`, como o Dock. Rodando o executável direto, o macOS às vezes deixa

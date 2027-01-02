@@ -3868,6 +3868,138 @@ fn os_z_da_tela_de_inicio(cx: &mut TestAppContext) {
     assert!(!moves(cx), "andam sem tela de início");
 }
 
+/// O filme do README, quadro a quadro, num projeto de mentira: `cargo test -p latty filme -- --ignored`.
+/// Deixa os quadros em `target/filme`, e o `assets/logo/filme.sh` os junta.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "gera o filme do README"]
+fn filme() {
+    let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+    let mut cx = gpui::HeadlessAppContext::with_platform(text, Arc::new(()), || {
+        gpui_platform::current_headless_renderer()
+    });
+    cx.allow_parking();
+    cx.update(crate::init);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/filme");
+    std::fs::remove_dir_all(&out).ok();
+    std::fs::create_dir_all(&out).unwrap();
+    // uma pasta de nome curto, que aparece na barra de baixo
+    let dir = tempfile::Builder::new()
+        .prefix("latty-filme")
+        .rand_bytes(0)
+        .tempdir_in("/tmp")
+        .unwrap();
+    let root = dir.path().canonicalize().unwrap().join("viagem");
+    let notes = dir.path().join("notas");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::create_dir(&notes).unwrap();
+    std::fs::write(
+        notes.join("Viagem.md"),
+        "# Viagem\n\n- [x] somar os gastos\n- [x] guardar no Git\n- [ ] dormir mais 5 minutos\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("gastos.csv"),
+        "item,valor\nhotel,820\npassagem,640\njantar,95\nalmoço,62\nmetrô,18\ncafé,14\nmuseu,45\npasseio,180\nlanche,27\ntáxi,58\nmercado,73\nshow,150\npresente,88\nalmoço,49\ncafé,12\njantar,110\nônibus,22\nlivro,64\nsorvete,16\njantar,78\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("total.py"),
+        "import csv\n\ntotal = 0\nfor gasto in csv.DictReader(open(\"gastos.csv\")):\n    total += int(gasto[\"valor\"])\n\n\n",
+    )
+    .unwrap();
+    repository(&root);
+    std::fs::remove_file(root.join("a.txt")).unwrap();
+    lagit::git::run(&root, &["commit", "-qam", "começo"]).unwrap();
+    cx.update(|cx| cx.set_global(lanotes::Folder(notes)));
+    let window = cx
+        .open_window(size(px(1120.0), px(750.0)), |window, cx| {
+            let w = cx.new(|cx| new_workspace(root.clone(), Start::Terminal, window, cx));
+            cx.new(|cx| crate::frame(w, window, cx))
+        })
+        .unwrap();
+    // em uso: senão o latty e os z ficam parados
+    cx.update_window(window.into(), |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    // teclas, ou um texto digitado letra por letra, e quanto tempo olhar depois
+    let scenes = [
+        ("", "", 2000),
+        ("down", "", 1300),
+        ("e", "", 900),
+        ("down", "", 400),
+        ("enter", "", 900),
+        ("down down down down down down", "", 200),
+        ("", "print(\"Total:\", total)", 500),
+        ("f5", "", 2200),
+        ("cmd-g", "", 1200),
+        ("space", "", 600),
+        ("c", "", 400),
+        ("", "soma dos gastos", 400),
+        ("enter", "", 1300),
+        ("cmd-p", "", 300),
+        ("", "gastos", 400),
+        ("enter", "", 1200),
+        ("right", "", 300),
+        ("g", "", 1800),
+        ("cmd-n", "", 900),
+        ("enter", "", 2500),
+    ];
+    let start = Instant::now();
+    let mut last = start;
+    let mut shots = Vec::new();
+    let mut roll = |cx: &mut gpui::HeadlessAppContext, time: u64| {
+        let end = Instant::now() + Duration::from_millis(time);
+        loop {
+            // o relógio dos testes acompanha o de verdade, que é o dos tiles que deslizam
+            let now = Instant::now();
+            cx.advance_clock(now - last);
+            last = now;
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+            let image = cx.capture_screenshot(window.into()).unwrap();
+            shots.push((now - start, image));
+            if Instant::now() >= end {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(33).saturating_sub(now.elapsed()));
+        }
+    };
+    for (keys, typed, time) in scenes {
+        let keys = keys
+            .split_whitespace()
+            .map(|k| Keystroke::parse(k).unwrap())
+            .chain(typed.chars().map(|c| Keystroke {
+                key: if c == ' ' {
+                    "space".into()
+                } else {
+                    c.to_lowercase().collect()
+                },
+                key_char: Some(c.into()),
+                ..Default::default()
+            }));
+        for key in keys {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_keystroke(key, cx)
+            })
+            .unwrap();
+            roll(&mut cx, 60);
+        }
+        roll(&mut cx, time);
+    }
+    println!("{} quadros em {:?}", shots.len(), start.elapsed());
+    // o nome é o instante, em milissegundos
+    for (at, image) in shots {
+        image
+            .save(out.join(format!("{:06}.png", at.as_millis())))
+            .unwrap();
+    }
+}
+
 /// As telas de início em fotos: `cargo test -p latty foto_inicio -- --ignored`
 #[cfg(target_os = "macos")]
 #[test]
