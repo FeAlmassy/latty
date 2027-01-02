@@ -1,6 +1,6 @@
 # lapdf
 
-Os PDFs de estudo do [latty](https://github.com/FeAlmassy/latty), no teclado, e as imagens. É uma parte do latty. O livro sempre volta na
+Os PDFs de estudo do [latty](../README.md), no teclado, e as imagens. É uma parte do latty. O livro sempre volta na
 página em que você parou, e dá para marcar páginas e ver só elas. O arquivo do PDF nunca é alterado.
 
 Abre ao escolher o PDF no explorador ou na busca, com `Cmd + clique` no terminal, ou com `lapdf livro.pdf`.
@@ -57,5 +57,5 @@ Se a imagem for refeita no disco, a nova aparece sozinha.
 - `src/picture.rs`: abre uma imagem e acha as vizinhas
 - `src/picture_view.rs`: a tela das imagens
 
-Precisa do latty na pasta ao lado (`../latty`). `cargo test` aqui roda só os testes do lapdf.
-As decisões e o diário ficam em `~/latty/docs/`.
+Faz parte do latty, na pasta de cima. `cargo test` aqui roda só os testes do lapdf.
+Os documentos do projeto ficam em [docs](../docs).

@@ -3275,7 +3275,7 @@ fn foto_repos() {
         std::fs::create_dir_all(dir.path().join(d)).unwrap();
     }
     for f in [
-        "docs/DIARIO.md",
+        "docs/ARQUITETURA.md",
         "docs/ROTEIRO.md",
         "docs/imagens/a.png",
         "src/main.rs",
@@ -3778,11 +3778,11 @@ fn guia_completo() {
     for part in [
         "../src",
         "../base/src",
-        "../../lacode/src",
-        "../../lagit/src",
-        "../../lanotes/src",
-        "../../lapdf/src",
-        "../../ladata/src",
+        "../lacode/src",
+        "../lagit/src",
+        "../lanotes/src",
+        "../lapdf/src",
+        "../ladata/src",
     ] {
         let dir = root.join("docs").join(part);
         let mut found = Vec::new();

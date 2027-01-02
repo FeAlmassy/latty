@@ -1,6 +1,6 @@
 # lagit
 
-O Git do [latty](https://github.com/FeAlmassy/latty), no teclado. A ideia é a do lazygit, mas próprio.
+O Git do [latty](../README.md), no teclado. A ideia é a do lazygit, mas próprio.
 
 É uma parte do latty: abre com `Cmd + G` ou, num terminal, com `lagit` (pasta atual) ou `lagit <pasta>`.
 
@@ -89,5 +89,5 @@ aparece. Ficam de fora os arquivos ignorados pelo git e os novos com mais de 5 M
 - `src/review.rs`: o que o Claude mudou desde um pedido
 - `src/view.rs`: o que as teclas fazem; `src/view/paint.rs`: o desenho da tela
 
-Precisa do latty na pasta ao lado (`../latty`). `cargo test` aqui roda só os testes do lagit.
-As regras do projeto, as decisões e o diário ficam em `~/latty/CLAUDE.md` e `~/latty/docs/`.
+Faz parte do latty, na pasta de cima. `cargo test` aqui roda só os testes do lagit.
+As regras do projeto ficam no [CLAUDE.md](../CLAUDE.md) e em [docs](../docs).

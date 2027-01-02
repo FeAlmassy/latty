@@ -4,8 +4,7 @@ version = "0.7.1"
 edition = "2024"
 description = "lagit: o Git do latty, no teclado"
 publish = false
-# compila junto com o latty, que precisa estar na pasta ao lado
-workspace = "../latty"
+license = "MIT"
 
 [dependencies]
 latty-base.workspace = true

@@ -1,6 +1,6 @@
 # lanotes
 
-As notas do [latty](https://github.com/FeAlmassy/latty), no teclado. A ideia é a do Notas da Apple, só que simples e ao
+As notas do [latty](../README.md), no teclado. A ideia é a do Notas da Apple, só que simples e ao
 lado do código.
 
 É uma parte do latty: abre com `Cmd + N` ou, num terminal, com `lanotes`. `Cmd + Shift + N` começa uma nota nova de
@@ -42,5 +42,5 @@ Só texto: sem fotos, pastas nem sincronização com o iPhone.
 - `src/text.rs`: tarefas e listas, sem tela
 - `src/view.rs`: a tela
 
-Precisa do latty na pasta ao lado (`../latty`). `cargo test` aqui roda só os testes da lanotes; os da tela ficam no latty.
-As regras do projeto, as decisões e o diário ficam em `~/latty/CLAUDE.md` e `~/latty/docs/`.
+Faz parte do latty, na pasta de cima. `cargo test` aqui roda só os testes da lanotes; os da tela ficam no latty.
+As regras do projeto ficam no [CLAUDE.md](../CLAUDE.md) e em [docs](../docs).

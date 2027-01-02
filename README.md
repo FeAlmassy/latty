@@ -10,7 +10,7 @@ pelo teclado.
   está em uso.
 - **Performance:** feito em Rust, desenhado pela placa de vídeo. Um PDF de 1.059 páginas abre em 11 milésimos de segundo, e uma
   tabela de 1,5 milhão de linhas mostra o começo em 0,1 s.
-- **Escalabilidade:** cada parte é um programa próprio, no seu repositório. Dá para crescer uma, ou criar outra, sem mexer no
+- **Escalabilidade:** cada parte tem a sua pasta e os seus testes. Dá para crescer uma, ou criar outra, sem mexer no
   resto. E arquivos enormes não travam: o ladata lê do disco só o que aparece na tela.
 - **Feito para trabalhar com o Claude:** a conversa fica num lado, e no outro aparece o que ele está mudando no código. Não
   gostou de um trecho? `F6` desfaz só aquele.
@@ -19,14 +19,14 @@ pelo teclado.
 
 | Parte | Para que serve | Pasta |
 |---|---|---|
-| **latty** | o terminal e a janela que junta tudo | `~/latty` |
-| **lacode** | escrever e rodar código, e ler Markdown formatado | `~/lacode` |
-| **lagit** | ver e guardar as versões do projeto, com o Git | `~/lagit` |
-| **lanotes** | anotar ao lado do código | `~/lanotes` |
-| **lapdf** | ler PDFs, voltando na página em que parou, e ver imagens | `~/lapdf` |
-| **ladata** | abrir tabelas (CSV, Excel, Parquet) e bancos (SQLite, DuckDB), e fazer perguntas a eles com SQL | `~/ladata` |
+| **latty** | o terminal e a janela que junta tudo | [src](src) |
+| **lacode** | escrever e rodar código, e ler Markdown formatado | [lacode](lacode) |
+| **lagit** | ver e guardar as versões do projeto, com o Git | [lagit](lagit) |
+| **lanotes** | anotar ao lado do código | [lanotes](lanotes) |
+| **lapdf** | ler PDFs, voltando na página em que parou, e ver imagens | [lapdf](lapdf) |
+| **ladata** | abrir tabelas (CSV, Excel, Parquet) e bancos (SQLite, DuckDB), e fazer perguntas a eles com SQL | [ladata](ladata) |
 
-As seis pastas precisam ficar lado a lado: o latty usa as outras para compilar.
+O que mudou em cada versão, desde a primeira, está nas [novidades](NOVIDADES.md).
 
 ## Por que não o VS Code?
 
@@ -70,20 +70,14 @@ Fora do latty, o `lacode`, o `lagit`, o `lanotes`, o `lapdf` e o `ladata` abrem 
 
 ## Instalar em outro computador
 
-Os repositórios são privados: entre no GitHub com a conta FeAlmassy quando ele pedir.
-
-No Mac, com o [Homebrew](https://brew.sh):
+No Mac, com o [Homebrew](https://brew.sh), ou no Omarchy e no Arch:
 
 ```sh
-brew install gh
-gh auth login
-gh repo clone FeAlmassy/latty ~/latty && ~/latty/bin/baixar
+git clone https://github.com/FeAlmassy/latty ~/latty && ~/latty/bin/baixar
 ```
 
-No Omarchy e no Arch, só a primeira linha muda: `sudo pacman -S --needed github-cli`.
-
-O `bin/baixar` instala o que falta, baixa as outras cinco pastas, compila e instala. A primeira vez demora.
-**Para atualizar**, rode `~/latty/bin/baixar` de novo.
+O `bin/baixar` instala o que falta, compila e instala. A primeira vez demora. **Para atualizar**, rode
+`~/latty/bin/baixar` de novo.
 
 As preferências não vão junto: copie o `~/.config/latty/config.toml`, se quiser as mesmas.
 
@@ -251,16 +245,16 @@ commit, e `i` inverte o escolhido. Nas mudanças, `espaço` marca o arquivo para
 `b` baixa, `Enter` abre o arquivo na linha que mudou, `Shift+↑↓` rola as mudanças.
 Caixinha verde = marcado. `t` entra no arquivo para marcar ou descartar só um trecho, e é onde se resolvem
 conflitos: `e` fica com o desta branch, `o` com o da outra, `j` com os dois; `x` desiste da junção. `g` guarda tudo para
-depois. Mais no [README do lagit](https://github.com/FeAlmassy/lagit).
+depois. Mais no [README do lagit](lagit/README.md).
 
 **Notas:** ficam ao lado do código, e se salvam sozinhas. `Cmd + N` mostra e esconde, sempre na nota em que você estava. Na
 lista, `n` cria, `Enter` escreve, `/` busca e `d` apaga. Na nota, `Cmd + D` faz da linha uma tarefa e depois a marca como feita,
 e `Esc` volta à lista. São arquivos de texto em `~/Notas`, então o Claude também pode ler e marcar. Mais no
-[README da lanotes](https://github.com/FeAlmassy/lanotes).
+[README da lanotes](lanotes/README.md).
 
 **PDFs:** abrem num tile, pelo explorador, pelo `Cmd + P` ou com `lapdf livro.pdf`, sempre na página em que você parou. Para ir a uma página, digite o número e `Enter`. `m`
 marca a página, `v` mostra só as marcadas, e `g` vai para uma página. Mais no
-[README do lapdf](https://github.com/FeAlmassy/lapdf).
+[README do lapdf](lapdf/README.md).
 
 **Tabelas:** CSV, TSV, Excel, `ods`, Parquet e DuckDB abrem num tile, pelo explorador, pelo `Cmd + P`, com `Cmd + clique` no
 terminal ou com `ladata vendas.csv`. `/` filtra (`idade > 30`, `cidade = Recife`), `o` ordena, `g` mostra o gráfico da coluna,
@@ -268,7 +262,7 @@ terminal ou com `ladata vendas.csv`. `/` filtra (`idade > 30`, `cidade = Recife`
 
 **SQL:** `s` numa tabela abre o SQL dela, com um comando pronto. Nos arquivos `.sql`, `F5` roda o comando do cursor, `F4` traz exemplos
 com as suas colunas, `F3` mostra as tabelas e `F2` escolhe o banco (SQLite ou DuckDB). As planilhas da mesma pasta já são tabelas.
-O banco fica protegido: `F9` libera mudanças, e guarda uma cópia antes. Mais no [README do ladata](https://github.com/FeAlmassy/ladata).
+O banco fica protegido: `F9` libera mudanças, e guarda uma cópia antes. Mais no [README do ladata](ladata/README.md).
 
 **Imagens:** abrem num tile, pelo explorador, pelo `Cmd + P`, com `Cmd + clique` no terminal ou com `lapdf foto.png`. `← →` passam
 as outras da pasta, `=` e `-` mudam o tamanho, `0` volta a caber no tile, `1` mostra o tamanho real e `Cmd + C` copia. Abre PNG,
@@ -351,6 +345,9 @@ O resto (tecla principal, larguras, animação) fica em `~/.config/latty/config.
 
 - [docs/POR_DENTRO.md](docs/POR_DENTRO.md): o manual do projeto, para quem não programa
 - [docs/ARQUITETURA.md](docs/ARQUITETURA.md): como o código funciona e as armadilhas
-- [docs/DECISOES.md](docs/DECISOES.md): o que foi decidido e por quê
 - [docs/ROTEIRO.md](docs/ROTEIRO.md): o que falta e limitações conhecidas
-- [docs/DIARIO.md](docs/DIARIO.md): resumo de cada conversa
+- [NOVIDADES.md](NOVIDADES.md): o que mudou em cada versão
+
+## Licença
+
+[MIT](LICENSE): pode usar, mudar e distribuir, mantendo o aviso de autoria.

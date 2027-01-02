@@ -1,23 +1,17 @@
 #!/bin/sh
-# Põe o latty num computador novo, ou atualiza: instala o que falta, baixa as seis pastas e chama o bin/instalar.
-#   gh repo clone FeAlmassy/latty ~/latty && ~/latty/bin/baixar
+# Põe o latty num computador novo, ou atualiza: instala o que falta, baixa o mais novo e chama o bin/instalar.
+#   git clone https://github.com/FeAlmassy/latty ~/latty && ~/latty/bin/baixar
 set -e
 
 # tudo numa função: o sh a lê inteira antes de começar, e o `git pull` pode trocar este arquivo no meio
 baixar() {
-  ROOT=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)
+  ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
   BIN="$HOME/.local/bin"
-
-  if ! command -v gh >/dev/null 2>&1; then
-    echo "Falta o programa do GitHub. Rode: brew install gh (no Omarchy: sudo pacman -S github-cli)" >&2
-    exit 1
-  fi
-  gh auth status >/dev/null 2>&1 || gh auth login
 
   if [ "$(uname)" = Darwin ]; then
     if ! xcode-select -p >/dev/null 2>&1; then
       xcode-select --install || true
-      echo "Aceite a janela que abriu, espere terminar e rode de novo: $ROOT/latty/bin/baixar" >&2
+      echo "Aceite a janela que abriu, espere terminar e rode de novo: $ROOT/bin/baixar" >&2
       exit 1
     fi
     if ! command -v cargo >/dev/null 2>&1; then
@@ -29,28 +23,18 @@ baixar() {
     fi
   fi
 
-  for name in latty lacode lagit lanotes lapdf ladata; do
-    if [ -d "$ROOT/$name/.git" ]; then
-      echo "Atualizando $name"
-      # só avança: se houver mudança sua que atrapalhe, para aqui sem perder nada
-      git -C "$ROOT/$name" -c credential.helper='!gh auth git-credential' pull --ff-only --quiet
-    elif [ -e "$ROOT/$name" ]; then
-      echo "Já existe $ROOT/$name, e não é a pasta do projeto; não mexi nela." >&2
-      exit 1
-    else
-      echo "Baixando $name"
-      gh repo clone "FeAlmassy/$name" "$ROOT/$name" -- --quiet
-    fi
-  done
+  echo "Atualizando o latty"
+  # só avança: se houver mudança sua que atrapalhe, para aqui sem perder nada
+  git -C "$ROOT" pull --ff-only --quiet
 
   # o bin/instalar cria os outros comandos ao lado deste
   if [ ! -e "$BIN/latty" ] && [ ! -L "$BIN/latty" ]; then
     mkdir -p "$BIN"
-    ln -s "$ROOT/latty/bin/latty" "$BIN/latty"
+    ln -s "$ROOT/bin/latty" "$BIN/latty"
   fi
 
   echo "Compilando. Na primeira vez demora; pode deixar rodando."
-  LATTY_PACOTES=1 "$ROOT/latty/bin/instalar"
+  LATTY_PACOTES=1 "$ROOT/bin/instalar"
 
   if [ "$(uname)" = Darwin ]; then
     case ":$PATH:" in

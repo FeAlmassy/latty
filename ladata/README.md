@@ -1,6 +1,6 @@
 # ladata
 
-As tabelas do [latty](https://github.com/FeAlmassy/latty), no teclado: CSV, TSV, Excel (`xlsx`, `xlsm`, `xlsb`, `xls`), `ods`
+As tabelas do [latty](../README.md), no teclado: CSV, TSV, Excel (`xlsx`, `xlsm`, `xlsb`, `xls`), `ods`
 e Parquet, e os bancos SQLite e DuckDB. É uma parte do latty. As tabelas só mostram: nunca escrevem no arquivo.
 
 Abre ao escolher o arquivo no explorador ou na busca, com `Cmd + clique` no terminal, ou com `ladata vendas.csv`.
@@ -81,5 +81,5 @@ valem. O primeiro SQLite precisa de internet, para baixar o leitor. Ainda não f
 - `src/sql.rs`: os comandos: separar, rodar, explicar erros, exemplos
 - `src/console.rs`: a tela do SQL
 
-Precisa do latty na pasta ao lado (`../latty`). `cargo test` aqui roda só os testes do ladata.
-As decisões e o diário ficam em `~/latty/docs/`.
+Faz parte do latty, na pasta de cima. `cargo test` aqui roda só os testes do ladata.
+Os documentos do projeto ficam em [docs](../docs).

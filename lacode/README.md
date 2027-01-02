@@ -2,7 +2,7 @@
 
 **La**zy + **code**. Até a v0.8.1 se chamava Lide (lazy IDE), nome que continua na versão antiga, em Neovim.
 
-É a parte de IDE do [latty](https://github.com/FeAlmassy/latty): editor sem modos, explorador de
+É a parte de IDE do [latty](../README.md): editor sem modos, explorador de
 arquivos, buscas, notebooks Python e ajuda no código (Rust, Python e C/C++). Feita em Rust.
 
 Ela abre dentro do latty: num terminal dele, `lacode .` abre o explorador já nessa pasta, com as outras à mão, e `lacode arquivo` abre o arquivo. Os atalhos estão no README do latty.
@@ -22,7 +22,6 @@ Ela abre dentro do latty: num terminal dele, `lacode .` abre o explorador já ne
 - `src/notebook/`: notebooks Python (`.ipynb`). `mod.rs` é o tile, `ipynb.rs` o arquivo, `output.rs` os
   resultados na tela, `kernel.rs` liga o Python, e `kernel.py` é o que roda as células dentro dele
 - `src/run.rs`: como rodar cada tipo de arquivo
-- `neovim/`: a [Lide antiga](neovim/README.md), em Neovim
 
-Precisa do latty na pasta ao lado (`../latty`). `cargo test` aqui roda só os testes da lacode.
-As regras do projeto, as decisões e o diário ficam em `~/latty/CLAUDE.md` e `~/latty/docs/`.
+Faz parte do latty, na pasta de cima. `cargo test` aqui roda só os testes da lacode.
+As regras do projeto ficam no [CLAUDE.md](../CLAUDE.md) e em [docs](../docs).

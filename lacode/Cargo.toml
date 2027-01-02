@@ -4,8 +4,7 @@ version = "0.19.0"
 edition = "2024"
 description = "lacode: a IDE do latty (editor, explorador e busca de arquivos)"
 publish = false
-# compila junto com o latty, que precisa estar na pasta ao lado
-workspace = "../latty"
+license = "MIT"
 
 [dependencies]
 latty-base.workspace = true

@@ -38,34 +38,23 @@ outras partes são os cômodos: código, Git, notas, PDFs e tabelas.
 Tudo é texto escrito em Rust, uma linguagem de programação. Esse texto não roda sozinho: o computador precisa **compilar**, que
 é transformar tudo num programa pronto. Por isso há duas coisas diferentes:
 
-1. **O código**, nas pastas `~/latty`, `~/lacode` e as outras. É o que se muda.
+1. **O código**, na pasta `~/latty`. É o que se muda.
 2. **O app**, o `latty.app` em `~/Applications`. É o que se abre.
 
 Mudar o código **não muda o app** até você rodar `bin/instalar`. É a regra mais importante deste guia.
 
 ## As pastas
 
-São seis pastas lado a lado na sua pasta pessoal. Cada uma é um repositório, com o próprio histórico no Git e a própria página no
-GitHub. No explorador, são as pastas laranja.
-
-```
-~
-├── latty      a janela, os tiles e o terminal
-├── lacode     o editor de código e o explorador
-├── lagit      o Git
-├── lanotes    as notas
-├── lapdf      os PDFs e as imagens
-└── ladata     as tabelas e o SQL
-```
-
-**Elas precisam ficar lado a lado, com esses nomes.** O latty procura as outras ali para compilar. Se mudar uma de lugar, ele não
-instala mais.
+Tudo fica numa pasta só, a `~/latty`. Ela é um repositório: tem o histórico no Git e a página no GitHub. No explorador, é uma
+pasta laranja. Dentro dela, cada parte tem a sua pasta.
 
 ### Dentro do latty
 
 ```
 latty
 ├── README.md            como usar, com todos os atalhos
+├── NOVIDADES.md         o que mudou em cada versão
+├── LICENSE              a licença, que deixa usar e mudar o código
 ├── CLAUDE.md            as regras que o Claude lê
 ├── Cargo.toml           a versão, e as peças usadas
 ├── Cargo.lock           a versão exata de cada peça
@@ -75,6 +64,11 @@ latty
 ├── docs                 os documentos, como este
 ├── src                  o código da janela e do terminal
 ├── base                 o que as seis partes dividem
+├── lacode               o editor de código e o explorador
+├── lagit                o Git
+├── lanotes              as notas
+├── lapdf                os PDFs e as imagens
+├── ladata               as tabelas e o SQL
 ├── assets               o ícone do app, e o mascote em logo
 └── target               o que a compilação gera
 ```
@@ -93,7 +87,7 @@ lagit
 └── src           o código
 ```
 
-A `lacode` tem duas pastas a mais: `assets`, com os desenhos das pastas do explorador, e `neovim`, com a versão antiga.
+A `lacode` tem uma pasta a mais: `assets`, com os desenhos das pastas do explorador.
 
 ### Como ler uma pasta `src`
 
@@ -164,11 +158,11 @@ As conversas que existem são quase todas dentro do seu computador:
 
 | Com quem | Como | Onde está |
 |---|---|---|
-| os programas que entendem código | LSP, um padrão que outros editores também usam: mensagens em JSON | [lsp.rs](../../lacode/src/lsp.rs) |
+| os programas que entendem código | LSP, um padrão que outros editores também usam: mensagens em JSON | [lsp.rs](../lacode/src/lsp.rs) |
 | o Claude Code | "ganchos": ele chama o latty quando termina, quando espera você e quando vai mexer num arquivo | [alerts.rs](../src/alerts.rs) |
-| o Git | roda o comando `git` e lê a resposta em texto | [git.rs](../../lagit/src/git.rs) |
-| o Python dos notebooks | linhas de JSON, num programinha nosso | [kernel.rs](../../lacode/src/notebook/kernel.rs) |
-| o motor das tabelas | comandos SQL para o DuckDB, na memória | [db.rs](../../ladata/src/db.rs) |
+| o Git | roda o comando `git` e lê a resposta em texto | [git.rs](../lagit/src/git.rs) |
+| o Python dos notebooks | linhas de JSON, num programinha nosso | [kernel.rs](../lacode/src/notebook/kernel.rs) |
+| o motor das tabelas | comandos SQL para o DuckDB, na memória | [db.rs](../ladata/src/db.rs) |
 | o macOS | funções do sistema: desfoque da janela, "Encerrar" do Dock | [mac.rs](../src/mac.rs) |
 | os comandos `lacode`, `lagit`... | um arquivo especial (*socket*), por onde falam com a janela aberta | [remote.rs](../src/remote.rs) |
 
@@ -273,88 +267,87 @@ automático confere isso.
 
 | Arquivo | O que faz |
 |---|---|
-| [editor.rs](../../lacode/src/editor.rs) | o tile em que se escreve código |
-| [explorer.rs](../../lacode/src/explorer.rs) | o explorador de arquivos |
-| [files.rs](../../lacode/src/files.rs) | a lista de arquivos para buscar pelo nome |
-| [search.rs](../../lacode/src/search.rs) | a busca de texto no projeto |
-| [reading.rs](../../lacode/src/reading.rs) | o modo leitura, que você está usando agora |
-| [run.rs](../../lacode/src/run.rs) | como rodar cada linguagem |
-| [servers.rs](../../lacode/src/servers.rs) | qual programa entende cada linguagem |
-| [lsp.rs](../../lacode/src/lsp.rs) | a conversa com esses programas |
-| [assist.rs](../../lacode/src/assist.rs) | sugestões, explicações, renomear e consertos |
-| [edits.rs](../../lacode/src/edits.rs) | as contas de posição no texto |
-| [changes.rs](../../lacode/src/changes.rs) | as marcas do que mudou, ao lado da linha |
-| [before.rs](../../lacode/src/before.rs) | como o trecho era antes |
-| [hop.rs](../../lacode/src/hop.rs) | pular para um ponto da tela |
-| [lib.rs](../../lacode/src/lib.rs) | as teclas da lacode |
-| [notebook/mod.rs](../../lacode/src/notebook/mod.rs) | o tile de notebook |
-| [notebook/ipynb.rs](../../lacode/src/notebook/ipynb.rs) | ler e gravar o arquivo `.ipynb` |
-| [notebook/kernel.rs](../../lacode/src/notebook/kernel.rs) | ligar e parar o Python |
-| [notebook/output.rs](../../lacode/src/notebook/output.rs) | os resultados das células |
+| [editor.rs](../lacode/src/editor.rs) | o tile em que se escreve código |
+| [explorer.rs](../lacode/src/explorer.rs) | o explorador de arquivos |
+| [files.rs](../lacode/src/files.rs) | a lista de arquivos para buscar pelo nome |
+| [search.rs](../lacode/src/search.rs) | a busca de texto no projeto |
+| [reading.rs](../lacode/src/reading.rs) | o modo leitura, que você está usando agora |
+| [run.rs](../lacode/src/run.rs) | como rodar cada linguagem |
+| [servers.rs](../lacode/src/servers.rs) | qual programa entende cada linguagem |
+| [lsp.rs](../lacode/src/lsp.rs) | a conversa com esses programas |
+| [assist.rs](../lacode/src/assist.rs) | sugestões, explicações, renomear e consertos |
+| [edits.rs](../lacode/src/edits.rs) | as contas de posição no texto |
+| [changes.rs](../lacode/src/changes.rs) | as marcas do que mudou, ao lado da linha |
+| [before.rs](../lacode/src/before.rs) | como o trecho era antes |
+| [hop.rs](../lacode/src/hop.rs) | pular para um ponto da tela |
+| [lib.rs](../lacode/src/lib.rs) | as teclas da lacode |
+| [notebook/mod.rs](../lacode/src/notebook/mod.rs) | o tile de notebook |
+| [notebook/ipynb.rs](../lacode/src/notebook/ipynb.rs) | ler e gravar o arquivo `.ipynb` |
+| [notebook/kernel.rs](../lacode/src/notebook/kernel.rs) | ligar e parar o Python |
+| [notebook/output.rs](../lacode/src/notebook/output.rs) | os resultados das células |
 
 ### lagit: Git
 
 | Arquivo | O que faz |
 |---|---|
-| [git.rs](../../lagit/src/git.rs) | toda a conversa com o programa `git` |
-| [view.rs](../../lagit/src/view.rs) | o tile: o que cada tecla faz |
-| [view/paint.rs](../../lagit/src/view/paint.rs) | o desenho do tile |
-| [commits.rs](../../lagit/src/commits.rs) | desfazer, corrigir, inverter e copiar commits |
-| [graph.rs](../../lagit/src/graph.rs) | as linhas das branches ao lado do histórico |
-| [hunks.rs](../../lagit/src/hunks.rs) | marcar ou descartar só um trecho |
-| [conflict.rs](../../lagit/src/conflict.rs) | resolver conflitos |
-| [stash.rs](../../lagit/src/stash.rs) | mudanças guardadas para depois |
-| [review.rs](../../lagit/src/review.rs) | o que o Claude mudou |
-| [lib.rs](../../lagit/src/lib.rs) | as teclas do lagit |
+| [git.rs](../lagit/src/git.rs) | toda a conversa com o programa `git` |
+| [view.rs](../lagit/src/view.rs) | o tile: o que cada tecla faz |
+| [view/paint.rs](../lagit/src/view/paint.rs) | o desenho do tile |
+| [commits.rs](../lagit/src/commits.rs) | desfazer, corrigir, inverter e copiar commits |
+| [graph.rs](../lagit/src/graph.rs) | as linhas das branches ao lado do histórico |
+| [hunks.rs](../lagit/src/hunks.rs) | marcar ou descartar só um trecho |
+| [conflict.rs](../lagit/src/conflict.rs) | resolver conflitos |
+| [stash.rs](../lagit/src/stash.rs) | mudanças guardadas para depois |
+| [review.rs](../lagit/src/review.rs) | o que o Claude mudou |
+| [lib.rs](../lagit/src/lib.rs) | as teclas do lagit |
 
 ### lanotes: notas
 
 | Arquivo | O que faz |
 |---|---|
-| [notes.rs](../../lanotes/src/notes.rs) | os arquivos das notas: ler, gravar, dar nome |
-| [text.rs](../../lanotes/src/text.rs) | tarefas e listas |
-| [view.rs](../../lanotes/src/view.rs) | o tile |
-| [lib.rs](../../lanotes/src/lib.rs) | as teclas da lanotes |
+| [notes.rs](../lanotes/src/notes.rs) | os arquivos das notas: ler, gravar, dar nome |
+| [text.rs](../lanotes/src/text.rs) | tarefas e listas |
+| [view.rs](../lanotes/src/view.rs) | o tile |
+| [lib.rs](../lanotes/src/lib.rs) | as teclas da lanotes |
 
 ### lapdf: PDFs e imagens
 
 | Arquivo | O que faz |
 |---|---|
-| [doc.rs](../../lapdf/src/doc.rs) | abrir o PDF e desenhar uma página |
-| [pages.rs](../../lapdf/src/pages.rs) | as contas da rolagem |
-| [memory.rs](../../lapdf/src/memory.rs) | onde você parou em cada PDF |
-| [view.rs](../../lapdf/src/view.rs) | o tile de PDF |
-| [view/bars.rs](../../lapdf/src/view/bars.rs) | as barras de cima e de baixo |
-| [picture.rs](../../lapdf/src/picture.rs) | abrir imagens |
-| [picture_view.rs](../../lapdf/src/picture_view.rs) | o tile de imagem |
-| [lib.rs](../../lapdf/src/lib.rs) | as teclas do lapdf |
+| [doc.rs](../lapdf/src/doc.rs) | abrir o PDF e desenhar uma página |
+| [pages.rs](../lapdf/src/pages.rs) | as contas da rolagem |
+| [memory.rs](../lapdf/src/memory.rs) | onde você parou em cada PDF |
+| [view.rs](../lapdf/src/view.rs) | o tile de PDF |
+| [view/bars.rs](../lapdf/src/view/bars.rs) | as barras de cima e de baixo |
+| [picture.rs](../lapdf/src/picture.rs) | abrir imagens |
+| [picture_view.rs](../lapdf/src/picture_view.rs) | o tile de imagem |
+| [lib.rs](../lapdf/src/lib.rs) | as teclas do lapdf |
 
 ### ladata: tabelas
 
 | Arquivo | O que faz |
 |---|---|
-| [table.rs](../../ladata/src/table.rs) | abrir CSV, Excel, Parquet e DuckDB |
-| [query.rs](../../ladata/src/query.rs) | filtrar, ordenar e resumir |
-| [value.rs](../../ladata/src/value.rs) | entender números e datas, do jeito brasileiro e do americano |
-| [formula.rs](../../ladata/src/formula.rs) | as mesmas regras, escritas para o motor |
-| [db.rs](../../ladata/src/db.rs) | a ligação com o DuckDB |
-| [sql.rs](../../ladata/src/sql.rs) | rodar os comandos que você escreve |
-| [console.rs](../../ladata/src/console.rs) | o tile de SQL |
-| [view.rs](../../ladata/src/view.rs) | o tile de tabela |
-| [lib.rs](../../ladata/src/lib.rs) | as teclas do ladata |
+| [table.rs](../ladata/src/table.rs) | abrir CSV, Excel, Parquet e DuckDB |
+| [query.rs](../ladata/src/query.rs) | filtrar, ordenar e resumir |
+| [value.rs](../ladata/src/value.rs) | entender números e datas, do jeito brasileiro e do americano |
+| [formula.rs](../ladata/src/formula.rs) | as mesmas regras, escritas para o motor |
+| [db.rs](../ladata/src/db.rs) | a ligação com o DuckDB |
+| [sql.rs](../ladata/src/sql.rs) | rodar os comandos que você escreve |
+| [console.rs](../ladata/src/console.rs) | o tile de SQL |
+| [view.rs](../ladata/src/view.rs) | o tile de tabela |
+| [lib.rs](../ladata/src/lib.rs) | as teclas do ladata |
 
 ### Os documentos
 
 | Arquivo | Responde |
 |---|---|
 | [ROTEIRO.md](ROTEIRO.md) | o que já foi feito, o que falta e o que não funciona |
-| [DECISOES.md](DECISOES.md) | por que é assim? |
-| [DIARIO.md](DIARIO.md) | o que mudou, e quando? |
+| [NOVIDADES.md](../NOVIDADES.md) | o que mudou em cada versão? |
 | [ARQUITETURA.md](ARQUITETURA.md) | em que arquivo fica, e quais são as armadilhas? |
 
 ## Onde ficam as suas coisas
 
-O que é seu fica **fora** das pastas do código. Reinstalar o latty não apaga nada disto.
+O que é seu fica **fora** da pasta do código. Reinstalar o latty não apaga nada disto.
 
 | O quê | Onde |
 |---|---|
@@ -368,7 +361,7 @@ Machine.
 
 ## Ler Rust sem saber Rust
 
-Não precisa escrever para conseguir acompanhar. Este trecho é do [run.rs](../../lacode/src/run.rs), que decide como rodar um
+Não precisa escrever para conseguir acompanhar. Este trecho é do [run.rs](../lacode/src/run.rs), que decide como rodar um
 arquivo:
 
 ```rust
@@ -431,7 +424,7 @@ Quase toda mudança é isto: **achar, trocar, instalar, olhar**.
 3. **Teste:** `cd ~/latty && cargo test --workspace --no-fail-fast`. No fim de cada parte deve aparecer `0 failed`.
 4. **Instale:** `~/latty/bin/instalar`, e abra o latty de novo.
 5. **Use um pouco.** Os testes não veem se ficou feio ou ruim de usar.
-6. **Guarde:** no Git, `a` marca tudo, `c` faz o commit e `p` envia ao GitHub. Repita em cada pasta que mudou.
+6. **Guarde:** no Git, `a` marca tudo, `c` faz o commit e `p` envia ao GitHub.
 
 ### Com o Claude
 
@@ -446,7 +439,7 @@ Abra o Claude Code dentro de `~/latty`. Ele lê o [CLAUDE.md](../CLAUDE.md) sozi
 ### De vez em quando
 
 - Leia o "Limitações conhecidas", no fim do [ROTEIRO.md](ROTEIRO.md).
-- Confira se as seis pastas estão enviadas ao GitHub.
+- Confira se está tudo enviado ao GitHub.
 - Não atualize as peças de fora (`cargo update`) sem motivo. As que começam com `gpui` só funcionam juntas, na mesma versão.
 
 ## Receitas
@@ -561,21 +554,21 @@ Se esquecer um lugar do menu, a compilação costuma apontar a linha que falta.
 
 ### Ensinar o F5 a rodar outra linguagem
 
-Com Ruby de exemplo, são dois lugares na lacode. No [editor.rs](../../lacode/src/editor.rs), em `pub fn language`, a terminação
+Com Ruby de exemplo, são dois lugares na lacode. No [editor.rs](../lacode/src/editor.rs), em `pub fn language`, a terminação
 do arquivo:
 
 ```rust
 "rb" => "ruby",
 ```
 
-No [run.rs](../../lacode/src/run.rs), o comando:
+No [run.rs](../lacode/src/run.rs), o comando:
 
 ```rust
 "ruby" => format!("ruby {q}"),
 ```
 
 Isso só faz rodar. Para colorir, é preciso ligar a peça da linguagem no `Cargo.toml` da lacode, se existir. Para ter sugestões e
-erros, acrescente em [servers.rs](../../lacode/src/servers.rs).
+erros, acrescente em [servers.rs](../lacode/src/servers.rs).
 
 ### O que pedir ao Claude
 
@@ -606,9 +599,9 @@ Rode dentro de `~/latty`:
 | `cargo test -p latty menu` | só os testes do latty com "menu" no nome |
 | `cargo test -p latty foto_inicio -- --ignored` | gera as fotos da tela de início |
 | `cargo clippy --workspace --all-targets` | aponta código estranho |
-| `cargo fmt` | arruma os espaços e as quebras de linha. Rode em cada pasta que mudou |
+| `cargo fmt --all` | arruma os espaços e as quebras de linha. |
 | `bin/instalar` | compila e troca o app. **É o que muda o latty que você abre** |
-| `bin/baixar` | para outro computador, ou para atualizar: baixa as seis pastas e chama o `bin/instalar` |
+| `bin/baixar` | para outro computador, ou para atualizar: baixa o latty e chama o `bin/instalar` |
 
 ### A versão
 
@@ -622,8 +615,8 @@ biblioteca do DuckDB, assina o app para o Mac aceitar abrir, e só então troca 
 
 ## Se algo quebrar
 
-**O app abre, mas algo está estranho.** Feche e abra. Se continuar, leia o começo do que mudou por último no fim do
-[DIARIO.md](DIARIO.md).
+**O app abre, mas algo está estranho.** Feche e abra. Se continuar, veja o que mudou por último no
+começo do [NOVIDADES.md](../NOVIDADES.md).
 
 **A instalação deu erro.** O app antigo continua funcionando: ele só é trocado quando tudo dá certo. O erro que importa é o
 **primeiro** que começa com `error`; os de baixo costumam ser consequência.
@@ -637,7 +630,7 @@ contrário daquele, sem apagar o histórico. Depois, instale.
 **O latty nem abre.** Use o Terminal do Mac: entre na pasta com `cd ~/latty` e chame o `claude`, ou desfaça o último commit com
 `git revert HEAD` e rode `bin/instalar`.
 
-**Perdi o computador.** O código está no GitHub. No computador novo, um comando baixa as seis pastas e instala: está no README do latty, em
+**Perdi o computador.** O código está no GitHub. No computador novo, um comando baixa tudo e instala: está no README do latty, em
 "Instalar em outro computador".
 
 ## Palavras que aparecem muito

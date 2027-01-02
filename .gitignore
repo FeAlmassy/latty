@@ -1,2 +1,5 @@
 target/
 .DS_Store
+# particulares: ficam só no computador
+docs/DIARIO.md
+docs/DECISOES.md

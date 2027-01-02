@@ -47,37 +47,37 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 | `base/src/fuzzy.rs` | dá nota a cada resultado da busca |
 | `base/src/trash.rs` | manda para a Lixeira |
 | `base/src/ask.rs` | pergunta de uma linha dentro de um tile |
-| `~/lacode/src/editor.rs` | tile de arquivo: ler, salvar, vigiar o disco |
-| `~/lacode/src/explorer.rs` | árvore de arquivos: navegar, criar, renomear, Lixeira, e quais pastas são repositórios (têm `.git`) ou estão dentro de um |
-| `~/lacode/src/files.rs` | lista os arquivos do projeto para a busca |
-| `~/lacode/src/search.rs` | busca de texto no projeto |
-| `~/lacode/src/servers.rs` | qual programa entende cada linguagem, a pasta do projeto, o PATH da pessoa |
-| `~/lacode/src/lsp.rs` | liga o programa e conversa com ele (protocolo LSP); mudanças em vários arquivos |
-| `~/lacode/src/assist.rs` | liga o editor ao programa: sugestões, definição, renomear, consertos |
-| `~/lacode/src/edits.rs` | posições e mudanças no texto, sem tela |
-| `~/lacode/src/notebook/mod.rs` | tile de notebook: células, teclas, fila do que roda |
-| `~/lacode/src/notebook/ipynb.rs` | o arquivo `.ipynb`, sem tela; tabelas em HTML e texto com `\r` |
-| `~/lacode/src/notebook/output.rs` | resultados na tela |
-| `~/lacode/src/notebook/kernel.rs`, `kernel.py`, `latty_graficos.py` | o Python que roda as células |
-| `~/lacode/src/run.rs` | o comando para rodar cada tipo de arquivo |
-| `~/ladata/src/table.rs`, `value.rs` | lê CSV, Excel e Parquet; entende números e datas, sem tela |
-| `~/ladata/src/query.rs` | filtro, ordem, resumo e faixas do gráfico, sem tela |
-| `~/ladata/src/view.rs` | tile de tabela |
-| `~/ladata/src/sql.rs` | SQL sem tela: separa os comandos, liga banco e planilhas, roda, explica erros, exemplos |
-| `~/ladata/src/console.rs` | tile de SQL |
-| `~/lagit/src/git.rs` | conversa com o programa `git`, sem tela |
-| `~/lagit/src/conflict.rs`, `hunks.rs`, `stash.rs` | conflitos, trechos e mudanças guardadas, sem tela |
-| `~/lagit/src/commits.rs`, `graph.rs` | mexer em commits e tags, e o desenho das branches, sem tela |
-| `~/lagit/src/view.rs` | tile de Git: abas de mudanças, branches, histórico, guardadas e Claude; o desenho é em `view/paint.rs` |
-| `~/lagit/src/review.rs` | o que o Claude mudou desde um pedido, sem tela |
-| `~/lanotes/src/notes.rs` | as notas no disco, sem tela: ler, salvar sem perder nada, dar nome |
-| `~/lanotes/src/text.rs` | tarefas e listas no texto, sem tela |
-| `~/lanotes/src/view.rs` | tile de notas: a lista e a nota |
-| `~/lapdf/src/doc.rs` | lê o PDF e desenha uma página numa imagem, com o `hayro` |
-| `~/lapdf/src/memory.rs` | onde a pessoa parou e o que marcou, um arquivo por livro |
-| `~/lapdf/src/pages.rs` | as contas da rolagem, sem tela |
-| `~/lapdf/src/view.rs` | tile de PDF; as barras de cima e de baixo são em `view/bars.rs` |
-| `~/lapdf/src/picture.rs`, `picture_view.rs` | as imagens: abrir, e o tile |
+| `lacode/src/editor.rs` | tile de arquivo: ler, salvar, vigiar o disco |
+| `lacode/src/explorer.rs` | árvore de arquivos: navegar, criar, renomear, Lixeira, e quais pastas são repositórios (têm `.git`) ou estão dentro de um |
+| `lacode/src/files.rs` | lista os arquivos do projeto para a busca |
+| `lacode/src/search.rs` | busca de texto no projeto |
+| `lacode/src/servers.rs` | qual programa entende cada linguagem, a pasta do projeto, o PATH da pessoa |
+| `lacode/src/lsp.rs` | liga o programa e conversa com ele (protocolo LSP); mudanças em vários arquivos |
+| `lacode/src/assist.rs` | liga o editor ao programa: sugestões, definição, renomear, consertos |
+| `lacode/src/edits.rs` | posições e mudanças no texto, sem tela |
+| `lacode/src/notebook/mod.rs` | tile de notebook: células, teclas, fila do que roda |
+| `lacode/src/notebook/ipynb.rs` | o arquivo `.ipynb`, sem tela; tabelas em HTML e texto com `\r` |
+| `lacode/src/notebook/output.rs` | resultados na tela |
+| `lacode/src/notebook/kernel.rs`, `kernel.py`, `latty_graficos.py` | o Python que roda as células |
+| `lacode/src/run.rs` | o comando para rodar cada tipo de arquivo |
+| `ladata/src/table.rs`, `value.rs` | lê CSV, Excel e Parquet; entende números e datas, sem tela |
+| `ladata/src/query.rs` | filtro, ordem, resumo e faixas do gráfico, sem tela |
+| `ladata/src/view.rs` | tile de tabela |
+| `ladata/src/sql.rs` | SQL sem tela: separa os comandos, liga banco e planilhas, roda, explica erros, exemplos |
+| `ladata/src/console.rs` | tile de SQL |
+| `lagit/src/git.rs` | conversa com o programa `git`, sem tela |
+| `lagit/src/conflict.rs`, `hunks.rs`, `stash.rs` | conflitos, trechos e mudanças guardadas, sem tela |
+| `lagit/src/commits.rs`, `graph.rs` | mexer em commits e tags, e o desenho das branches, sem tela |
+| `lagit/src/view.rs` | tile de Git: abas de mudanças, branches, histórico, guardadas e Claude; o desenho é em `view/paint.rs` |
+| `lagit/src/review.rs` | o que o Claude mudou desde um pedido, sem tela |
+| `lanotes/src/notes.rs` | as notas no disco, sem tela: ler, salvar sem perder nada, dar nome |
+| `lanotes/src/text.rs` | tarefas e listas no texto, sem tela |
+| `lanotes/src/view.rs` | tile de notas: a lista e a nota |
+| `lapdf/src/doc.rs` | lê o PDF e desenha uma página numa imagem, com o `hayro` |
+| `lapdf/src/memory.rs` | onde a pessoa parou e o que marcou, um arquivo por livro |
+| `lapdf/src/pages.rs` | as contas da rolagem, sem tela |
+| `lapdf/src/view.rs` | tile de PDF; as barras de cima e de baixo são em `view/bars.rs` |
+| `lapdf/src/picture.rs`, `picture_view.rs` | as imagens: abrir, e o tile |
 
 ## Como as coisas acontecem
 - **Tiles:** `Strip` guarda colunas, foco e larguras. `Strip::layout` devolve a posição
@@ -233,7 +233,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Tamanho do tile no lagit:** `measure` anota a largura no desenho e pede outro se mudou; abaixo de `NARROW`, uma aba por vez.
 
 ## O app do Mac
-- `bin/baixar` serve para um computador novo e para atualizar: confere o que falta, baixa ou atualiza as seis pastas (`--ff-only`,
+- `bin/baixar` serve para um computador novo e para atualizar: confere o que falta, baixa ou atualiza o latty (`--ff-only`,
   nunca perde mudança local), cria o comando `latty` e chama o `bin/instalar`. Com `LATTY_PACOTES=1`, que só ele usa, o
   `bin/instalar` chama o `pacman` no Linux em vez de só dizer o que falta.
 - `bin/instalar` monta o `latty.app` com `assets/Info.plist` e `assets/latty.icns`. O ícone é desenhado
@@ -269,8 +269,7 @@ As versões das bibliotecas ficam num lugar só: `[workspace.dependencies]` do l
 - **Nos testes, a janela nasce sem estar na frente:** use `activate_window` se isso importar. E os avisos do
   sistema só são registrados depois de `set_app_identity`.
 - **Avisos do Mac só funcionam pelo `latty.app`.** Rodando o executável direto, são ignorados.
-- **Duas sessões do Claude ao mesmo tempo:** a segunda usa `git worktree`. A lacode e o lagit procuram `../latty`,
-  então os três precisam ficar lado a lado também na cópia.
+- **Duas sessões do Claude ao mesmo tempo:** a segunda usa `git worktree`. As seis partes vão juntas na cópia.
 - **Os programas de linguagem não veem o que muda no disco por fora.** `Client::refresh` conta a eles
   antes de renomear e de pedir consertos. `apply_all` ainda confere cada trecho, e grava tudo ou nada.
 - **Quem o editor chama (`Assist`) não pode ler o editor na hora**, porque ele está no meio de uma
